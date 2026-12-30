@@ -9,6 +9,8 @@
 //! its stream keyed, as the device fetches it itself, and its progress
 //! reported by the server, as the device's player reports nothing to Bosh.
 
+pub mod synchronized;
+
 use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -258,6 +260,8 @@ pub struct PlayingCast {
 
 /// A cast the server follows.
 pub(crate) struct Live {
+    /// Playback identity to transfer when this TV joins a group.
+    pub playback_device: Option<Uuid>,
     pub caster: Caster,
     /// Its number as it was asked for ([`Noted::id`]).
     pub asked: u64,
@@ -271,7 +275,7 @@ pub(crate) struct Live {
     pub position_ms: i64,
     pub volume: Option<u8>,
     pub subtitles_left_out: bool,
-    pub commands: mpsc::Sender<Control>,
+    pub commands: Option<mpsc::Sender<Control>>,
     /// Stops the device: casting turned off, a Stop that gives up what its
     /// caster starts there too, a cast that needs its place, or its
     /// caster's account disabled or gone.
@@ -341,8 +345,27 @@ enum Tried {
 }
 
 /// The session a try started, ended should the cast run out of time or be
-/// given up: its id, where it starts, and its stream's key.
-type StartedSession = Arc<Mutex<Option<(Uuid, i64, String)>>>;
+/// given up. Keep the playback device for a handoff to a group.
+struct StartedSession {
+    session: Uuid,
+    start_ms: i64,
+    stream: String,
+    device: Uuid,
+}
+
+type Startup = Arc<Mutex<Option<StartedSession>>>;
+
+impl State {
+    /// The previous cast leaves the menu as soon as its replacement plays.
+    pub(crate) fn take_device(&mut self, key: &str, id: u64, ours: CancellationToken) {
+        if let Some((_, before)) = self.playing.insert(key.to_owned(), (id, ours)) {
+            before.cancel();
+        }
+        self.sessions.retain(|_, live| live.device.key() != key);
+        self.problems.remove(key);
+        self.undone.remove(key);
+    }
+}
 
 /// A try's cast, started.
 struct Loaded {
@@ -709,6 +732,21 @@ impl Casting {
         }
     }
 
+    async fn castable_work(&self, profile: Uuid, id: Uuid) -> Result<catalog::WorkToPlay, CastError> {
+        // Within the caster's limits: a work it doesn't see is one that
+        // isn't there.
+        let limits = self.inner.sees.play_limits(profile).await;
+        let work =
+            self.inner.catalog.work_to_play(&limits.access, id).await.ok().flatten().ok_or(CastError::NotFound)?;
+        if !self.inner.sees.sees(profile, work.id).await {
+            return Err(CastError::NotFound);
+        }
+        if !CASTABLE.contains(&work.kind.as_str()) {
+            return Err(CastError::NotCastable);
+        }
+        Ok(work)
+    }
+
     async fn cast_here(&self, caster: Caster, cast: Cast, asked: &Noted) -> Result<Started, CastError> {
         // Casting turned off from here on, even if on again, gives it up.
         let turned_off = self.state().turned_off;
@@ -721,23 +759,7 @@ impl Casting {
         }
         let device = self.device(&cast.device).await?;
         self.count_cast(&cast.device)?;
-        // Within the caster's limits: a work it doesn't see is one that
-        // isn't there.
-        let limits = self.inner.sees.play_limits(caster.profile).await;
-        let work = self
-            .inner
-            .catalog
-            .work_to_play(&limits.access, cast.work)
-            .await
-            .ok()
-            .flatten()
-            .ok_or(CastError::NotFound)?;
-        if !self.inner.sees.sees(caster.profile, work.id).await {
-            return Err(CastError::NotFound);
-        }
-        if !CASTABLE.contains(&work.kind.as_str()) {
-            return Err(CastError::NotCastable);
-        }
+        let work = self.castable_work(caster.profile, cast.work).await?;
         let base = self.inner.listening.base_url(device.address).ok_or(CastError::Unreachable)?;
         let shown_to = Arc::new(self.shown_to(caster, work.id).await);
         let key = device.key();
@@ -769,7 +791,7 @@ impl Casting {
             id
         };
         tokio::spawn(self.take_connections(&key, caster.profile, asked));
-        let started: StartedSession = Arc::default();
+        let started: Startup = Arc::default();
         let launched: Mutex<Launched> = Mutex::default();
         let trying = self.try_models(caster, &cast, &device, &work.title, &base, asked, &started, &launched);
         let tried = match tokio::time::timeout(self.inner.cast_within, trying).await {
@@ -807,18 +829,16 @@ impl Casting {
                 Ok(mut loaded) => {
                     // It plays: Stop is its follower's from here.
                     state.asked_for.remove(&asked.id);
-                    if let Some((_, before)) = state.playing.insert(key.clone(), (cast_id, ours.clone())) {
-                        before.cancel();
-                    }
-                    // The cast it replaces is no longer the device's, for
-                    // the menu and its commands, as its follower leaves.
-                    state.sessions.retain(|_, live| live.device.key() != key);
-                    state.problems.remove(&key);
-                    state.undone.remove(&key);
+                    state.take_device(&key, cast_id, ours.clone());
                     let played = &loaded.played;
                     state.sessions.insert(
                         played.session,
                         Live {
+                            playback_device: started
+                                .lock()
+                                .unwrap_or_else(PoisonError::into_inner)
+                                .as_ref()
+                                .map(|s| s.device),
                             caster,
                             asked: asked.id,
                             named: cast.id,
@@ -830,7 +850,7 @@ impl Casting {
                             position_ms: played.start_ms,
                             volume: None,
                             subtitles_left_out: loaded.left_out,
-                            commands,
+                            commands: Some(commands),
                             stop: stop.clone(),
                             shown_to: shown_to.clone(),
                             channel: None,
@@ -856,7 +876,7 @@ impl Casting {
         }
         if tried.is_err() {
             let session = started.lock().unwrap_or_else(PoisonError::into_inner).take();
-            if let Some((session, start_ms, stream)) = session {
+            if let Some(StartedSession { session, start_ms, stream, .. }) = session {
                 self.end_session(caster.profile, session, start_ms).await;
                 self.state().subtitled.remove(&stream);
             }
@@ -916,7 +936,8 @@ impl Casting {
         let playing = self.title_on(&cast.device, caster.profile).and_then(|session| {
             let state = self.state();
             let live = state.sessions.get(&session).filter(|live| live.work == cast.work)?;
-            (!state.pending.contains_key(&cast.device)).then(|| (session, live.device.clone(), live.commands.clone()))
+            let commands = live.commands.clone()?;
+            (!state.pending.contains_key(&cast.device)).then(|| (session, live.device.clone(), commands))
         });
         let Some((session, device, commands)) = playing else { return Ok(false) };
         // Within its caster's limits, as anything it queues.
@@ -984,7 +1005,7 @@ impl Casting {
         title: &str,
         base: &str,
         asked: &Noted,
-        started: &StartedSession,
+        started: &Startup,
         launched: &Mutex<Launched>,
     ) -> Result<Loaded, Tried> {
         let asking = async {
@@ -1107,15 +1128,22 @@ impl Casting {
                     Err(Failure::Lost)
                 }
             },
-            Protocol::AirPlay => self.connect_airplay(device).await,
+            Protocol::AirPlay => self.connect_airplay(device, false).await.map(|s| Connected::AirPlay(Box::new(s))),
         }
     }
 
     /// Connects to an AirPlay device, paired or transiently, and sets up a
     /// session to play in.
-    async fn connect_airplay(&self, device: &Found) -> Result<Connected, Failure> {
+    async fn connect_airplay(
+        &self,
+        device: &Found,
+        synchronized: bool,
+    ) -> Result<Session<tokio::net::TcpStream>, Failure> {
         let key = device.key();
         let paired = store::pairing(&self.inner.db, &self.inner.sealer, &device.id).await.ok().flatten();
+        if synchronized && paired.is_none() && !self.state().open.contains(&key) {
+            return Err(Failure::NeedsPairing);
+        }
         let mut channel = Channel::connect(device.address).await.map_err(|_| Failure::Lost)?;
         let secret = match &paired {
             Some(paired) => pairing::verify(&mut channel, &self.inner.identity, &paired.public_key).await,
@@ -1140,10 +1168,10 @@ impl Casting {
         match Session::open(channel, &secret, device.address.ip(), &self.inner.identity.id, self.inner.context.clone())
             .await
         {
-            Ok(session) => Ok(Connected::AirPlay(Box::new(session))),
+            Ok(session) => Ok(session),
             Err(err) => {
                 tracing::warn!("couldn't set up a session with an AirPlay device: {err}");
-                Err(Failure::NotStarted(err.to_string()))
+                Err(setup_failure(err, synchronized))
             }
         }
     }
@@ -1281,6 +1309,22 @@ pub(crate) fn moved_away(state: &State, keys: &[String], profile: Uuid, moved: u
     }
 }
 
+/// Pairing succeeded, but a waking TV's event port may not be listening
+/// yet. A protocol refusal or an invalid response is final.
+fn setup_failure(error: std::io::Error, synchronized: bool) -> Failure {
+    use std::io::ErrorKind::*;
+    if synchronized
+        && matches!(
+            error.kind(),
+            TimedOut | ConnectionRefused | ConnectionReset | ConnectionAborted | BrokenPipe | UnexpectedEof
+        )
+    {
+        Failure::Lost
+    } else {
+        Failure::NotStarted(error.to_string())
+    }
+}
+
 /// Why a cast to a device can't play, when connecting to it failed with
 /// `err`, `paired` or transiently.
 fn failure(err: Failed, paired: bool) -> Failure {
@@ -1303,7 +1347,7 @@ struct Attempt<'a> {
     title: &'a str,
     base: &'a str,
     asked: &'a Noted,
-    started: &'a StartedSession,
+    started: &'a Startup,
     launched: &'a Mutex<Launched>,
     /// The session whose play every try carries on, and whose queue the one
     /// that plays takes over, unless one was moved here: what the caster's
@@ -1378,7 +1422,52 @@ impl Attempt<'_> {
         subtitles: SubtitlesAsked,
         start_ms: Option<i64>,
     ) -> Result<Played, Tried> {
-        let request = PlayRequest {
+        let request = self.request(model, asked, subtitles, start_ms).await;
+        // A device of its own for each try: playback ends a device's last
+        // session as its next starts, and the cast playing on the device
+        // goes on until this one plays.
+        let who = Who { profile: self.caster.profile, device: self.casting.inner.context.new_id() };
+        let playback = &self.casting.inner.playback;
+        self.describe(who).await;
+        // What plays on the device gives way, then what moves there: a limit
+        // may need both, each once.
+        let (mut made_room, mut moved) = (false, false);
+        let played = loop {
+            match playback.play(who, request.clone()).await {
+                // Nothing ends for one given up meanwhile.
+                Err(PlayError::LimitReached { .. }) if self.asked.ours.is_cancelled() => return Err(Tried::Superseded),
+                Err(PlayError::LimitReached { limit, sessions }) => {
+                    if !made_room && self.casting.make_room(&self.device.key(), limit, &sessions).await {
+                        made_room = true;
+                    } else if !moved && self.ends_what_moves(limit, &sessions).await {
+                        moved = true;
+                    } else {
+                        break Err(PlayError::LimitReached { limit, sessions });
+                    }
+                }
+                played => break played,
+            }
+        };
+        let played = played.map_err(|err| Tried::Error(play_error(err)))?;
+        self.asked.started(played.session);
+        // Known at once, to be ended should the cast be given up.
+        *self.started.lock().unwrap_or_else(PoisonError::into_inner) = Some(StartedSession {
+            session: played.session,
+            start_ms: played.start_ms,
+            stream: played.key.clone(),
+            device: who.device,
+        });
+        Ok(played)
+    }
+
+    async fn request(
+        &self,
+        model: Model,
+        asked: Option<Asked>,
+        subtitles: SubtitlesAsked,
+        start_ms: Option<i64>,
+    ) -> PlayRequest {
+        PlayRequest {
             no_copy: playback::NoCopy::default(),
             work: self.cast.work,
             copy: self.cast.copy,
@@ -1422,11 +1511,10 @@ impl Attempt<'_> {
                 from: self.cast.from,
                 ..playback::Queued::default()
             },
-        };
-        // A device of its own for each try: playback ends a device's last
-        // session as its next starts, and the cast playing on the device
-        // goes on until this one plays.
-        let who = Who { profile: self.caster.profile, device: self.casting.inner.context.new_id() };
+        }
+    }
+
+    async fn describe(&self, who: Who) {
         let playback = &self.casting.inner.playback;
         // Named for History as the device's owner named it.
         let about = playback::DeviceAbout {
@@ -1445,31 +1533,6 @@ impl Attempt<'_> {
         if let Err(err) = playback.describe_device(who, &about).await {
             tracing::warn!("a cast device can't be named for History: {err}");
         }
-        // What plays on the device gives way, then what moves there: a limit
-        // may need both, each once.
-        let (mut made_room, mut moved) = (false, false);
-        let played = loop {
-            match playback.play(who, request.clone()).await {
-                // Nothing ends for one given up meanwhile.
-                Err(PlayError::LimitReached { .. }) if self.asked.ours.is_cancelled() => return Err(Tried::Superseded),
-                Err(PlayError::LimitReached { limit, sessions }) => {
-                    if !made_room && self.casting.make_room(&self.device.key(), limit, &sessions).await {
-                        made_room = true;
-                    } else if !moved && self.ends_what_moves(limit, &sessions).await {
-                        moved = true;
-                    } else {
-                        break Err(PlayError::LimitReached { limit, sessions });
-                    }
-                }
-                played => break played,
-            }
-        };
-        let played = played.map_err(|err| Tried::Error(play_error(err)))?;
-        self.asked.started(played.session);
-        // Known at once, to be ended should the cast be given up.
-        *self.started.lock().unwrap_or_else(PoisonError::into_inner) =
-            Some((played.session, played.start_ms, played.key.clone()));
-        Ok(played)
     }
 
     /// Ends what moves here, where that makes room for it past `limit`: the
@@ -1486,8 +1549,7 @@ impl Attempt<'_> {
         true
     }
 
-    /// Loads the session into the device's player.
-    async fn load(&self, model: Model, played: Played, mut left_out: bool) -> Result<Loaded, Tried> {
+    fn media(&self, model: Model, played: &Played, mut left_out: bool) -> (Media, bool) {
         let (device, base) = (self.device, self.base);
         let stream = format!("{base}/api/v1/streams/{}/", played.key);
         let shown = played.subtitles.as_ref().filter(|s| s.delivery == Delivery::Beside && s.file.is_some());
@@ -1536,6 +1598,13 @@ impl Attempt<'_> {
             fmp4: played.method.is_stream() && model.fmp4(),
             live: false,
         };
+        (media, left_out)
+    }
+
+    /// Loads the session into the device's player.
+    async fn load(&self, model: Model, played: Played, left_out: bool) -> Result<Loaded, Tried> {
+        let device = self.device;
+        let (media, left_out) = self.media(model, &played, left_out);
         // Read before it plays: nothing waits between that and its being listed.
         let then = match &self.cast.then {
             Some(then) => {

@@ -1532,10 +1532,11 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
 ## Synchronized playback
 
 The server saves and lists device groups and runs [synchronized
-sessions](api.md#synchronized-sessions) for on-demand video. The browser
-player, TV adapter, controls and Jellyfin support are planned. A remote
-player must opt in to timing support. A saved selection alone never
-starts individual plays.
+sessions](api.md#synchronized-sessions) for on-demand video. The
+[browser player](web.md#casting-and-remote-control) follows the server's
+plans. The server acts for each Apple TV over AirPlay. A remote player
+must opt in to timing support. A saved selection alone never starts
+individual plays. Group selection controls and Jellyfin support are planned.
 
 Several devices of one account play one title at the same moment: a
 laptop and a TV in different rooms, a phone beside a screen, or two
@@ -1697,31 +1698,46 @@ If that changes the resume point, the players prepare again. A late
 player catches up on its own until it reports playback. The server
 accepts position readings up to two seconds old and allows a clock
 estimate up to 100 ms ahead. For household timing it also corrects smaller gaps after
-two readings on the same side of the clock, aiming for each device
-within 10 ms. It requires fresh readings at normal speed throughout
+two readings on the same side of the clock for a browser, or five
+for an Apple TV, aiming for each device within 10 ms. It requires fresh readings at normal speed throughout
 three seconds before reporting the group in sync. A silent player
 leaves after 90 seconds. Closing the socket or switching profiles
 ends that membership. Rejoining requires an explicit choice.
 
 ### Household playback on Apple TVs and browsers
 
-Experimental, planned for on-demand video. A selection can include
+Experimental, for on-demand video. A selection can include
 Bosh web players and compatible Apple TVs over AirPlay, in any mix.
 The server acts for each TV. No native TV app is required. Devices that
 [can't join](#synchronized-playback) keep their individual playback
 choices.
 
-- Check readiness and timing support before starting. If a TV can't
-  report a reliable position or accept corrections, explain which device
-  can't join and offer the remaining players. Leave single-device
-  casting available. A failure to join never silently becomes an
-  independent play.
-- Use one timeline. Account for each receiver's startup and resume
-  delays, including a TV waking up. Recheck timing after a pause, seek
-  or interruption. Ignore stale readings. Correct a sustained small gap
-  with a temporary rate change and return to normal speed. Reposition a
-  player that falls too far behind. Leave aligned devices alone when
-  the outlier can recover by itself.
+- The server uses the same plan and clock for an Apple TV as for a
+  browser. It checks that the TV accepts a fractional rate before
+  loading the title, then waits for a stable position while paused.
+  It checks the actual rate and advancing positions during playback.
+  A refusal or missing timing support ends that attempt. The remote
+  gets a problem on the affected TV. Single-device casting stays
+  available. A device that drops out needs an explicit join.
+- The server schedules each release on its monotonic clock, accounting
+  for the position where the TV paused. It estimates the delay from
+  release to movement from three consistent readings. It keeps separate
+  estimates for startup, resume and seeking for the current title.
+  A late TV loads at the group's projected place. If it misses the
+  release by over half a second, the server projects ahead by the time
+  the seek took, trying at most twice. A TV with no usable readings
+  for 30 seconds while preparing or 15 seconds after release leaves
+  with a problem. Until it confirms movement, buffering affects only
+  that TV. Once it plays, the usual mid-play hold applies.
+  A TV that reaches the end of a shorter copy can
+  wait for the shared queue to move on.
+- Each TV's position counts at the midpoint of its request. Discard
+  round trips of 40 ms or more. Require two intervals of movement at
+  the requested speed before reporting playback. For a gap over 10 ms
+  and up to 100 ms, wait for five readings on the same side. Correct
+  that TV alone at a temporary speed, allowing for the measured delay
+  when returning to normal speed. A gap of at least two seconds calls
+  for a new position on the same timeline.
 - Aim for **20 ms** between the earliest and latest reported positions
   at the same instant. Show **In sync** after three seconds within that
   range at normal speed. Show **Catching up** while correcting and

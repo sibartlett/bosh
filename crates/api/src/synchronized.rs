@@ -3,6 +3,7 @@
 //! over catalog reads, media startup, socket writes or converter shutdown.
 
 mod clock;
+mod receivers;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -115,25 +116,18 @@ async fn access(state: &AppState, profile: Uuid) -> Result<catalog::Access, ApiE
     Ok(state.seer.effective(profile, false).await.map_err(failed)?.access)
 }
 
-fn link(state: &AppState, viewer: Viewer, target: Uuid) -> Result<SyncLink, ApiError> {
-    let who = targets::Who { account: viewer.account, profile: viewer.profile };
-    state.targets.synchronization(&who, target).ok_or_else(|| {
-        ApiError::new(ErrorCode::NotSupported, "groups.cannotJoin").with_details(serde_json::json!({"target": target}))
-    })
-}
-
-fn selected(
+async fn selected(
     state: &AppState,
     viewer: Viewer,
     selection: &StartSynchronizedSession,
-) -> Result<Vec<(Uuid, SyncLink)>, ApiError> {
+) -> Result<Vec<(Uuid, receivers::Choice)>, ApiError> {
     let min = if selection.group.is_some() { 1 } else { 2 };
     if !(min..=10).contains(&selection.members.len())
         || selection.members.iter().collect::<HashSet<_>>().len() != selection.members.len()
     {
         return Err(invalid());
     }
-    selection.members.iter().map(|&id| Ok((id, link(state, viewer, id)?))).collect()
+    receivers::choices(state, viewer, &selection.members).await
 }
 
 fn tick(groups: &mut HashMap<Uuid, Group>, playback: &Playback, id: Uuid, at: i64) -> bool {
@@ -181,11 +175,16 @@ pub(crate) async fn list(
     let viewer = viewer(&state, &headers).await?;
     let playback = playback(&state)?;
     let access = access(&state, viewer.profile).await?;
+    let home = state.casting.get().is_some() && state.accounts.is_home(viewer.account).await.map_err(failed)?;
     let mut visible: Vec<_> = {
         let mut groups = state.synchronized.lock();
         let at = now(&state);
         groups.retain(|_, g| g.account != viewer.account || g.tick(playback, at));
-        groups.values().filter(|g| g.account == viewer.account).map(|g| g.info(playback, viewer.profile, at)).collect()
+        groups
+            .values()
+            .filter(|g| g.account == viewer.account)
+            .map(|g| g.info(playback, viewer.profile, at, home))
+            .collect()
     };
     let works: Vec<_> = visible.iter().map(|s| s.work).collect();
     let seen = state.catalog.sees_all(&access, &works).await.map_err(failed)?;
@@ -209,12 +208,12 @@ pub(crate) async fn start(
     let viewer = viewer(&state, &headers).await?;
     let Json(body) = body.map_err(malformed)?;
     let playback = playback(&state)?;
-    let selection = selected(&state, viewer, &body)?;
-    if selection.iter().map(|(_, link)| link.device).collect::<HashSet<_>>().len() != selection.len() {
+    let selection = selected(&state, viewer, &body).await?;
+    if selection.iter().map(|(_, player)| player.link.device).collect::<HashSet<_>>().len() != selection.len() {
         return Err(invalid());
     }
     let first = selection.first().ok_or_else(invalid)?;
-    let owner = Who { profile: viewer.profile, device: first.1.device };
+    let owner = Who { profile: viewer.profile, device: first.1.link.device };
     let id = state.context.new_id();
     let play = playback
         .group_play(
@@ -234,7 +233,7 @@ pub(crate) async fn start(
             let saved = playback::groups::existing(&mut conn, viewer.account, group, version)
                 .await
                 .map_err(crate::groups::group_error)?;
-            if !body.members.iter().all(|id| saved.members.iter().any(|m| !m.apple_tv && m.id == *id)) {
+            if !selection.iter().all(|(id, p)| saved.members.iter().any(|m| m.apple_tv == p.tv && m.id == *id)) {
                 return Err(invalid());
             }
         }
@@ -243,9 +242,7 @@ pub(crate) async fn start(
     let mut groups = state.synchronized.lock();
     let at = now(&state);
     for (target, player) in &selection {
-        if !link(&state, viewer, *target)?.plans.same_channel(&player.plans) {
-            return Err(conflict());
-        }
+        player.check(&state, viewer, *target)?;
     }
     // Discard already committed handoffs before looking for pending
     // attempts. A new choice must keep the latest successful play.
@@ -276,7 +273,7 @@ pub(crate) async fn start(
     });
     group.hold(position, false, at);
     group.tick(playback, at);
-    let info = group.info(playback, viewer.profile, at);
+    let info = group.info(playback, viewer.profile, at, true);
     groups.insert(id, group);
     run(&state, id);
     Ok((StatusCode::CREATED, Json(info)))
@@ -309,13 +306,13 @@ enum Origin {
 
 async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin: Origin) -> Result<(), ApiError> {
     let playback = playback(state)?;
-    let (epoch, work, owner, profiles) = {
+    let (epoch, work, owner, profiles, has_tv) = {
         let mut groups = state.synchronized.lock();
         if !tick(&mut groups, playback, id, now(state)) {
             return Err(ApiError::not_found());
         }
         let g = groups.get(&id).filter(|g| g.account == viewer.account).ok_or_else(ApiError::not_found)?;
-        (g.epoch, g.work, g.owner, g.players.iter().map(|p| p.who.profile).collect::<HashSet<_>>())
+        (g.epoch, g.work, g.owner, g.players.iter().map(|p| p.who.profile).collect::<HashSet<_>>(), g.has_tv())
     };
     let automatic = matches!(origin, Origin::Ended(_));
     if matches!(origin, Origin::Remote(e) | Origin::Ended(e) if e != epoch) {
@@ -347,26 +344,34 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
             return Err(conflict());
         }
     }
+    let joining = if let Control::Join { target } = action {
+        receivers::choices(state, viewer, &[target]).await?.pop()
+    } else {
+        None
+    };
+    // Losing household access leaves the existing cast alone. A
+    // browser may still leave, but cannot control a hidden receiver.
+    let lost_home = has_tv && !automatic && !state.accounts.is_home(viewer.account).await.map_err(failed)?;
     let mut groups = state.synchronized.lock();
     let at = now(state);
     if !tick(&mut groups, playback, id, at) {
         return Err(ApiError::not_found());
     }
-    let joining = if let Control::Join { target } = action {
-        let player = link(state, viewer, target)?;
+    if let Some((target, player)) = &joining {
+        player.check(state, viewer, *target)?;
         if groups.values().any(|g| {
             g.account == viewer.account
-                && g.players
-                    .iter()
-                    .any(|p| p.target == target || (p.who.profile == viewer.profile && p.who.device == player.device))
+                && g.players.iter().any(|p| {
+                    p.target == *target || (p.who.profile == viewer.profile && p.who.device == player.link.device)
+                })
         }) {
             return Err(conflict());
         }
-        Some(player)
-    } else {
-        None
-    };
+    }
     let g = groups.get_mut(&id).filter(|g| g.epoch == epoch).ok_or_else(conflict)?;
+    if lost_home && !matches!(action, Control::Leave {target} if g.browser(target)) {
+        return Err(ApiError::not_found());
+    }
     let position = g.position(at);
     match action {
         Control::Pause if !g.paused() => g.hold(position, true, at),
@@ -377,7 +382,7 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
             if g.players.len() >= 10 {
                 return Err(invalid());
             }
-            g.add(playback, viewer.profile, target, joining.ok_or_else(conflict)?, at);
+            g.add(playback, viewer.profile, target, joining.ok_or_else(conflict)?.1, at);
             g.membership(playback);
             g.hold(position, g.paused(), at);
         }
@@ -470,15 +475,7 @@ pub(crate) fn remote(
     command: &Command,
 ) -> Option<impl Future<Output = Result<(), targets::TargetError>> + Send + 'static> {
     let viewer = Viewer { account: from.account, profile: from.profile, admin: false };
-    let action = match command {
-        Command::Pause => Control::Pause,
-        Command::Resume => Control::Resume,
-        Command::Seek { position_ms } => Control::Seek { position_ms: *position_ms },
-        Command::Next => Control::Next,
-        Command::Previous => Control::Seek { position_ms: 0 },
-        Command::Stop => Control::Stop,
-        _ => return None,
-    };
+    let action = transport(command)?;
     let playback = state.playback.get()?;
     let (id, epoch) = {
         let mut groups = state.synchronized.lock();
@@ -494,5 +491,17 @@ pub(crate) fn remote(
             ErrorCode::Conflict => targets::TargetError::Busy,
             _ => targets::TargetError::Refused,
         })
+    })
+}
+
+fn transport(command: &Command) -> Option<Control> {
+    Some(match command {
+        Command::Pause => Control::Pause,
+        Command::Resume => Control::Resume,
+        Command::Seek { position_ms } => Control::Seek { position_ms: *position_ms },
+        Command::Next => Control::Next,
+        Command::Previous => Control::Seek { position_ms: 0 },
+        Command::Stop => Control::Stop,
+        _ => return None,
     })
 }

@@ -15,6 +15,10 @@
 //! It shows no subtitles from beside the stream, and keeps its volume to
 //! itself.
 
+#[cfg(feature = "test-util")]
+pub mod fake;
+pub(crate) mod synchronized;
+
 use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
@@ -85,7 +89,7 @@ fn read_time(value: &Value) -> Option<i64> {
             let scale = number(d.get("timescale")?)?;
             // Flags without "valid" (1) are no time: an unknown length.
             let valid = d.get("flags").and_then(Value::as_signed_integer).is_none_or(|f| f & 1 != 0);
-            (valid && scale > 0.0).then(|| (v * 1000.0 / scale) as i64)
+            (valid && v.is_finite() && scale.is_finite() && scale > 0.0).then(|| (v * 1000.0 / scale) as i64)
         }
         Value::Real(seconds) if seconds.is_finite() => Some((seconds * 1000.0) as i64),
         Value::Integer(seconds) => seconds.as_signed().map(|s| s.saturating_mul(1000)),
@@ -312,6 +316,7 @@ fn notice(body: &[u8]) -> Option<Dictionary> {
 /// What a notice tells of the stream.
 #[derive(Debug, Default, Clone, PartialEq)]
 struct Told {
+    ready: Option<bool>,
     state: Option<State>,
     position_ms: Option<i64>,
     duration_ms: Option<i64>,
@@ -325,6 +330,7 @@ fn read_notice(notice: &Dictionary) -> Told {
     // A playbackInfo answer's fields are in `info`.
     let info = notice.get("info").and_then(Value::as_dictionary).unwrap_or(notice);
     let mut told = Told {
+        ready: info.get("readyToPlay").and_then(Value::as_boolean),
         position_ms: info.get("position").and_then(read_time),
         duration_ms: info.get("duration").and_then(read_time).filter(|d| *d > 0),
         rate: info.get("rate").and_then(|r| r.as_real().or_else(|| r.as_signed_integer().map(|n| n as f64))),
@@ -336,7 +342,7 @@ fn read_notice(notice: &Dictionary) -> Told {
         (Some("playbackState"), "playing") => Some(State::Playing),
         (Some("playbackState"), "paused") => Some(State::Paused),
         (Some("playbackState"), "loading" | "buffering" | "waiting") => Some(State::Buffering),
-        _ if flag("playbackBufferEmpty") == Some(true) || flag("readyToPlay") == Some(false) => Some(State::Buffering),
+        _ if flag("playbackBufferEmpty") == Some(true) || told.ready == Some(false) => Some(State::Buffering),
         _ => match told.rate {
             Some(rate) if rate > 0.0 => Some(State::Playing),
             Some(_) => Some(State::Paused),
@@ -371,20 +377,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
         let item = uuid(&self.context);
         // A live stream starts at its live edge, which no place names.
         let insert = insert(&item, &media.url, (!media.live).then_some(media.start_ms));
-        let date_range = dict([
-            ("type", "setProperty".into()),
-            ("property", "isInterestedInDateRange".into()),
-            ("value", true.into()),
-            ("item", dict([("uuid", item.clone().into())])),
-        ]);
-        // Paused at its end, the stream stays the device's last item, and
-        // its place says it played to the end.
-        let at_end = dict([
-            ("type", "setProperty".into()),
-            ("property", "actionAtItemEnd".into()),
-            ("value", Value::Integer(1.into())),
-        ]);
-
+        let [date_range, at_end] = properties(&item);
         let (commands, received) = mpsc::channel(8);
         let (events, ours) = mpsc::channel(32);
         let (started, starting) = oneshot::channel();
@@ -426,6 +419,14 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
             ("CSeq", "1"),
         ];
         expect_ok(self.control.request("POST", "/command", false, &headers, &body).await?)
+    }
+
+    async fn replace_item(&mut self, old: &str, url: &str, ms: i64) -> io::Result<String> {
+        let next = uuid(&self.context);
+        self.command(insert(&next, url, Some(ms))).await?;
+        self.command(dict([("type", "removePlayQueueItem".into()), ("item", dict([("uuid", old.to_owned().into())]))]))
+            .await?;
+        Ok(next)
     }
 
     /// Ends the session, which closes the device's player.
@@ -473,23 +474,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
                             self.command(info_request(asked)).await
                         }
                         Some(Command::Rate(r)) => self.command(rate(r)).await,
-                        Some(Command::Seek(ms)) => {
-                            let next = uuid(&self.context);
-                            let moved = async {
-                                self.command(insert(&next, &url, Some(ms))).await?;
-                                let remove = dict([
-                                    ("type", "removePlayQueueItem".into()),
-                                    ("item", dict([("uuid", playing.item.clone().into())])),
-                                ]);
-                                self.command(remove).await
-                            };
-                            let moved = moved.await;
-                            if moved.is_ok() {
-                                playing.item = next;
-                                playing.position_ms = ms;
-                            }
-                            moved
-                        }
+                        Some(Command::Seek(ms)) => self.replace_item(&playing.item, &url, ms).await.map(|next| {
+                            playing.item = next;
+                            playing.position_ms = ms;
+                        }),
                         Some(Command::Stop(done)) => {
                             self.teardown().await;
                             let _ = done.send(());
@@ -569,6 +557,24 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
             },
         }
     }
+}
+
+fn properties(item: &str) -> [Value; 2] {
+    let date_range = dict([
+        ("type", "setProperty".into()),
+        ("property", "isInterestedInDateRange".into()),
+        ("value", true.into()),
+        ("item", dict([("uuid", item.into())])),
+    ]);
+    // Paused at its end, the stream stays the device's last item, and
+    // its place says it played to the end.
+    let at_end = dict([
+        ("type", "setProperty".into()),
+        ("property", "actionAtItemEnd".into()),
+        ("value", Value::Integer(1.into())),
+    ]);
+
+    [date_range, at_end]
 }
 
 fn insert(item: &str, url: &str, start_ms: Option<i64>) -> Value {
@@ -678,7 +684,7 @@ mod tests {
         Context::new(clock, std::sync::Arc::new(context::SeededRandom::new(7)))
     }
 
-    fn info(position: f64, duration: f64, rate: f64) -> Dictionary {
+    pub(super) fn info(position: f64, duration: f64, rate: f64) -> Dictionary {
         let info = dict([
             ("position", cm_time((position * 1000.0) as i64)),
             ("duration", Value::Real(duration)),
@@ -754,7 +760,7 @@ mod tests {
 
     /// A session yet to start, how the device's events are told, and the
     /// device's end of the control connection.
-    fn session()
+    pub(super) fn session()
     -> (Session<tokio::io::DuplexStream>, mpsc::Sender<Option<Dictionary>>, Channel<tokio::io::DuplexStream>) {
         let (ours, theirs) = tokio::io::duplex(64 * 1024);
         let (tell, notices) = mpsc::channel(8);
@@ -772,7 +778,7 @@ mod tests {
 
     /// A device's end of the control connection: the commands Bosh posts
     /// come out of `next`, each answered 200.
-    async fn next_command(device: &mut Channel<tokio::io::DuplexStream>) -> (String, Option<Dictionary>) {
+    pub(super) async fn next_command(device: &mut Channel<tokio::io::DuplexStream>) -> (String, Option<Dictionary>) {
         let request = device.read().await.unwrap();
         device.reply("HTTP/1.1 200 OK", &[], &[]).await.unwrap();
         (request.first.clone(), notice(&request.body))

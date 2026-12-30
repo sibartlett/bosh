@@ -69,6 +69,10 @@ pub struct Found {
 }
 
 impl Found {
+    pub(crate) fn group_tv(&self) -> bool {
+        self.video && self.protocol == Protocol::AirPlay && crate::profiles::apple_tv(self.model.as_deref())
+    }
+
     /// Its id in the API, its protocol's prefix first: two protocols'
     /// devices never share one.
     pub fn key(&self) -> String {

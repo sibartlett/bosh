@@ -203,7 +203,7 @@ impl cast::Look for NoDiscovery {
     }
 }
 
-async fn home(db: &db::Db, yes: bool) {
+pub(super) async fn home(db: &db::Db, yes: bool) {
     let mut tx = db.write().await.unwrap();
     sqlx::query("UPDATE accounts SET home = ? WHERE id = ?")
         .bind(yes)
@@ -220,16 +220,24 @@ pub(super) async fn with_tvs(
     db: &db::Db,
     catalog: catalog::Catalog,
     playback: playback::Playback,
+    screens: Option<cast::airplay::player::fake::Receivers>,
 ) -> Api {
     use cast::Protocol::{AirPlay, Cast};
     home(db, true).await;
+    if screens.is_some() {
+        crate::queue::run(db, sqlx::query("UPDATE accounts SET home=1 WHERE id=?").bind(ALEX.account)).await;
+    }
     for (n, id, protocol, model) in [
         (1, "tv", AirPlay, "AppleTV14,1"),
         (2, "unpaired", AirPlay, "AppleTV5,3"),
         (3, "receiver", AirPlay, "Receiver"),
         (4, "cast", Cast, "Chromecast"),
         (5, "old-key", AirPlay, "AppleTV14,1"),
+        (6, "den", AirPlay, "AppleTV5,3"),
     ] {
+        if n == 6 && screens.is_none() {
+            continue;
+        }
         let found = cast::Found {
             id: id.into(),
             name: format!("Screen {n}"),
@@ -261,6 +269,7 @@ pub(super) async fn with_tvs(
     });
     options.look = Box::new(NoDiscovery);
     let casting = cast::Casting::new(context, db.clone(), catalog, playback, &[1; 32], options);
+    casting.simulate_receivers(screens.unwrap_or_default());
     casting.load().await.unwrap();
     let api = api.with_casting(casting.clone());
     casting.set_casting(true).await.unwrap();
@@ -281,7 +290,10 @@ async fn tv_access_and_pairing_are_checked_again_and_hidden_members_survive_edit
     ids.insert(0, tv.clone());
     let (status, group) = save(&server, "sam", "Screens", &ids[..10]).await;
     assert_eq!(status, 201, "{group}");
-    assert_eq!(group["members"][0], json!({"id":tv, "name":"Screen 1", "apple_tv":true, "available":true}));
+    assert_eq!(
+        group["members"][0],
+        json!({"id":tv, "name":"Screen 1", "apple_tv":true, "available":true, "synchronized":true})
+    );
     let uri = path(&group);
     home(&server.db, false).await;
     let listed = list(&server, "sam").await;

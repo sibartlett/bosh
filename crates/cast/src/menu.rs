@@ -64,6 +64,9 @@ impl Target for CastTarget {
             Protocol::AirPlay => (TargetKind::Airplay, Vec::new()),
         };
         can.splice(0..0, [Capability::Play, Capability::Pause, Capability::Seek, Capability::Stop]);
+        if self.casting().is_some_and(|c| c.route(&self.key).is_some()) {
+            can.extend([Capability::Next, Capability::Previous]);
+        }
         Description {
             name: targets::cut(self.found.name.clone()),
             kind,
@@ -79,6 +82,10 @@ impl Target for CastTarget {
 
     fn can_for(&self, who: &Who) -> Vec<Capability> {
         let mut can = self.describe().can;
+        if self.casting().and_then(|c| c.route(&self.key)).is_some_and(|r| r.account != who.account) {
+            can.retain(|c| matches!(c, Capability::Play | Capability::Stop));
+            return can;
+        }
         // A channel plays from live: no pause or seek, and channel up and
         // down for whoever cast it.
         if let Some(caster) = self.casting().and_then(|c| c.channel_caster(&self.key)) {
@@ -94,7 +101,9 @@ impl Target for CastTarget {
         // Who may not see what plays may not move it or change its volume
         // (control_device), so isn't offered either.
         if self.casting().is_some_and(|c| c.hidden_from(&self.key, who.profile)) {
-            can.retain(|c| !matches!(c, Capability::Seek | Capability::Volume));
+            can.retain(|c| {
+                !matches!(c, Capability::Seek | Capability::Volume | Capability::Next | Capability::Previous)
+            });
         }
         can
     }
@@ -106,7 +115,21 @@ impl Target for CastTarget {
     fn session(&self) -> Option<Uuid> {
         let casting = self.casting()?;
         let state = casting.state();
+        if let Some(route) = state.route(&self.key) {
+            return Some(route.session);
+        }
         state.sessions.iter().find(|(_, live)| live.device.key() == self.key).map(|(session, _)| *session)
+    }
+
+    fn session_for(&self, who: &Who) -> Option<Uuid> {
+        let casting = self.casting()?;
+        let state = casting.state();
+        if let Some(route) = state.route(&self.key) {
+            // Commands touch the autoplay counter before dispatch, even
+            // when the receiver will refuse them.
+            return (route.account == who.account).then_some(route.session);
+        }
+        state.sessions.iter().find(|(_, live)| live.device.key() == self.key).map(|(id, _)| *id)
     }
 
     fn state_for(&self, who: &Who) -> TargetState {
@@ -124,6 +147,30 @@ impl Target for CastTarget {
         Box::pin(async move {
             let casting = self.casting().ok_or(TargetError::Gone)?;
             let caster = Caster { account: from.account, profile: from.profile };
+            if matches!(
+                command,
+                Command::Stop
+                    | Command::Pause
+                    | Command::Resume
+                    | Command::Seek { .. }
+                    | Command::Next
+                    | Command::Previous
+            ) {
+                let route = {
+                    let state = casting.state();
+                    let route = state.route(&self.key);
+                    if route.is_some()
+                        && matches!(command, Command::Stop)
+                        && state.stop_replacement(&self.key, from.profile)
+                    {
+                        return Ok(());
+                    }
+                    route.cloned()
+                };
+                if let Some(route) = route {
+                    return route.send(from, command).await;
+                }
+            }
             match command {
                 Command::Play { work, start_ms, copy, audio, subtitles, queue_from, from, then, .. } => {
                     let subtitles = match subtitles {
@@ -401,7 +448,7 @@ impl Casting {
     /// Shows why a cast to the device of `key`, already answered for,
     /// didn't play. A cast that gave way to a newer one, or that its caster
     /// stopped, isn't a problem.
-    fn problem(&self, key: &str, err: &CastError) {
+    pub(crate) fn problem(&self, key: &str, err: &CastError) {
         if matches!(err, CastError::Superseded | CastError::Stopped) {
             return;
         }
