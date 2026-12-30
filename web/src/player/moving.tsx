@@ -19,9 +19,9 @@ import {
   type Selection,
   type Session,
 } from "../remote/groups";
-import { receivingSession } from "./store";
+import { receivingSession, stagingSession } from "./store";
 import { startGroup, control, UncertainStart } from "../remote/startGroup";
-import { chooseGroup } from "../remote/socket";
+import { beginLaunch, chooseGroup } from "../remote/socket";
 import { newUuid } from "../profile";
 import { asSaid, sentence, worded, type Sentence } from "../i18n";
 import {
@@ -136,7 +136,13 @@ export function useMoving(props: {
   now.current = props;
   // The move under way, for its answers: one given up is nobody's.
   const move = useRef<Move | null>(null);
-  const [sending, setSending] = useState<{ choice: Selection; pick?: number; at: number; playing: boolean }>();
+  const [sending, setSending] = useState<{
+    choice: Selection;
+    owner: ReturnType<typeof beginLaunch>;
+    pick?: number;
+    at: number;
+    playing: boolean;
+  }>();
   const pending = useRef<typeof sending>(undefined);
   const [shownMove, setShownMove] = useState<Move | null>(null);
   const show = (next: Move | null) => {
@@ -407,6 +413,10 @@ export function useMoving(props: {
     const sent = pending.current;
     if (!sent) return;
     hold();
+    if (!sent.owner.latest()) {
+      wanted.current = false;
+      return;
+    }
     if (currentRemote().group && currentRemote().groupPick === sent.pick) chooseGroup();
     wanted.current = sent.playing;
     if (sent.playing) {
@@ -416,6 +426,10 @@ export function useMoving(props: {
   };
   const lastGroup = useRef(remote.groupPick);
   useEffect(() => {
+    if (pending.current && !pending.current.owner.latest()) {
+      hold();
+      wanted.current = false;
+    }
     if (remote.group && remote.groupPick === lastGroup.current) return;
     lastGroup.current = remote.groupPick;
     const before = pending.current;
@@ -433,7 +447,8 @@ export function useMoving(props: {
     }
     const playing =
       single?.played ?? before?.playing ?? (gone.current ? wanted.current : now.current.handle?.video.paused === false);
-    const sent = { choice, pick: remote.groupPick, at: lostAt.current ?? here.at, playing };
+    const owner = beginLaunch(choice);
+    const sent = { choice, owner, pick: remote.groupPick, at: lostAt.current ?? here.at, playing };
     if (here.session !== asked.current?.session) gone.current = false;
     asked.current = here;
     hold(sent);
@@ -447,24 +462,43 @@ export function useMoving(props: {
     };
     const launch = async () => {
       if (open.current.size) await letGo();
-      if (cancelled()) return;
-      const request = startGroup(client, choice, { work, start_ms: sent.at }, { cancelled, beforeSend });
+      if (cancelled() || !owner.latest()) return owner.finish();
+      const request = startGroup(
+        client,
+        choice,
+        { work, start_ms: sent.at },
+        { owner, cancelled, beforeSend, staged: includesHere ? stagingSession : undefined },
+      );
       waitFor(request);
       return request;
     };
     void launch().then(
       (session) => {
-        if (cancelled() || !mounted.current || !session) return;
+        if (cancelled() || !mounted.current) return;
         hold();
+        if (!owner.latest() || !session) {
+          wanted.current = false;
+          return;
+        }
         if (!includesHere) {
           void refreshWatchState(client, work);
           now.current.onMoved(
-            sentence((t) => t("player:play.playingOn", { title: props.title ?? "", name: selectionName(choice) })),
+            sentence((t) =>
+              t(session.mode === "pause" ? "player:play.pausedOn" : "player:play.playingOn", {
+                title: props.title ?? "",
+                name: selectionName(choice),
+              }),
+            ),
           );
         }
       },
       (error: Error) => {
         if (cancelled() || !mounted.current) return;
+        if (!owner.latest()) {
+          hold();
+          wanted.current = false;
+          return;
+        }
         tell(asSaid(error.message));
         if (error instanceof UncertainStart) {
           wanted.current = false;
@@ -576,7 +610,7 @@ export function useMoving(props: {
         const group = pending.current;
         if (group) {
           hold();
-          if (currentRemote().groupPick === group.pick && currentRemote().group) chooseGroup();
+          if (group.owner.latest() && currentRemote().groupPick === group.pick && currentRemote().group) chooseGroup();
         }
         asked.current = null;
         gone.current = false;

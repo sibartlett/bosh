@@ -93,6 +93,9 @@ export interface Remote {
   group?: Selection;
   /** Only an explicit choice moves a playing title. Saving an edit never does. */
   groupPick?: number;
+  /** Starts can supersede one another without changing the destination.
+   * Retain the latest token after settlement so older answers stay inert. */
+  groupLaunch?: symbol;
   /** This browser's player, including the queue version other remotes see. */
   own?: Target;
 }
@@ -672,6 +675,25 @@ export function chooseTarget(target: Target | null, channel = false) {
 export function chooseGroup(group?: Selection) {
   if (group && remote.chosen) chooseTarget(null);
   update({ group, groupPick: (remote.groupPick ?? 0) + 1 });
+}
+
+export function beginLaunch(choice: Selection) {
+  const token = Symbol();
+  const pick = remote.groupPick;
+  const bound = remote.group === choice;
+  if (bound) update({ groupLaunch: token, group: { ...choice, starting: token } });
+  const latest = () => !bound || remote.groupPick !== pick || remote.groupLaunch === token;
+  const owns = () => bound && latest() && remote.group?.starting === token;
+  return {
+    latest,
+    selected: () => !bound || owns(),
+    bind: (session: string) => {
+      if (owns()) refreshChoice({ ...choice, starting: token, session });
+    },
+    finish: () => {
+      if (owns()) refreshChoice({ ...remote.group!, starting: undefined });
+    },
+  };
 }
 
 export function refreshChoice(group: Selection) {

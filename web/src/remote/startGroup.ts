@@ -5,7 +5,7 @@ import { t } from "../i18n";
 import { readPressed } from "../queries";
 import type { components } from "../schema";
 import { controlSession } from "./controlSession";
-import { refreshChoice, currentRemote } from "./socket";
+import { beginLaunch, currentRemote } from "./socket";
 import { MAX_DEVICES, deviceName, eligible, groupQuery, sessionQuery, type Selection, type Session } from "./groups";
 
 type Start = components["schemas"]["StartSynchronizedSession"];
@@ -31,6 +31,8 @@ export function hasJoined(session: Session, target: string) {
 export class UncertainStart extends Error {}
 
 interface Options {
+  owner?: ReturnType<typeof beginLaunch>;
+  staged?: (id: string) => boolean;
   cancelled?: (id?: string) => boolean;
   beforeSend?: () => Promise<unknown>;
   follow?: string[];
@@ -38,23 +40,38 @@ interface Options {
 
 type Play = Pick<Start, "work" | "start_ms" | "from">;
 export function startGroup(client: QueryClient, choice: Selection, play: Play, options: Options = {}) {
-  if (!options.follow?.length) return launch(client, choice, play, options);
+  const owner = options.owner ?? beginLaunch(choice);
+  const run = (sendQueue?: (send: Promise<unknown>) => void) =>
+    launch(client, choice, play, options, owner, sendQueue).finally(owner.finish);
+  if (!options.follow?.length) return run();
   const profile = profileNow();
   let pending = true;
-  const request = launch(client, choice, play, options, () => {
+  // Wait for the queue write on a profile switch, never for other
+  // receivers that might need a tap before they can play.
+  let settle!: (value: unknown) => void;
+  let fail!: (error: unknown) => void;
+  const save = new Promise<unknown>((resolve, reject) => {
+    settle = resolve;
+    fail = reject;
+  });
+  savedBeforeSwitching(save, () => pending, profile);
+  const request = run((send) => {
     pending = false;
-  }).finally(() => {
+    settle(send);
+  });
+  void request.then(settle, fail);
+  return request.finally(() => {
     if (pending) noteIfMovedOn(profile);
   });
-  return savedBeforeSwitching(request, () => pending, profile);
 }
 
 async function launch(
   client: QueryClient,
   choice: Selection,
   play: Play,
-  { cancelled = () => false, beforeSend, follow }: Options,
-  sendingQueue?: () => void,
+  { cancelled = () => false, beforeSend, follow, staged }: Options,
+  owner: ReturnType<typeof beginLaunch>,
+  sendingQueue?: (send: Promise<unknown>) => void,
 ) {
   const round = takingUp();
   const { members, saved } = choice;
@@ -62,15 +79,8 @@ async function launch(
   const sessions = sessionQuery();
   if (new Set(members).size !== members.length || members.length < (saved ? 1 : 2) || members.length > MAX_DEVICES)
     throw new Error(t("shell:groups.review"));
-  // A replacement can temporarily hide the previous session. Keep its
-  // one-time selection until this request settles, including across polls.
-  const token = Symbol();
-  const pick = currentRemote().groupPick;
-  const bound = currentRemote().group === choice;
-  if (bound) refreshChoice({ ...choice, starting: token });
-  const owns = () => bound && currentRemote().group?.starting === token;
   const check = () => {
-    if (round !== takingUp() || cancelled() || (bound && !owns())) throw new Error(t("shell:groups.changed"));
+    if (round !== takingUp() || cancelled() || !owner.selected()) throw new Error(t("shell:groups.changed"));
   };
   let created: Session | undefined;
   try {
@@ -104,7 +114,7 @@ async function launch(
       throw error;
     }
     const { id } = created;
-    if (owns()) refreshChoice({ ...choice, starting: token, session: id });
+    owner.bind(id);
     const stop = () => control(client, id, { action: "stop" }).catch(() => {});
     // A 201 only means preparation. A replacing member can be absent
     // until handoff, and a paused slot can be listed before it is ready.
@@ -113,8 +123,8 @@ async function launch(
     let found = false;
     let lost = false;
     let queued = !follow?.length;
-    while (Date.now() < until) {
-      if (round !== takingUp()) return;
+    while (Date.now() < until || staged?.(id)) {
+      if (round !== takingUp() || !owner.latest()) return;
       if (cancelled(id)) return stop();
       let list: Session[];
       try {
@@ -124,7 +134,7 @@ async function launch(
         await new Promise((resolve) => setTimeout(resolve, 500));
         continue;
       }
-      if (round !== takingUp()) return;
+      if (round !== takingUp() || !owner.latest()) return;
       if (cancelled(id)) return stop();
       const live = list.find((s) => s.id === id);
       if (live) {
@@ -149,29 +159,30 @@ async function launch(
           (paused || live.members.some((m) => hasJoined(live, m.target)))
         ) {
           const { change } = await import("../queue/data");
-          if (round !== takingUp()) return;
-          sendingQueue?.();
-          await change.follow(id, follow);
+          if (round !== takingUp() || !owner.latest()) return;
+          const send = change.follow(id, follow);
+          sendingQueue?.(send);
+          await send;
           queued = true;
         }
-        if (queued && lost) break;
-        if (queued && (paused || members.every((target) => hasJoined(live, target)))) return live;
+        if (!owner.latest()) return;
+        if (!staged?.(id)) {
+          if (queued && lost) break;
+          if (queued && ((paused && !beforeSend) || members.every((target) => hasJoined(live, target)))) return live;
+        }
       } else if (found) break;
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
-    if (round !== takingUp()) return;
+    if (round !== takingUp() || !owner.latest()) return;
     if (cancelled(id)) return stop();
     throw new UncertainStart(t(queued ? "shell:groups.failed" : "shell:groups.queueFailed"));
   } catch (error) {
-    if (!created && bound && !owns() && currentRemote().groupPick === pick && currentRemote().group?.starting) return;
+    if (!owner.latest()) return;
     if (created && !(error instanceof UncertainStart)) {
       if (round === takingUp() && cancelled(created.id))
         return control(client, created.id, { action: "stop" }).catch(() => {});
       throw new UncertainStart((error as Error).message);
     }
     throw error;
-  } finally {
-    if (round === takingUp() && owns())
-      refreshChoice({ ...choice, starting: undefined, session: created?.id ?? choice.session });
   }
 }

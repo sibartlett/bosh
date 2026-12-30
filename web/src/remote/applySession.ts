@@ -44,7 +44,9 @@ export function applySession(client: QueryClient, session: Session, ids: string[
     if (!sameMembers([...expected], memberIds(live))) throw changed();
     const retained = live.members.filter((m) => m.target !== target);
     const ready = retained.filter(
-      (m) => hasJoined(live, m.target) || (!add.length && m.confirmed === undefined && live.played?.includes(m.target)),
+      (m) =>
+        hasJoined(live, m.target) ||
+        (!add.length && live.mode === "pause" && m.confirmed === undefined && live.played?.includes(m.target)),
     );
     const guard = ready.find((m) => ids.includes(m.target)) ?? ready[0];
     if (!guard) throw new Error(t(live.mode === "pause" ? "shell:groups.pausedSwap" : "shell:groups.failed"));

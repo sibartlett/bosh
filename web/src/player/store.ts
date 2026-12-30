@@ -70,6 +70,7 @@ const listeners = new Set<() => void>();
 
 /** A local player can unmount either on a receiver handoff or on Close. */
 export const receivingSession = () => playing?.receiver?.plan.session;
+export const stagingSession = (id: string) => incoming?.receiver?.plan.session === id;
 
 export function useIncoming() {
   return useSyncExternalStore(

@@ -1,6 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
-import { forgetTakenUp, takeUp } from "../askedAs";
+import { forgetTakenUp, takeUp, settleSaves } from "../askedAs";
 import { serve } from "../testing";
 import { complete, destinationSession, selected, sessionName, sessionQuery, type Group, type Session } from "./groups";
 import { currentRemote, chooseGroup } from "./socket";
@@ -337,4 +337,57 @@ test("a title change within the same session still completes the requested membe
   await applySession(new QueryClient(), live, ["browser"], new Map());
   expect(live.work).toBe("next");
   expect(live.members.map((m) => m.target)).toEqual(["browser"]);
+});
+
+test.each(["prepare", "play"] as const)("a fresh waiting sample in %s invalidates earlier readiness", async (mode) => {
+  const client = new QueryClient();
+  let live = playing;
+  const sent = serve({ ["GET " + sessions]: () => ({ status: 200, body: [live] }) });
+  await client.fetchQuery(sessionQuery());
+  live = { ...playing, mode, members: playing.members.map((m) => ({ ...m, status: "waiting" })) };
+  await expect(applySession(client, live, ["browser"], new Map())).rejects.toThrow(/Check Now playing/);
+  live = { ...live, mode: "pause" };
+  await expect(applySession(client, live, ["browser"], new Map())).rejects.toThrow(/Keep a playing device/);
+  expect(sent.every((r) => r.route.startsWith("GET"))).toBe(true);
+});
+
+test("an older server's paused reservation is insufficient for an outbound move", async () => {
+  let reads = 0;
+  serve({
+    [groupList]: () => ({ status: 200, body: listing }),
+    ["POST " + sessions]: () => ({ status: 201, body: playing }),
+    ["GET " + sessions]: () => ({
+      status: 200,
+      body:
+        ++reads === 1
+          ? [{ ...playing, mode: "pause", members: playing.members.map((m) => ({ ...m, status: "waiting" })) }]
+          : [],
+    }),
+  });
+  await expect(startGroup(new QueryClient(), selected(saved), first, { beforeSend: async () => {} })).rejects.toThrow(
+    /Check Now playing/,
+  );
+  expect(reads).toBe(2);
+});
+
+test("a saved shuffled queue releases the switch before the final player starts", async () => {
+  let queued = false,
+    ready = false;
+  serve({
+    [groupList]: () => ({ status: 200, body: listing }),
+    ["POST " + sessions]: () => ({ status: 201, body: playing }),
+    ["GET " + sessions]: () => ({
+      status: 200,
+      body: [ready ? playing : { ...playing, members: playing.members.slice(0, 1) }],
+    }),
+    "POST /api/v1/playback/session/queue": () => {
+      queued = true;
+      return { status: 200, body: {} };
+    },
+  });
+  const play = startGroup(new QueryClient(), selected(saved), first, { follow: ["other"] });
+  await vi.waitFor(() => expect(queued).toBe(true));
+  await settleSaves();
+  ready = true;
+  expect((await play)?.id).toBe(playing.id);
 });

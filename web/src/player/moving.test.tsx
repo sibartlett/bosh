@@ -8,6 +8,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
 import { held } from "../forms/testing";
 import { chooseGroup, chooseTarget, currentRemote, notePlay, sendCommand, type Target } from "../remote/socket";
+import { startGroup } from "../remote/startGroup";
 import { STOPPED_EVENT } from "../shell/events";
 import {
   at,
@@ -940,4 +941,56 @@ test("replacing a pending group drains only earlier requests and starts without 
   await answer.answer({ status: 201, body: { ...groupSession, id: "first" } });
   await vi.waitFor(() => expect(starts).toBe(2));
   expect(sent.find((r) => r.route.endsWith("/first"))?.body).toEqual({ action: "stop" });
+});
+
+test.each([
+  [true, true],
+  [true, false],
+  [false, true],
+  [false, false],
+])(
+  "only the newest start owns a group move (older resolves first %s, newer succeeds %s)",
+  async (olderFirst, success) => {
+    const old = held(),
+      next = held();
+    let preflight = 0;
+    let starting = false;
+    const { sent, client, plays } = await playing(undefined, {
+      [groupList]: async (body, url) =>
+        !starting ? { status: 200, body: groupListing } : (++preflight === 1 ? old : next).route(body, url),
+      ["POST " + sessions]: () =>
+        success
+          ? { status: 201, body: groupSession }
+          : { status: 403, body: { message: "Refused", code: "forbidden" } },
+      ["GET " + sessions]: () => ({ status: 200, body: [groupSession] }),
+    });
+    starting = true;
+    act(() => chooseGroup({ once: true, members: [den.id, laptop.id] }));
+    await old.sent();
+    const newer = startGroup(client, currentRemote().group!, { work: "newer" }).catch((err: Error) => err);
+    await next.sent();
+    if (olderFirst) await old.answer({ status: 200, body: groupListing });
+    await next.answer({ status: 200, body: groupListing });
+    const result = await newer;
+    expect(result instanceof Error).toBe(!success);
+    if (!olderFirst) await old.answer({ status: 200, body: groupListing });
+    await vi.waitFor(() => expect(card()).toBeNull());
+    expect(currentRemote().group).toBeTruthy();
+    expect(currentRemote().group?.session).toBe(success ? "together" : undefined);
+    expect(sent.filter((r) => r.route === "POST " + sessions)).toHaveLength(1);
+    expect(sent.some((r) => r.route.endsWith("/together"))).toBe(false);
+    expect(plays()).toHaveLength(1);
+    expect(paused).toBe(true);
+  },
+);
+
+test("a failed group preflight without a newer start restores local playback", async () => {
+  const { plays } = await playing(undefined, {
+    [groupList]: () => ({ status: 200, body: { ...groupListing, devices: [] } }),
+  });
+  act(() => chooseGroup({ once: true, members: [den.id, laptop.id] }));
+  await screen.findByText(/Check the selection/);
+  expect(currentRemote().group).toBeUndefined();
+  expect(plays()).toHaveLength(1);
+  expect(paused).toBe(false);
 });

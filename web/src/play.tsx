@@ -42,7 +42,7 @@ import {
   type Selection,
 } from "./remote/groups";
 import { takingUp } from "./askedAs";
-import { away, awayName, playsOn, Refused, currentRemote, sendCommand, stoppedFirst, useRemote } from "./remote/socket";
+import { away, awayName, playsOn, Refused, beginLaunch, sendCommand, stoppedFirst, useRemote } from "./remote/socket";
 import { useFocusNearby } from "./focusNearby";
 import { ForgetFiles, useUnplayable } from "./forgetFiles";
 import { Button, Icon, Menu, Notice } from "./ui";
@@ -70,7 +70,8 @@ interface Said {
   words: Sentence | null;
   /** Read out, and not seen: ever, or while the line under Play (playsThere.tsx) says it. */
   seen?: "never" | "elsewhere";
-  session?: { id: string; work: string };
+  session?: { id: string; work: string; title: string; name: string };
+  owner?: ReturnType<typeof beginLaunch>;
 }
 
 /** The address and state that open the player on `work`: its stream, or the download kept here. */
@@ -163,9 +164,8 @@ export function usePlayWhere(props: {
   const destination = remote.group || on ? destinationSession(sessions, remote) : undefined;
   const there = plays.find(({ target }) => target.id === (destination?.id ?? on?.id)) ?? null;
   // Once it no longer plays there, that it does isn't said.
-  const isThere = said.session
-    ? sessions.some((s) => s.id === said.session?.id && s.work === said.session.work)
-    : !!there;
+  const announced = sessions.find((s) => s.id === said.session?.id && s.work === said.session.work);
+  const isThere = said.session ? !!announced : !!there;
   useEffect(() => {
     if (isThere) return () => say((was) => (was.seen === "elsewhere" ? { to: "", words: null } : was));
   }, [isThere]);
@@ -242,26 +242,25 @@ export function usePlayWhere(props: {
       const name = selectionName(group);
       const title = props.title;
       const round = takingUp();
-      setSaid(sentence((t) => t("player:play.startingOn", { title, name })));
+      const owner = beginLaunch(group);
+      say({ to, owner, words: sentence((t) => t("player:play.startingOn", { title, name })) });
+      const settle = (next?: Said) =>
+        say((was) => (was.owner !== owner ? was : owner.latest() && next ? next : { to: "", words: null }));
       void import("./remote/startGroup")
         .then((m) => {
-          if (round !== takingUp() || (!shortcut && currentRemote().group !== group)) return;
-          return m.startGroup(client, group, { work, start_ms, ...follows });
+          if (round !== takingUp() || !owner.selected()) return;
+          return m.startGroup(client, group, { work, start_ms, ...follows }, { owner });
         })
         .then(
           (live) =>
-            live &&
-            round === takingUp() &&
-            say({
-              to,
-              words: sentence((t) =>
-                t(live.mode === "pause" ? "player:play.pausedOn" : "player:play.playingOn", { title, name }),
-              ),
-              seen: "elsewhere",
-              session: { id: live.id, work },
-            }),
-          (failed: Error) => round === takingUp() && setSaid(asSaid(failed.message)),
-        );
+            settle(
+              live && round === takingUp()
+                ? { to, owner, words: null, seen: "elsewhere", session: { id: live.id, work, title, name } }
+                : undefined,
+            ),
+          (failed: Error) => settle(round === takingUp() ? { to, owner, words: asSaid(failed.message) } : undefined),
+        )
+        .finally(owner.finish);
       return;
     }
     if (why && !here) {
@@ -310,7 +309,17 @@ export function usePlayWhere(props: {
     const place = start_ms === undefined ? { resume: true } : { start_ms };
     play({ title: props.title, ...choice, ...place, ...follows }, false, work);
   };
-  const words = said.to === to && (!said.session || isThere) && said.words;
+  const words =
+    said.to === to &&
+    (!said.owner || said.owner.latest()) &&
+    (announced && said.session
+      ? sentence((t) =>
+          t(announced.mode === "pause" ? "player:play.pausedOn" : "player:play.playingOn", {
+            title: said.session!.title,
+            name: said.session!.name,
+          }),
+        )
+      : said.words);
   const heard = said.seen === "never" || (said.seen === "elsewhere" && isThere && !!props.lines);
   const status = (
     <>

@@ -121,7 +121,7 @@ export function sessionQuery() {
             (m) =>
               m.confirmed === undefined &&
               ((s.mode === "play" && m.status !== "waiting") ||
-                (previous?.work === s.work && previous.played?.includes(m.target))),
+                (s.mode === "pause" && previous?.work === s.work && previous.played?.includes(m.target))),
           )
           .map((m) => m.target);
         return { ...s, played, saved_group: s.saved_group === undefined ? previous?.saved_group : s.saved_group };
