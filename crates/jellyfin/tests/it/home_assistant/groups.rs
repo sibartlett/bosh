@@ -163,6 +163,74 @@ async fn a_late_joiner_does_not_cancel_the_complete_saved_selection() {
 }
 
 #[tokio::test]
+async fn queue_edits_can_be_retried_once_the_replacement_takes_over() {
+    let s = server().await;
+    let (token, _, _) = s.sign_in("sam").await;
+    let (mut a, mut b, _, id) = s.save_pair(&token).await;
+    let add = format!("Playing?PlayCommand=PlayLast&ItemIds={}", s.work);
+    let mut previous = None;
+    for work in [s.work, s.episode] {
+        s.command(&token, &id, &format!("Playing?ItemIds={work}"), 204).await;
+        if let Some(old) = previous {
+            s.command(&token, &id, &add, 503).await;
+            let queue = s.web(Method::GET, &format!("/api/v1/playback/{old}/queue"), None).await;
+            assert_eq!(queue["now"]["work"], json!(s.work));
+            assert_eq!(queue["next"], json!([]));
+        }
+        let first = a.plan("prepare").await;
+        previous = Some(first["session"].as_str().unwrap().to_owned());
+        let second = b.plan("prepare").await;
+        let media_a = a.load(&s, &first).await;
+        let media_b = b.load(&s, &second).await;
+        let start_a = a.plan("play").await;
+        let start_b = b.plan("play").await;
+        s.clock.advance(Duration::from_millis(500));
+        a.report(&start_a, "playing", media_a).await;
+        b.report(&start_b, "playing", media_b).await;
+        a.barrier().await;
+        b.barrier().await;
+    }
+    s.command(&token, &id, &add, 204).await;
+    assert_eq!(s.group(&token, &id).await["NowPlayingQueue"][1]["Id"], s.work.simple().to_string());
+}
+
+#[tokio::test]
+async fn an_open_feed_checks_new_limits_before_listing_the_queue() {
+    let s = server().await;
+    let (token, profile, _) = s.sign_in("sam").await;
+    let (_a, _b, _, id) = s.save_pair(&token).await;
+    s.command(&token, &id, &format!("Playing?ItemIds={}", s.work), 204).await;
+    let add = format!("Playing?PlayCommand=PlayLast&ItemIds={}", s.episode);
+    s.command(&token, &id, &add, 204).await;
+    let mut socket =
+        tokio_tungstenite::connect_async(format!("ws://{}/socket?ApiKey={token}", s.address)).await.unwrap().0;
+    until(&mut socket, |m| m["MessageType"] == "ForceKeepAlive").await;
+    restrict(&s, &profile).await;
+    let limits = limits::Limits { libraries: Some(vec![s.library]), ..Default::default() };
+    s.limits.set(Uuid::parse_str(&profile).unwrap(), limits).await.unwrap();
+    say(&mut socket, json!({"MessageType":"SessionsStart","Data":"0,1500"})).await;
+    let feed = until(&mut socket, |m| m["MessageType"] == "Sessions").await;
+    let player = feed["Data"].as_array().unwrap().iter().find(|p| p["Id"] == id).unwrap();
+    assert_eq!(player["NowPlayingItem"]["Name"], "Heat");
+    assert!(!player.to_string().contains(&s.episode.simple().to_string()));
+    s.command(&token, &id, &add, 404).await;
+}
+
+#[tokio::test]
+async fn an_unreadable_saved_selection_leaves_ordinary_players_listed() {
+    let s = server().await;
+    let (token, _, _) = s.sign_in("sam").await;
+    let (a, _b, _, id) = s.save_pair(&token).await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE playback_device_groups SET members = '[{},{}]'").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let sessions = s.get(&token, "/Sessions").await;
+    let sessions = sessions.as_array().unwrap();
+    assert!(sessions.iter().any(|p| p["Id"] == a.id.as_str().unwrap().replace('-', "")));
+    assert!(sessions.iter().all(|p| p["Id"] != id));
+}
+
+#[tokio::test]
 async fn idle_player_starts_one_shared_clock_and_queue() {
     let s = server().await;
     let (token, profile, _) = s.sign_in("sam").await;

@@ -2210,6 +2210,8 @@ SyncPlay support. The players in the group still have to support
   and server restarts. Deleting the group removes that address, even when
   a session continues. No member names, addresses or tickets appear on
   the group. Another account sees no group, even in the same home.
+  If saved groups can't be read, individual sessions stay listed. The
+  socket rechecks sign-in and profile limits before each sessions update.
 - The group offers video playback only while every saved member is
   reachable for synchronized playback. Casting permissions and pairing
   apply as in Bosh. An idle group that can't start stays listed without
@@ -2219,16 +2221,21 @@ SyncPlay support. The players in the group still have to support
   access before sending plans. A remote can't confirm a smaller selection,
   so an unavailable member prevents a start. A 204 means the coordinator
   accepted the request. If a player fails to load, leaves or misses the
-  ten-second wait before the first scheduled start, the attempt ends for
-  everyone. After that the usual recovery rules apply.
+  ten-second wait, the attempt ends for everyone. All selected players
+  must stay ready until the scheduled start time. A player that joined
+  later can catch up. After the start the usual recovery rules apply.
 - The group follows the running session started with that saved selection,
-  including one started in Bosh. A one-time choice of the same devices stays
-  separate. Only the starting profile with access to the current work gets
+  including one started in Bosh. If several are running, the newest
+  takes precedence. A one-time choice of the same devices stays separate.
+  Only the starting profile with access to the current work gets
   the item, artwork, place, queue and controls. The group reports the shared
   clock. Pause, resume, toggle, seek, rewind, fast-forward, next, previous
   and stop use that clock too. Previous returns to the start of the title.
 - `PlayNext` and `PlayLast` add to the live shared queue under the same
-  profile checks as in Bosh. No idle queue, shuffle, multi-item `PlayNow`,
+  profile checks as in Bosh. If a handoff is waiting for the new players
+  to start, the queue stays with the previous play. The server answers
+  503 and the remote can retry after the handoff.
+  No idle queue, shuffle, multi-item `PlayNow`,
   forced copy, volume or track choices are offered on the group. Each
   device keeps its own sound and subtitle settings.
 

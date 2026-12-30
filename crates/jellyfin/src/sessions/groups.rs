@@ -35,7 +35,11 @@ pub(super) async fn append(
     sessions: &mut Vec<SessionInfo>,
 ) -> JfResult<()> {
     let Some(players) = jellyfin.inner.groups.get() else { return Ok(()) };
-    for player in players.list(who.account, who.profile).await.map_err(refused)? {
+    let Ok(groups) = players.list(who.account, who.profile).await else {
+        tracing::warn!("saved groups couldn't be read, so only individual sessions are listed");
+        return Ok(());
+    };
+    for player in groups {
         let id = jellyfin.inner.keys.group_player(who.account, player.group.id);
         let device_id = hex(id);
         let reachable = player.can_play || player.current.is_some();
@@ -124,7 +128,12 @@ pub(super) async fn play(
         PlayCommand::Next | PlayCommand::Last => {
             let current = player.current.ok_or(JfError::NotFound)?;
             let playback = &jellyfin.inner.playback;
-            if playback.queue_owner(current.session) != Some(token.profile) {
+            // A handoff leaves the old queue with its players until the
+            // new selection starts. The remote can retry once it does.
+            let Some(owner) = playback.queue_owner(current.session) else {
+                return Err(refused(Refusal::Unavailable));
+            };
+            if owner != token.profile {
                 return Err(JfError::Forbidden);
             }
             let changer = playback::Changer::Own { device: device_name(token) };

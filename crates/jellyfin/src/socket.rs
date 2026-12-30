@@ -462,6 +462,11 @@ impl Socket {
     /// The sessions, for the feed, when they changed since it was last
     /// sent them.
     async fn sessions(&mut self) -> Next {
+        // A queued title can become hidden between periodic checks
+        // even while the current movie stays visible.
+        if let Err(next) = self.checked().await {
+            return next;
+        }
         let list =
             match session_list(&self.jellyfin, &self.token, &self.limits.access, self.language, Listing::default())
                 .await
