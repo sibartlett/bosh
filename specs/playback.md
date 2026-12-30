@@ -1532,11 +1532,11 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
 ## Synchronized playback
 
 The server saves and lists device groups and runs [synchronized
-sessions](api.md#synchronized-sessions) for on-demand video. The browser
-player, controls and Jellyfin support are planned. The server can act
-for an Apple TV over AirPlay. A remote
-player must opt in to timing support. A saved selection alone never
-starts individual plays.
+sessions](api.md#synchronized-sessions) for on-demand video. The
+[browser player](web.md#casting-and-remote-control) follows the server's
+plans. The server acts for each Apple TV over AirPlay. A remote player
+must opt in to timing support. A saved selection alone never starts
+individual plays. Group selection controls and Jellyfin support are planned.
 
 Several devices of one account play one title at the same moment: a
 laptop and a TV in different rooms, a phone beside a screen, or two
