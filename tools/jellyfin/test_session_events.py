@@ -50,6 +50,15 @@ class SessionEvents(unittest.TestCase):
         actual[key][3] = {"status": 204, "delivery": {}}
         self.assertEqual(list(compare(expected, actual)), [key + " Bosh.delivery.screen"])
 
+    def test_reconnect_clears_syncplay_before_the_remote_command(self):
+        expected = records()
+        key = "b119.x-reconnected"
+        self.assertIs(expected[key][3]["syncPlayReset"], True)
+        self.assertNotIn("syncPlayReset", expected[key][4])
+        actual = {**expected, key: list(expected[key])}
+        actual[key][3] = {**expected[key][3], "syncPlayReset": False}
+        self.assertEqual(list(compare(expected, actual)), [key + " Bosh.syncPlayReset"])
+
     def test_stop_after_reconnect_reaches_only_the_selected_socket(self):
         for side in records()["b123.x-reconnected"][3:]:
             self.assertEqual(side["delivery"], {"screen": [{"playstate": "Stop"}]})

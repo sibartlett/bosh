@@ -315,6 +315,10 @@ The [system cases](../tools/jellyfin/expected/system.jsonl) compare Jellyfin 12.
   183 operations on 146 paths. Check the two UTC timestamps and a missing group.
   With no player socket, Bosh refuses Join and playback requests with 409.
   Jellyfin acknowledges these requests with 204. Read the list again to check it stays empty.
+  On reconnect (`b119.x-reconnected`), check Bosh sends `NotInGroup` with an empty group id
+  and no payload. The next Stop must still reach only the selected socket (`b123.x-reconnected`).
+  Both forms of DisplayHome with a missing session (`b124` and `b125`) return 404 on Bosh
+  and 400 on Jellyfin. Bosh looks up the session before checking the command.
   Run `cargo test -p jellyfin --test it groups::syncplay` for the socket, playback and
   timing checks against Bosh. [CLI-37](../specs/hand-checks.md#clients) covers real clients.
 

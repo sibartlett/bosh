@@ -313,6 +313,12 @@ def players(p, owner):
 
         with connected(screen) as selected:
             sessions("reconnected", query="?DeviceId=" + screen.device)
+            if owner.bosh:
+                # The reconnect clears stale SyncPlay membership before any remote command.
+                reset = selected.take("SyncPlayGroupUpdate")
+                p.results[p.current][-1]["syncPlayReset"] = reset["Data"] == {
+                    "GroupId": "0" * 32, "Type": "NotInGroup", "Data": None
+                }
             p(123, "U1", "x-reconnected", actor=owner, id=target, command="Stop")
             sockets["screen"] = selected
             p.results[p.current][-1]["delivery"] = deliveries(sockets, owner.alpha)
