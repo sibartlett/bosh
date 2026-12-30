@@ -973,3 +973,32 @@ async fn correcting_an_unplayed_selection_keeps_the_confirmed_groups_queue_and_s
         assert_eq!(q["next"][0]["work"], json!(s.films[2]));
     }
 }
+
+#[tokio::test]
+async fn closing_both_tabs_during_a_move_gives_up_next_to_the_remaining_player() {
+    for replacement_first in [false, true] {
+        let s = setup().await;
+        let (mut a, mut b, old) = pair(&s, "sam").await;
+        add_next(&s, &old).await;
+        let expected = up_next(&s, &old).await;
+        let mut tab = another_tab(&s, &a).await;
+        let id = select_pair(&s, &mut tab, &mut b, s.films[1]).await;
+        ready(&mut tab, &mut b, 0).await;
+        s.clock.advance(Duration::from_secs(1));
+        b.read("playing", 1000, 200).await;
+        let order = if replacement_first { [&mut tab, &mut a] } else { [&mut a, &mut tab] };
+        for player in order {
+            player.socket.close(None).await.unwrap();
+        }
+        let who = targets::Who { account: SAM.account, profile: SAM.profile };
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while [&a, &tab].iter().any(|p| s.api.targets().synchronization(&who, p.id.parse().unwrap()).is_some()) {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(control(&s, "sam", &id, json!({"action":"pause"})).await, 204);
+        assert_eq!(up_next(&s, &id).await, expected);
+    }
+}
