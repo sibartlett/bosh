@@ -685,18 +685,22 @@ async fn another_account_in_home_assistant_sees_none_of_the_first() {
     assert_eq!(paused.status(), StatusCode::NOT_FOUND);
 }
 
+async fn restrict(s: &Server, user: &str) {
+    let profile = Uuid::parse_str(user).unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET role = 3 WHERE id = ?1").bind(profile).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let kids = limits::Limits { age: Some(limits::AgeLimit::Age { age: 12 }), ..limits::Limits::default() };
+    s.limits.set(profile, kids).await.unwrap();
+}
+
 #[tokio::test]
 async fn a_title_its_profile_doesnt_see_is_listed_playing_no_item() {
     let s = server().await;
     let (token, user, _) = s.sign_in("sam").await;
     // Sam's a member here, under an age limit of 12: the movie, unrated,
     // is hidden, though Sam's own player plays it.
-    let profile = Uuid::parse_str(&user).unwrap();
-    let mut tx = s.db.write().await.unwrap();
-    sqlx::query("UPDATE profiles SET role = 3 WHERE id = ?1").bind(profile).execute(&mut *tx).await.unwrap();
-    tx.commit().await.unwrap();
-    let kids = limits::Limits { age: Some(limits::AgeLimit::Age { age: 12 }), ..limits::Limits::default() };
-    s.limits.set(profile, kids).await.unwrap();
+    restrict(&s, &user).await;
 
     let (_player, web) = playing(&s).await;
     let sessions = sessions_playing(&s, &token, &web).await;

@@ -221,15 +221,6 @@ async fn offline_and_incompatible_members_never_start_a_subset() {
     s.command(&token, &id, &play, 404).await;
 }
 
-async fn restrict(s: &Server, user: &str) {
-    let profile = Uuid::parse_str(user).unwrap();
-    let mut tx = s.db.write().await.unwrap();
-    sqlx::query("UPDATE profiles SET role = 3 WHERE id = ?1").bind(profile).execute(&mut *tx).await.unwrap();
-    tx.commit().await.unwrap();
-    let kids = limits::Limits { age: Some(limits::AgeLimit::Age { age: 12 }), ..limits::Limits::default() };
-    s.limits.set(profile, kids).await.unwrap();
-}
-
 #[tokio::test]
 async fn account_profile_and_work_access_are_checked_on_every_command() {
     let s = server().await;

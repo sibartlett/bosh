@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 import traceback
 from types import SimpleNamespace
 
-from clients import LOCAL, configure, port, report
+from clients import LOCAL, configure, home_assistant, report
 
 
 async def step(name):
@@ -87,29 +87,8 @@ async def exercise(hass, fixture):
 
 
 async def run(root):
-    from homeassistant import bootstrap, core, loader
-
-    hass = core.HomeAssistant(root)
-    loader.async_setup(hass)
-    hass.config.skip_pip = True
-    config = {
-        "homeassistant": {
-            "name": "Audit",
-            "time_zone": "UTC",
-            "country": "US",
-            "language": "en",
-            "latitude": 0,
-            "longitude": 0,
-            "elevation": 0,
-        },
-        "http": {"server_host": LOCAL, "server_port": port()},
-    }
-    try:
-        assert await bootstrap.async_from_config_dict(config, hass)
-        await hass.async_start()
+    async with home_assistant(root) as hass:
         await exercise(hass, json.loads(sys.stdin.readline()))
-    finally:
-        await hass.async_stop(force=True)
 
 
 if __name__ == "__main__":
