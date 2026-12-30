@@ -11,10 +11,7 @@ import { chooseGroup, currentRemote, sendCommand, useRemote, type Remote, type T
 export type Group = components["schemas"]["DeviceGroup"];
 export type Device = components["schemas"]["GroupDevice"];
 export type Listing = components["schemas"]["DeviceGroups"];
-// Optional until the saved-name and confirmed-member API lands.
-export type Session = Omit<components["schemas"]["SessionInfo"], "members"> & {
-  members: (components["schemas"]["MemberInfo"] & { confirmed?: boolean })[];
-  saved_group?: Pick<Group, "id" | "name"> | null;
+export type Session = components["schemas"]["SessionInfo"] & {
   /** Older servers report waiting for every paused device. Remember
    * which players were actually playing while continuously listed. */
   played?: string[];

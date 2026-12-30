@@ -20,10 +20,13 @@ const playing: Session = {
   at_ms: 10,
   queue_version: 0,
   members: [
-    { target: "tv", status: "in_sync" },
-    { target: "browser", status: "catching_up" },
+    { target: "tv", status: "in_sync", confirmed: true },
+    { target: "browser", status: "catching_up", confirmed: true },
   ],
 };
+// Earlier servers omit confirmation. Feed their responses through the API.
+const legacy = { ...playing, members: playing.members.map(({ target, status }) => ({ target, status })) };
+const preparing = { ...playing, mode: "prepare", members: playing.members.map((m) => ({ ...m, confirmed: false })) };
 const groupList = "GET /api/v1/playback/groups";
 const first = { work: "movie", start_ms: 1234, from: { kind: "show" as const, id: "series" } };
 
@@ -39,7 +42,7 @@ test("mixed receivers keep their order and provenance. The authorized session sn
     [groupList]: () => ({ status: 200, body: listing }),
     ["POST " + sessions]: () => ({
       status: 201,
-      body: { ...playing, mode: "prepare", saved_group: { id: "group", name: "At the start" } },
+      body: { ...preparing, saved_group: { id: "group", name: "At the start" } },
     }),
     ["GET " + sessions]: () => ({ status: 200, body: [playing] }),
   });
@@ -54,6 +57,16 @@ test("mixed receivers keep their order and provenance. The authorized session sn
   const [visible] = await client.fetchQuery(sessionQuery());
   expect(sessionName(visible!, currentRemote())).toBe("At the start");
   expect(sent.some((s) => s.route === "POST /api/v1/play")).toBe(false);
+});
+
+test("an explicit one-time snapshot clears a cached name even for the same members", async () => {
+  const client = new QueryClient();
+  const query = sessionQuery();
+  client.setQueryData(query.queryKey, [{ ...playing, saved_group: { id: saved.id, name: saved.name } }]);
+  serve({ ["GET " + sessions]: () => ({ status: 200, body: [{ ...playing, saved_group: null }] }) });
+  const [live] = await client.fetchQuery(query);
+  expect(live?.saved_group).toBeNull();
+  expect(sessionName(live!, currentRemote())).toBe("2 devices");
 });
 
 test.each([
@@ -99,7 +112,7 @@ test("a 201 followed by a lost player is not a successful handoff", async () => 
     ["POST " + sessions]: () => ({ status: 201, body: playing }),
     ["GET " + sessions]: () => ({
       status: 200,
-      body: ++reads === 1 ? [{ ...playing, mode: "prepare" }] : [{ ...playing, members: playing.members.slice(1) }],
+      body: ++reads === 1 ? [preparing] : [{ ...playing, members: playing.members.slice(1) }],
     }),
   });
   await expect(startGroup(new QueryClient(), selected(saved), first)).rejects.toThrow(/Check Now playing/);
@@ -161,12 +174,14 @@ test("a second edit cannot drop the last confirmed player for a pending reservat
 });
 
 test("without readiness information a paused swap keeps the working player", async () => {
-  const live: Session = { ...paused, members: [{ target: "tv", status: "waiting" }] };
+  const live = { ...paused, members: [{ target: "tv", status: "waiting" }] };
   const sent = serve({
     [groupList]: () => ({ status: 200, body: listing }),
     ["GET " + sessions]: () => ({ status: 200, body: [live] }),
   });
-  await expect(applySession(new QueryClient(), live, ["browser"], new Map())).rejects.toThrow(/Keep a playing device/);
+  await expect(applySession(new QueryClient(), paused, ["browser"], new Map())).rejects.toThrow(
+    /Keep a playing device/,
+  );
   expect(sent.every((r) => r.route.startsWith("GET"))).toBe(true);
 });
 
@@ -198,7 +213,7 @@ test("a one-time destination follows its surviving session even when a second pl
     ["POST " + sessions]: () => ({ status: 201, body: playing }),
     ["GET " + sessions]: () => ({
       status: 200,
-      body: [++reads === 1 ? { ...playing, mode: "prepare" } : { ...playing, members: playing.members.slice(1) }],
+      body: [++reads === 1 ? preparing : { ...playing, members: playing.members.slice(1) }],
     }),
   });
   await expect(startGroup(new QueryClient(), choice, first)).rejects.toThrow(/Check Now playing/);
@@ -208,7 +223,7 @@ test("a one-time destination follows its surviving session even when a second pl
 
 test("an edited group never routes controls to a disjoint play of the same saved group", () => {
   const named = { ...playing, saved_group: { id: saved.id, name: saved.name } };
-  const old = { ...named, id: "older", members: [{ target: "previous", status: "in_sync" as const }] };
+  const old = { ...named, id: "older", members: [{ target: "previous", status: "in_sync" as const, confirmed: true }] };
   const remote = { ...currentRemote(), group: selected(saved) };
   expect(destinationSession([old], remote)).toBeUndefined();
   expect(destinationSession([old, named], remote)?.id).toBe("session");
@@ -278,7 +293,7 @@ test("a temporary status failure followed by an older paused session keeps the q
         status: 200,
         body:
           reads === 2
-            ? [{ ...playing, mode: "pause", members: playing.members.map((m) => ({ ...m, status: "waiting" })) }]
+            ? [{ ...playing, mode: "pause", members: legacy.members.map((m) => ({ ...m, status: "waiting" })) }]
             : [],
       };
     },
@@ -307,7 +322,7 @@ test("a poll begun before a new choice cannot expire that choice", async () => {
 
 test("a normal paused removal keeps another player previously seen playing on an older server", async () => {
   const client = new QueryClient();
-  let live = playing;
+  let live = legacy;
   const sent = serve({
     ["GET " + sessions]: () => ({ status: 200, body: [live] }),
     [control]: () => {
@@ -316,8 +331,8 @@ test("a normal paused removal keeps another player previously seen playing on an
     },
   });
   await client.fetchQuery(sessionQuery());
-  live = { ...playing, mode: "pause", members: playing.members.map((m) => ({ ...m, status: "waiting" })) };
-  await applySession(client, live, ["browser"], new Map());
+  live = { ...playing, mode: "pause", members: legacy.members.map((m) => ({ ...m, status: "waiting" })) };
+  await applySession(client, playing, ["browser"], new Map());
   expect(sent.filter((r) => r.route === control).map((r) => r.body)).toEqual([{ action: "leave", target: "tv" }]);
 });
 
@@ -341,13 +356,13 @@ test("a title change within the same session still completes the requested membe
 
 test.each(["prepare", "play"] as const)("a fresh waiting sample in %s invalidates earlier readiness", async (mode) => {
   const client = new QueryClient();
-  let live = playing;
+  let live = legacy;
   const sent = serve({ ["GET " + sessions]: () => ({ status: 200, body: [live] }) });
   await client.fetchQuery(sessionQuery());
-  live = { ...playing, mode, members: playing.members.map((m) => ({ ...m, status: "waiting" })) };
-  await expect(applySession(client, live, ["browser"], new Map())).rejects.toThrow(/Check Now playing/);
+  live = { ...playing, mode, members: legacy.members.map((m) => ({ ...m, status: "waiting" })) };
+  await expect(applySession(client, playing, ["browser"], new Map())).rejects.toThrow(/Check Now playing/);
   live = { ...live, mode: "pause" };
-  await expect(applySession(client, live, ["browser"], new Map())).rejects.toThrow(/Keep a playing device/);
+  await expect(applySession(client, playing, ["browser"], new Map())).rejects.toThrow(/Keep a playing device/);
   expect(sent.every((r) => r.route.startsWith("GET"))).toBe(true);
 });
 
@@ -360,7 +375,7 @@ test("an older server's paused reservation is insufficient for an outbound move"
       status: 200,
       body:
         ++reads === 1
-          ? [{ ...playing, mode: "pause", members: playing.members.map((m) => ({ ...m, status: "waiting" })) }]
+          ? [{ ...playing, mode: "pause", members: legacy.members.map((m) => ({ ...m, status: "waiting" })) }]
           : [],
     }),
   });

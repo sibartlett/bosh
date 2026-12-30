@@ -9,7 +9,7 @@ import { beginLaunch, currentRemote } from "./socket";
 import { MAX_DEVICES, deviceName, eligible, groupQuery, sessionQuery, type Selection, type Session } from "./groups";
 
 type Start = components["schemas"]["StartSynchronizedSession"];
-type Control = components["schemas"]["Control"] | { action: "leave"; target: string; if_confirmed: string };
+type Control = components["schemas"]["Control"];
 export async function control(client: QueryClient, id: string, body: Control) {
   const key = sessionQuery().queryKey;
   try {
