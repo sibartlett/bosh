@@ -25,7 +25,9 @@ import {
   openLive,
   openPlayer,
   stillOpen,
+  useIncoming,
   usePlaying,
+  type Playing,
   useWatching,
   type Opened,
   type Watching,
@@ -104,16 +106,37 @@ function useOpens(profile: string): () => boolean {
   };
 }
 
+// Keep only the load boundary's generic notice for this visit. The
+// server's Stop still discards the failed player and its private ticket.
+const loadFailures = new WeakMap<Opened, ReactNode>();
+
 /** The player's address: opens the work it names, once `profile` is signed in. */
 export function PlayerRoute({ profile }: { profile: string }) {
   const { work } = useParams();
   const location = useLocation();
   const opens = useOpens(profile);
+  const home = useHomeInstead();
+  const playing = usePlaying();
+  const opened = location.state as Opened | null;
+  const navigate = useNavigate();
+  const notice = !playing && opened?.synchronized && loadFailures.get(opened);
+  useEffect(
+    () => () => {
+      if (opened?.synchronized) loadFailures.delete(opened);
+    },
+    [opened],
+  );
   useEffect(() => {
-    if (work && opens()) openPlayer(work, (location.state as Opened | null) ?? null);
+    if (!notice && opened?.synchronized && (!playing?.receiver || playing.work !== work)) home();
+  }, [playing, location.key]);
+  useEffect(() => {
+    if (work && opens() && !opened?.synchronized)
+      openPlayer(work, opened, () => {
+        void navigate(location.pathname, { replace: true, state: { synchronized: true } satisfies Opened });
+      });
     // Each time the address is opened, with what opened it.
   }, [work, location.key]);
-  return null;
+  return notice || null;
 }
 
 /**
@@ -462,9 +485,20 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
  * open. Left, or small already, it's closed: there's no player to carry on,
  * and playing the title again asks for its code again.
  */
-function NotLoaded({ full, close, children }: { full: boolean; close: () => void; children: ReactNode }) {
+function NotLoaded({
+  full,
+  close,
+  failed,
+  children,
+}: {
+  failed?: (notice: ReactNode) => void;
+  full: boolean;
+  close: () => void;
+  children: ReactNode;
+}) {
   const { t } = useTranslation("player");
   const wasFull = useRef(false);
+  useEffect(() => failed?.(children), []);
   useEffect(() => {
     if (full) wasFull.current = true;
     else {
@@ -477,10 +511,20 @@ function NotLoaded({ full, close, children }: { full: boolean; close: () => void
 }
 
 /** One opening of a player: its code loads as it's drawn. `full`, over the whole window, not small in a corner. */
-function Opening({ full, close, children }: { full: boolean; close: () => void; children: ReactNode }) {
+function Opening({
+  full,
+  close,
+  failed,
+  children,
+}: {
+  failed?: (notice: ReactNode) => void;
+  full: boolean;
+  close: () => void;
+  children: ReactNode;
+}) {
   const { t } = useTranslation("player");
   const notLoaded = (notice: ReactNode) => (
-    <NotLoaded full={full} close={close}>
+    <NotLoaded full={full} close={close} failed={failed}>
       {notice}
     </NotLoaded>
   );
@@ -493,14 +537,21 @@ function Opening({ full, close, children }: { full: boolean; close: () => void; 
 
 /** A film's or an episode's player. */
 function FilmLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
-  const playing = usePlaying();
+  const current = usePlaying();
+  const incoming = useIncoming();
+  return [current, incoming].map(
+    (playing) =>
+      playing && <Film key={playing.key} playing={playing} staged={playing === incoming} cameFrom={cameFrom} />,
+  );
+}
+
+function Film({ playing, staged, cameFrom }: { playing: Playing; staged: boolean; cameFrom: RefObject<boolean> }) {
   const location = useLocation();
   const navigate = useNavigate();
   const expand = useExpand("film");
   const at = matchPath(FILM, location.pathname)?.params.work;
-  const full = !!playing && at === playing.work;
-  useSmall(!!playing && !full);
-  if (!playing) return null;
+  const full = !staged && at === playing.work;
+  useSmall(!staged && !full);
   // Back where the player was opened from; else the work's page.
   const back = () => {
     if (cameFrom.current) navigate(-1);
@@ -511,11 +562,24 @@ function FilmLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
     if (full) back();
   };
   return (
-    <Opening key={playing.key} full={full} close={() => closePlayer(playing.key)}>
+    <Opening
+      full={full}
+      failed={(notice) => {
+        if (!playing.receiver) return;
+        const opened = location.state as Opened | null;
+        if (full && opened?.synchronized) loadFailures.set(opened, notice);
+        playing.receiver.fail();
+      }}
+      close={() => {
+        if (!playing.receiver) closePlayer(playing.key);
+      }}
+    >
       <PlayerPage
         work={playing.work}
         opened={playing.opened}
         list={playing.list}
+        receiver={playing.receiver}
+        staged={staged}
         mini={!full}
         onLeave={back}
         onClose={close}
@@ -523,7 +587,13 @@ function FilmLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
           announce(worded(said));
           close();
         }}
-        onExpand={(title) => expand(playing.key, `/play/${playing.work}`, title ? { title } : null)}
+        onExpand={(title) =>
+          expand(
+            playing.key,
+            `/play/${playing.work}`,
+            playing.receiver ? { synchronized: true } : title ? { title } : null,
+          )
+        }
       />
     </Opening>
   );

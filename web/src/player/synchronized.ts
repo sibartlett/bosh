@@ -1,0 +1,409 @@
+// One ticket, on the connection that received it. Only the server changes
+// the timeline. Neither a media event nor a clock refresh creates a revision.
+import { api, call, Failure } from "../api";
+import { forNow } from "../askedAs";
+import type { components } from "../schema";
+import type { Volume } from "./prefs";
+import type { Handle } from "./media";
+import { followClock } from "./serverClock";
+
+type Plan = components["schemas"]["SyncPlan"];
+export type Instruction = Plan & { ticket: string; work: string };
+type Reading = components["schemas"]["SyncReading"];
+type Control = components["schemas"]["Control"];
+
+export const controlSession = (id: string, body: Control) =>
+  call(api.POST("/api/v1/playback/synchronized-sessions/{id}", { params: { path: { id } }, body }));
+
+export class Receiver {
+  private offset: number | null = null;
+  private readonly stopClock: () => void;
+  private readonly heartbeat: ReturnType<typeof setInterval>;
+  private schedule?: ReturnType<typeof setTimeout>;
+  private media?: Handle;
+  private detach?: () => void;
+  private playback?: string;
+  private last = -1;
+  private delay = 0;
+  private loading?: number;
+  private measureStart = false;
+  private interrupted = false;
+  private readonly listeners = new Set<() => void>();
+  private seeking?: Promise<void>;
+  private transport = 0;
+  private target?: { position: number; until: number; sent: boolean };
+  // Explicit local sound choices survive a ticket renewal without storage.
+  volume?: Volume;
+  staged = false;
+
+  // The video is paused during preparation even when the next action
+  // should pause the shared timeline.
+  paused = () => this.blocked || this.plan.mode === "pause";
+  subscribe = (listener: () => void) => {
+    this.listeners.add(listener);
+    return () => void this.listeners.delete(listener);
+  };
+
+  private changed() {
+    for (const listener of this.listeners) listener();
+  }
+
+  seekFrom(position: number) {
+    return this.target && performance.now() < this.target.until ? this.target.position : position;
+  }
+
+  private retryReport?: ReturnType<typeof setTimeout>;
+  private requested: number | null = null;
+  private running = false;
+  private waiting = false;
+  private finished = false;
+  private failed = false;
+  private blocked = false;
+  private closed = false;
+  private muted?: () => void;
+  private readonly began = performance.now();
+  private readonly release = forNow((id: string) => {
+    void api
+      .POST("/api/v1/playback/{id}/report", {
+        params: { path: { id } },
+        body: { state: "stopped", position_ms: 0 },
+        keepalive: true,
+      })
+      .catch(() => {});
+  });
+  private displaced = false;
+  private reserved?: string;
+
+  /** The server binds the ticket before the replacement can play. If
+   * local playback took over during the request, release only that id. */
+  reservedStream(id: string) {
+    if (this.displaced) this.release(id);
+    this.reserved = id;
+  }
+
+  abandon() {
+    if (this.closed) return;
+    this.displaced = true;
+    if (this.reserved) this.release(this.reserved);
+    this.close();
+  }
+
+  constructor(
+    public plan: Instruction,
+    readonly device: string,
+    private send: (reading: Reading) => void,
+    private started: () => void,
+    clock = followClock,
+  ) {
+    this.stopClock = clock((offset) => {
+      this.offset = offset;
+      this.scheduleStart();
+      this.report();
+    });
+    this.heartbeat = setInterval(() => this.report(), 1000);
+  }
+
+  get active() {
+    return !this.closed && !this.failed;
+  }
+
+  update(plan: Instruction) {
+    if (this.closed || plan.revision < this.plan.revision) return;
+    const changed = plan.revision !== this.plan.revision;
+    this.plan = plan;
+    if (changed) {
+      if (this.target?.sent && plan.position_ms === this.target.position) this.target = undefined;
+      this.prepare();
+      this.changed();
+    } else this.rate();
+  }
+
+  // Attach only once the stream takes over. A detached element can still
+  // settle a play promise, or deliver an error from its last source.
+  attach(handle: Handle, playback: string, muted: () => void) {
+    if (!this.active) return;
+    this.detach?.();
+    this.media = handle;
+    this.playback = playback;
+    this.muted = muted;
+    const { video } = handle;
+    const events = {
+      canplay: () => {
+        if (video.seeking) return;
+        this.waiting = false;
+        this.scheduleStart();
+        this.report();
+      },
+      seeked: () => {
+        this.scheduleStart();
+        this.report();
+      },
+      playing: () => {
+        if (video.paused || video.seeking || this.plan.mode !== "play" || this.requested === null) {
+          if (this.requested === null) video.pause();
+          return;
+        }
+        this.loading = 0;
+        if (!this.running && this.measureStart)
+          this.delay = Math.min(500, Math.round(performance.now() - this.requested));
+        this.running = true;
+        this.waiting = false;
+        this.report();
+      },
+      waiting: () => {
+        if (!this.running || video.seeking || video.paused) return;
+        this.waiting = true;
+        this.report();
+      },
+      pause: () => {
+        if (this.running && video.paused && !video.ended && !video.error && video.readyState > 0) {
+          this.running = false;
+          this.requested = null;
+          void this.control({ action: "pause" }).catch(() => this.scheduleStart());
+        }
+      },
+      play: () => {
+        if (this.requested !== null || video.paused) return;
+        video.pause();
+        if (this.paused()) void this.control({ action: "resume" }).catch(() => {});
+      },
+      ratechange: () => this.rate(),
+    };
+    for (const [name, listener] of Object.entries(events)) video.addEventListener(name, listener);
+    this.detach = () => {
+      for (const [name, listener] of Object.entries(events)) video.removeEventListener(name, listener);
+      clearTimeout(this.schedule);
+      clearTimeout(this.retryReport);
+      this.media = undefined;
+      this.muted = undefined;
+      this.detach = undefined;
+      video.pause();
+      video.playbackRate = 1;
+    };
+    this.prepare();
+    return () => {
+      if (this.media === handle) this.detach?.();
+    };
+  }
+
+  private rate() {
+    if (!this.media) return;
+    const { video } = this.media;
+    const rate = this.plan.rate_per_mille / 1000;
+    if (Math.round(video.playbackRate * 1000) !== this.plan.rate_per_mille) video.playbackRate = rate;
+  }
+
+  private prepare() {
+    clearTimeout(this.schedule);
+    clearTimeout(this.retryReport);
+    this.running = this.waiting = this.finished = this.interrupted = false;
+    this.requested = null;
+    this.last = -1;
+    if (!this.media || !this.active) return;
+    this.media.video.pause();
+    this.rate();
+    const { position_ms, at_ms, mode } = this.plan;
+    const late = mode === "play" && this.offset !== null ? Math.max(0, this.now() - at_ms) : 0;
+    this.place(position_ms + late);
+    this.scheduleStart();
+    this.report();
+  }
+
+  private place(position: number) {
+    if (this.media && Math.abs(this.media.position() - position) > 1) this.media.seek(position);
+  }
+
+  private now() {
+    return Math.round(performance.now() + (this.offset ?? 0));
+  }
+
+  private scheduleStart() {
+    clearTimeout(this.schedule);
+    if (
+      !this.active ||
+      this.requested !== null ||
+      !this.media ||
+      this.offset === null ||
+      this.plan.mode !== "play" ||
+      this.blocked ||
+      this.finished
+    )
+      return;
+    const wait = this.plan.at_ms - this.now() - this.delay;
+    if (wait > 0) this.schedule = setTimeout(() => this.scheduleStart(), wait);
+    else this.start();
+  }
+
+  private start() {
+    if (!this.media) return;
+    const { video } = this.media;
+    if (video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA || video.seeking) return;
+    const { revision, position_ms, at_ms } = this.plan;
+    const late = this.now() + this.delay - at_ms;
+    this.measureStart = late <= 10;
+    if (!this.measureStart) this.place(position_ms + late);
+    this.requested = performance.now();
+    const attempt = async () => {
+      try {
+        await video.play();
+      } catch (error) {
+        if (video !== this.media?.video || this.plan.revision !== revision || this.requested === null) return;
+        if (error instanceof DOMException && error.name === "AbortError") {
+          this.requested = null;
+          // A media reload interrupts play. Let its own error handler
+          // retry a failed stream, and allow one restart without an event.
+          if (video.error) return;
+          if (this.interrupted && !video.seeking && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA)
+            return this.fail();
+          this.interrupted = true;
+          this.schedule = setTimeout(() => this.scheduleStart(), 100);
+          return;
+        }
+        if (video.error) return;
+        if (error instanceof DOMException && error.name === "NotAllowedError") {
+          if (!video.muted) {
+            video.muted = true;
+            this.muted?.();
+            return void attempt();
+          }
+          // The hidden replacement has no button to press.
+          if (this.staged) return this.fail();
+          this.blocked = true;
+          this.requested = null;
+          this.changed();
+          this.report();
+          return;
+        }
+        this.fail();
+      }
+    };
+    void attempt();
+  }
+
+  control(action: Control): Promise<void> {
+    if (!this.active) return Promise.resolve();
+    // A local gesture may lift the browser's refusal. It may never
+    // start a paused group ahead of its next plan.
+    if (action.action === "resume" && this.blocked) {
+      this.blocked = false;
+      this.changed();
+      this.scheduleStart();
+      this.report();
+      if (this.plan.mode !== "pause") return Promise.resolve();
+    }
+    if (action.action === "seek") {
+      // Accumulate repeated key presses while the server is still
+      // processing a previous seek. Only send the latest queued place.
+      this.transport++;
+      const target = { position: action.position_ms, until: Infinity, sent: false };
+      this.target = target;
+      const send = async () => {
+        if (!this.active || this.target !== target) return;
+        target.sent = true;
+        try {
+          await controlSession(this.plan.session, action);
+          target.until = performance.now() + 2000;
+        } catch (error) {
+          if (this.target === target) this.target = undefined;
+          throw error;
+        }
+      };
+      const result = this.seeking ? this.seeking.then(send, send) : send();
+      this.seeking = result;
+      return result.finally(() => {
+        if (this.seeking === result) this.seeking = undefined;
+      });
+    }
+    if (action.action === "next" || action.action === "stop") {
+      const before = this.target;
+      const turn = ++this.transport;
+      this.target = undefined;
+      return controlSession(this.plan.session, action).catch((error: unknown) => {
+        // Restore an unsent step only on an explicit refusal. A lost
+        // reply could mean the next title is already playing.
+        if (
+          before &&
+          !before.sent &&
+          this.active &&
+          turn === this.transport &&
+          error instanceof Failure &&
+          (error.status === 409 || error.status === 503)
+        ) {
+          void this.control({ action: "seek", position_ms: before.position }).catch(() => {});
+        }
+        throw error;
+      });
+    }
+    return controlSession(this.plan.session, action);
+  }
+
+  end(playback: string) {
+    if (!this.running || playback !== this.playback) return;
+    this.finished = true;
+    this.report();
+  }
+
+  fail(playback = this.playback) {
+    if (this.closed) return;
+    this.playback = this.reserved ?? playback;
+    this.failed = true;
+    this.detach?.();
+    this.report();
+  }
+
+  private reportAfter(ms: number) {
+    clearTimeout(this.retryReport);
+    this.retryReport = setTimeout(() => this.report(), ms);
+  }
+
+  private report() {
+    if (this.closed || this.offset === null || (!this.media && !this.failed)) return;
+    const at_ms = this.now();
+    // Media events can share a millisecond. Sample again once the server
+    // can distinguish them, especially for the first playing or last ended.
+    if (at_ms <= this.last) {
+      this.reportAfter(Math.max(2, this.last - at_ms + 1));
+      return;
+    }
+    const { session, ticket, revision, mode } = this.plan;
+    const video = this.media?.video;
+    const ready = video && !video.seeking && video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA;
+    if (mode === "play" && at_ms < this.plan.at_ms && !this.failed) {
+      if (this.running) this.reportAfter(this.plan.at_ms - at_ms);
+      return;
+    }
+    const state = this.failed
+      ? "failed"
+      : this.finished
+        ? "ended"
+        : !ready || this.waiting || this.blocked
+          ? "buffering"
+          : this.running && !video.paused
+            ? "playing"
+            : "ready";
+    if (state === "ready") this.loading ??= Math.min(4900, Math.round(performance.now() - this.began));
+    this.last = at_ms;
+    this.send({
+      session,
+      ticket,
+      revision,
+      playback: this.playback,
+      state,
+      at_ms,
+      position_ms: Math.max(0, Math.round(this.media?.position() ?? this.plan.position_ms)),
+      rate_per_mille: Math.round((video?.playbackRate ?? 1) * 1000),
+      delay_ms: state === "ready" ? Math.max(this.delay, this.loading ?? 0) : undefined,
+    });
+    if (state === "playing") this.started();
+  }
+
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    this.detach?.();
+    clearInterval(this.heartbeat);
+    clearTimeout(this.schedule);
+    clearTimeout(this.retryReport);
+    this.stopClock();
+  }
+}

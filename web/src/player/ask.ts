@@ -1,12 +1,13 @@
 // What the player asks the server to play (`POST /play`, specs/api.md): what
 // the page that opened it chose, and each later request (again after a
 // failure, another quality or track, a queue's entry).
-import { api } from "../api";
+import { api, Failure, noAnswer } from "../api";
 import { deviceId, deviceProfile } from "../profile";
 import type { QualityName } from "../quality";
 import type { components } from "../schema";
 import { askToPlay } from "./problems";
 import { withoutRefused, type Refused } from "./refused";
+import type { Receiver } from "./synchronized";
 import type { Opened } from "./store";
 
 type Decision = components["schemas"]["Decision"];
@@ -54,34 +55,46 @@ export function firstAsk(opened: Opened | null): Ask {
 }
 
 /** Asks to play `work` on this device, its profile without the codecs `refused` here. */
-export function play(work: string, ask: Ask, refused: Refused): Promise<Decision> {
-  return askToPlay(
-    api.POST("/api/v1/play", {
-      body: {
-        work,
-        device: deviceId(),
-        profile: withoutRefused(deviceProfile(), refused),
-        start_ms: ask.start_ms ?? null,
-        replaces: ask.replaces ?? null,
-        keep_previous: !!ask.beside,
-        quality: ask.quality ?? null,
-        copy: ask.copy ?? null,
-        audio: ask.audio ?? null,
-        ...(ask.entry ? { entry: ask.entry } : {}),
-        ...(ask.autoplayed ? { autoplayed: true } : {}),
-        ...(ask.from
-          ? {
-              from: {
-                kind: ask.from.kind,
-                id: ask.from.id,
-                ...(ask.from.at === undefined ? {} : { at: ask.from.at }),
-              },
-            }
-          : {}),
-        ...(ask.queue_from ? { queue_from: ask.queue_from } : {}),
-        // Left out, the subtitles chosen before; null, none.
-        ...(ask.subtitles === undefined ? {} : { subtitles: ask.subtitles }),
-      },
-    }),
-  );
+export async function play(work: string, ask: Ask, refused: Refused, receiver?: Receiver): Promise<Decision> {
+  const body = {
+    work,
+    device: receiver?.device ?? deviceId(),
+    ...(receiver && { sync_ticket: receiver.plan.ticket }),
+    profile: withoutRefused(deviceProfile(), refused),
+    start_ms: receiver ? null : (ask.start_ms ?? null),
+    replaces: ask.replaces ?? null,
+    keep_previous: !!ask.beside,
+    quality: ask.quality ?? null,
+    copy: ask.copy ?? null,
+    audio: ask.audio ?? null,
+    ...(ask.entry ? { entry: ask.entry } : {}),
+    ...(ask.autoplayed ? { autoplayed: true } : {}),
+    ...(ask.from
+      ? {
+          from: {
+            kind: ask.from.kind,
+            id: ask.from.id,
+            ...(ask.from.at === undefined ? {} : { at: ask.from.at }),
+          },
+        }
+      : {}),
+    ...(ask.queue_from ? { queue_from: ask.queue_from } : {}),
+    // Left out, the subtitles chosen before; null, none.
+    ...(ask.subtitles === undefined ? {} : { subtitles: ask.subtitles }),
+  };
+  const request = (replaces = body.replaces) => askToPlay(api.POST("/api/v1/play", { body: { ...body, replaces } }));
+  const stream = await request().catch(async (error: unknown) => {
+    // A ticket can recover an unplayed stream whose first answer was lost.
+    if (!receiver?.active || !noAnswer(error)) throw error;
+    try {
+      return await request(null);
+    } catch (retry) {
+      // If the first request never arrived, the original stream is
+      // still playing. The server requires its id for a replacement.
+      if (!receiver.active || !ask.replaces || !(retry instanceof Failure && retry.status === 404)) throw retry;
+      return request();
+    }
+  });
+  receiver?.reservedStream(stream.session);
+  return stream;
 }

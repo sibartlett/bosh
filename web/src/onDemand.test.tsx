@@ -2,7 +2,8 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@t
 import { StrictMode, Suspense } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { onDemand } from "./onDemand";
-import { openPlayer, usePlaying } from "./player/store";
+import { discardReceiver, openPlayer, playTogether, usePlaying } from "./player/store";
+import { Receiver } from "./player/synchronized";
 import { at, me, serve, start } from "./testing";
 import { LoadBoundary } from "./ui";
 
@@ -72,6 +73,47 @@ test("a card's menu that failed once opens on the next press", async () => {
   fireEvent.keyDown(card, { key: "ContextMenu" });
   expect(await screen.findByRole("button", { name: "Manage" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Reload" })).toBeNull();
+});
+
+test("a synchronized player that cannot load releases its ticket and leaves the notice for this visit", async () => {
+  home();
+  start("/");
+  await screen.findByRole("link", { name: /Tenet/ });
+  network.down = true;
+  const send = vi.fn();
+  const receiver = new Receiver(
+    {
+      mode: "prepare",
+      session: "group",
+      ticket: "private",
+      work: "w1",
+      revision: 1,
+      at_ms: 0,
+      position_ms: 0,
+      rate_per_mille: 1000,
+      status: "waiting",
+    },
+    "device",
+    send,
+    vi.fn(),
+    (changed) => {
+      changed(0);
+      return () => {};
+    },
+  );
+  await act(async () => {
+    playTogether(receiver);
+    at.navigate("/play/w1", { state: { synchronized: true } });
+  });
+  await waitFor(() => expect(send).toHaveBeenCalledWith(expect.objectContaining({ state: "failed" })));
+  await act(async () => discardReceiver(receiver));
+  expect((await screen.findByRole("alert")).textContent).toContain("The player couldn't load.");
+  network.down = false;
+  await act(async () => at.navigate("/"));
+  await screen.findByRole("link", { name: /Tenet/ });
+  await act(async () => at.go(-1));
+  await waitFor(() => expect(at.current).toBe("/"));
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 // Before the test that loads the player: once it has come, it's kept.

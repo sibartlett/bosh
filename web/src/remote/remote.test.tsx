@@ -6,9 +6,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
+import { noteListening, streaming, beside } from "../player/testing";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
-import { SWITCHED } from "../askedAs";
+import { SWITCHED, takeUp, forgetTakenUp } from "../askedAs";
 import type { WorkInfo } from "../api";
 import { EpisodeCard } from "../shows/cards";
 import type { components } from "../schema";
@@ -23,11 +24,20 @@ import {
   settled,
   start,
   type FakeSocket,
-  type Handler,
+  type Route,
   noFacts,
 } from "../testing";
 import { Icon } from "../ui";
-import { browserCodes, chooseTarget, wordedName, type Target } from "./socket";
+import {
+  browserCodes,
+  chooseTarget,
+  wordedName,
+  type Target,
+  profileSwitched,
+  answerWithin,
+  startRemote,
+  forgetRemote,
+} from "./socket";
 
 // The page's code, loaded on demand, is read before the first test, whose waits it would use up on a busy computer.
 await pages.player();
@@ -37,12 +47,15 @@ vi.mock("hls.js", () => ({
     static Events = { ERROR: "hlsError" };
     on() {}
     loadSource() {}
-    attachMedia() {}
+    attachMedia(video: HTMLVideoElement) {
+      video.src = "blob:playlist";
+    }
     destroy() {}
   },
 }));
 
 beforeEach(() => {
+  noteListening();
   localStorage.clear();
 });
 
@@ -99,7 +112,7 @@ const decision = {
   parts: [],
 };
 
-function signedIn(more: Record<string, Handler> = {}) {
+function signedIn(more: Record<string, Route> = {}) {
   let n = 0;
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
@@ -943,4 +956,639 @@ test("a tab only shown doesn't say it's in front as it connects", async () => {
   const socket = await connected(sockets);
   await screen.findByRole("heading", { name: "Heat" });
   expect(socket.sent.filter((m) => m.type === "focus")).toHaveLength(0);
+});
+
+const plan: components["schemas"]["SyncPlan"] = {
+  mode: "prepare",
+  session: "group",
+  ticket: "private",
+  work: "w1",
+  revision: 1,
+  at_ms: 1000,
+  position_ms: 2300,
+  rate_per_mille: 1000,
+  status: "waiting",
+};
+const groupRoute = "POST /api/v1/playback/synchronized-sessions/group";
+const timing = {
+  "GET /api/v1/time": () => ({ status: 200, body: { at_ms: Math.round(performance.now()) + 1000 } }),
+  [groupRoute]: () => ({ status: 204 }),
+};
+const readings = (socket: FakeSocket) => socket.sent.filter((m) => m.type === "sync").map((m) => m.reading);
+function buffered(video: HTMLVideoElement) {
+  Object.defineProperty(video, "readyState", { configurable: true, value: 4 });
+  act(() => {
+    video.dispatchEvent(new Event("loadedmetadata"));
+    video.dispatchEvent(new Event("canplay"));
+  });
+}
+
+test("a plan opens only a ticketed paused stream, controls the group and keeps sound and track changes local", async () => {
+  const play = vi.spyOn(HTMLMediaElement.prototype, "play");
+  const sockets = remoteSockets();
+  const sent = signedIn(timing);
+  start("/");
+  const socket = await connected(sockets);
+  expect(socket.sent[0]?.synchronized).toBe(true);
+  socket.say({ type: "sync", plan });
+  const video = await streaming();
+  expect(video.autoplay).toBe(false);
+  expect(play).not.toHaveBeenCalled();
+  await vi.waitFor(() => expect(at.state).toEqual({ synchronized: true }));
+  const plays = () => sent.filter((s) => s.route === "POST /api/v1/play");
+  expect(plays().map((s) => s.body)).toEqual([
+    expect.objectContaining({
+      work: "w1",
+      device: socket.sent[0]?.device,
+      sync_ticket: "private",
+      replaces: null,
+      start_ms: null,
+    }),
+  ]);
+  buffered(video);
+  await vi.waitFor(() =>
+    expect(readings(socket)).toContainEqual(
+      expect.objectContaining({ state: "ready", revision: 1, ticket: "private", playback: "s1", position_ms: 2300 }),
+    ),
+  );
+  socket.say({ type: "sync", plan: { ...plan, revision: 2, mode: "pause", position_ms: 8000 } });
+  socket.say({ type: "sync", plan });
+  expect(video.currentTime).toBe(8);
+  const user = userEvent.setup();
+  await user.keyboard("kln");
+  await vi.waitFor(() =>
+    expect(sent.filter((s) => s.route === groupRoute).map((s) => s.body)).toEqual([
+      { action: "resume" },
+      { action: "seek", position_ms: 18000 },
+      { action: "next" },
+    ]),
+  );
+  expect(play).not.toHaveBeenCalled();
+  expect(video.currentTime).toBe(8);
+  socket.say({ type: "command", id: 1, command: { type: "volume", level: 28, muted: true } });
+  socket.say({ type: "command", id: 2, command: { type: "tracks", audio: 1, subtitles: null } });
+  await vi.waitFor(() => expect(plays()).toHaveLength(2));
+  expect(plays()[1]?.body).toMatchObject({ sync_ticket: "private", replaces: "s1", audio: 1, subtitles: null });
+  const replacement = (await beside()) as HTMLVideoElement;
+  buffered(replacement);
+  await vi.waitFor(() =>
+    expect(readings(socket)).toContainEqual(expect.objectContaining({ state: "ready", revision: 2, playback: "s2" })),
+  );
+  expect(replacement.volume).toBe(0.28);
+  expect(replacement.muted).toBe(true);
+  expect(play).not.toHaveBeenCalled();
+  socket.say({
+    type: "sync",
+    plan: { ...plan, revision: 3, mode: "play", at_ms: Math.round(performance.now()) + 3000 },
+  });
+  socket.drop();
+  await vi.waitFor(() => expect(document.querySelector("video")).toBeNull());
+  expect(plays()).toHaveLength(2);
+  expect(sent.some((s) => s.route.endsWith("/s2/queue"))).toBe(false);
+});
+
+test("a lost play answer retries the same private ticket, a refused handoff leaves the first stream in place", async () => {
+  const sockets = remoteSockets();
+  let n = 0;
+  const sent = signedIn({
+    ...timing,
+    "POST /api/v1/play": () => {
+      if (++n === 1) throw new TypeError();
+      if (n === 2) return { status: 200, body: { ...decision, session: "s1" } };
+      return { status: 410, body: { code: "gone" } };
+    },
+  });
+  start("/");
+  const socket = await connected(sockets);
+  socket.say({ type: "sync", plan });
+  const first = await streaming();
+  buffered(first);
+  socket.say({ type: "sync", plan: { ...plan, session: "other", ticket: "other-private" } });
+  await vi.waitFor(() =>
+    expect(readings(socket)).toContainEqual(expect.objectContaining({ state: "failed", ticket: "other-private" })),
+  );
+  socket.say({ type: "sync", plan });
+  socket.say({
+    type: "sync",
+    plan: { ...plan, session: "other", mode: "stop", ticket: null, work: null, revision: 2 },
+  });
+  expect(screen.getByLabelText("Video")).toBe(first);
+  expect(sent.filter((s) => s.route === "POST /api/v1/play").map((s) => s.body)).toEqual(
+    ["private", "private", "other-private"].map((ticket) =>
+      expect.objectContaining({ sync_ticket: ticket, replaces: null }),
+    ),
+  );
+  socket.say({ type: "profile", profile: "p-2" });
+  await vi.waitFor(() => expect(first.isConnected).toBe(false));
+});
+
+test("reloading a synchronized address cannot start an independent play", async () => {
+  const sent = signedIn(timing);
+  start("/play/w1", { state: { synchronized: true } });
+  await vi.waitFor(() => expect(at.current).toBe("/"));
+  expect(sent.some((s) => s.route === "POST /api/v1/play")).toBe(false);
+});
+
+test("a browser unable to adjust playback speed never accepts a plan", async () => {
+  vi.spyOn(HTMLMediaElement.prototype, "playbackRate", "set").mockImplementation(() => {});
+  const sockets = remoteSockets();
+  signedIn();
+  start("/");
+  const socket = await connected(sockets);
+  expect(socket.sent[0]?.synchronized).toBe(false);
+});
+
+test("a second selection keeps the old video until playback, then Next renews the ticket even for the same work", async () => {
+  const sockets = remoteSockets();
+  const sent = signedIn(timing);
+  start("/");
+  const socket = await connected(sockets);
+  socket.say({ type: "sync", plan });
+  const first = await streaming();
+  buffered(first);
+  const another = { ...plan, session: "second", ticket: "second-private" };
+  socket.say({ type: "sync", plan: another });
+  const replacement = await vi.waitFor(() => {
+    const element = document.querySelector<HTMLVideoElement>(".player[hidden] video");
+    expect(element?.src).toBeTruthy();
+    return element!;
+  });
+  socket.say({ type: "command", id: 2, command: { type: "volume", level: 15, muted: true } });
+  buffered(replacement);
+  await vi.waitFor(() =>
+    expect(readings(socket)).toContainEqual(expect.objectContaining({ state: "ready", playback: "s2" })),
+  );
+  expect(first.isConnected).toBe(true);
+  socket.say({ type: "sync", plan: { ...another, mode: "play", revision: 2, at_ms: 0 } });
+  Object.defineProperty(replacement, "paused", { value: false, configurable: true });
+  act(() => void replacement.dispatchEvent(new Event("playing")));
+  await vi.waitFor(() => expect(first.isConnected).toBe(false));
+  expect(screen.getByLabelText("Video")).toBe(replacement);
+  expect(replacement.muted).toBe(true);
+  expect(replacement.volume).toBe(0.15);
+  socket.say({ type: "sync", plan: { ...another, ticket: "renewed", revision: 3 } });
+  await vi.waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/play")).toHaveLength(3));
+  expect(sent.filter((s) => s.route === "POST /api/v1/play").at(-1)?.body).toMatchObject({
+    sync_ticket: "renewed",
+    replaces: null,
+  });
+  socket.say({ type: "sync", plan: { ...another, revision: 2 } });
+  socket.say({ type: "sync", plan: { ...another, mode: "unavailable", revision: 4, work: null, ticket: null } });
+  await vi.waitFor(() => expect(document.querySelector("video")).toBeNull());
+  expect(sent.filter((s) => s.route === "POST /api/v1/play")).toHaveLength(3);
+});
+
+test("a new socket cannot inherit a plan or its in-flight playback answer", async () => {
+  let fulfill!: () => void;
+  const delayed = new Promise<void>((resolve) => {
+    fulfill = resolve;
+  });
+  const sockets = remoteSockets();
+  const sent = signedIn({
+    ...timing,
+    "POST /api/v1/play": async () => {
+      await delayed;
+      return { status: 200, body: { ...decision, session: "s1" } };
+    },
+  });
+  start("/");
+  const socket = await connected(sockets);
+  socket.say({ type: "sync", plan });
+  await vi.waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/play")).toBe(true));
+  socket.drop();
+  await vi.waitFor(() => expect(sockets.length).toBe(2));
+  const next = await connected(sockets);
+  socket.say({ type: "sync", plan: { ...plan, mode: "play", revision: 2 } });
+  await act(async () => fulfill());
+  expect(document.querySelector("video")).toBeNull();
+  expect(readings(next)).toHaveLength(0);
+  next.say({ type: "sync", plan: { ...plan, ticket: "rejoined" } });
+  await screen.findByLabelText("Video");
+  expect(sent.filter((s) => s.route === "POST /api/v1/play")).toHaveLength(2);
+});
+
+test.each(["gone", "error"])("a retired stream's %s cannot interrupt the recovered replacement", async (why) => {
+  const sockets = remoteSockets();
+  let n = 0;
+  const sent = signedIn({
+    ...timing,
+    "POST /api/v1/play": () => {
+      if (++n === 2) throw new TypeError();
+      return { status: 200, body: { ...decision, session: n === 1 ? "s1" : "s2" } };
+    },
+    "POST /api/v1/playback/s1/report": () => ({ status: 410, body: { code: "gone" } }),
+  });
+  start("/");
+  const socket = await connected(sockets);
+  socket.say({ type: "sync", plan });
+  const first = await streaming();
+  buffered(first);
+  socket.say({ type: "command", id: 1, command: { type: "tracks", audio: 1 } });
+  const next = (await beside()) as HTMLVideoElement;
+  act(() => void first.dispatchEvent(new Event(why === "gone" ? "pause" : "error")));
+  if (why === "gone") await vi.waitFor(() => expect(sent.some((s) => s.route.endsWith("/s1/report"))).toBe(true));
+  buffered(next);
+  await vi.waitFor(() =>
+    expect(readings(socket)).toContainEqual(expect.objectContaining({ playback: "s2", state: "ready" })),
+  );
+  expect(readings(socket)).not.toContainEqual(expect.objectContaining({ state: "failed" }));
+  expect(sent.filter((s) => s.route === "POST /api/v1/play").map((s) => s.body)).toMatchObject([
+    { replaces: null },
+    { replaces: "s1", audio: 1 },
+    { replaces: null, audio: 1, sync_ticket: "private" },
+  ]);
+});
+
+test("a plan following a profile message waits for that profile and survives its React update", async () => {
+  const sockets = remoteSockets();
+  let switched = false;
+  let release!: () => void;
+  const wait = new Promise<void>((r) => (release = r));
+  const sent = signedIn({
+    ...timing,
+    "GET /api/v1/me": async () => {
+      if (switched) await wait;
+      return { status: 200, body: switched ? kid : me };
+    },
+  });
+  start("/");
+  const socket = await connected(sockets);
+  switched = true;
+  socket.say({ type: "profile", profile: kid.profile.id });
+  socket.say({ type: "sync", plan });
+  expect(sent.some((s) => s.route === "POST /api/v1/play")).toBe(false);
+  release();
+  buffered(await streaming());
+  await vi.waitFor(() =>
+    expect(readings(socket)).toContainEqual(expect.objectContaining({ playback: "s1", state: "ready" })),
+  );
+  expect(sent.filter((s) => s.route === "POST /api/v1/play")).toHaveLength(1);
+});
+
+test("preparing can be paused and repeated forward presses accumulate before the next plan", async () => {
+  const sockets = remoteSockets();
+  const sent = signedIn(timing);
+  start("/");
+  const socket = await connected(sockets);
+  socket.say({ type: "sync", plan });
+  const first = await streaming();
+  buffered(first);
+  expect(screen.getByRole("button", { name: "Next" })).toBeTruthy();
+  await userEvent.keyboard("klll");
+  const controls = () => sent.filter((s) => s.route === groupRoute).map((s) => s.body);
+  await vi.waitFor(() => expect(controls().at(-1)).toEqual({ action: "seek", position_ms: 32300 }));
+  expect(controls()[0]).toEqual({ action: "pause" });
+  act(() => at.navigate("/"));
+  await vi.waitFor(() => expect(at.current).toBe("/"));
+  act(() => at.navigate("/play/w1", { state: { resume: true } }));
+  await vi.waitFor(() => expect(at.state).toEqual({ synchronized: true }));
+  socket.say({ type: "sync", plan: { ...plan, mode: "stop", revision: 2 } });
+  await vi.waitFor(() => expect(at.current).toBe("/"));
+  expect(sent.filter((s) => s.route === "POST /api/v1/play")).toHaveLength(1);
+});
+
+test("a failed group stop still closes this player", async () => {
+  const sockets = remoteSockets();
+  const sent = signedIn({
+    ...timing,
+    [groupRoute]: () => ({ status: 404, body: { code: "not_found", message: "Gone" } }),
+  });
+  start("/");
+  const socket = await connected(sockets);
+  socket.say({ type: "sync", plan });
+  buffered(await streaming());
+  socket.say({ type: "command", id: 1, command: { type: "stop" } });
+  await vi.waitFor(() => expect(document.querySelector("video")).toBeNull());
+  expect(sent.find((s) => s.route === groupRoute)?.body).toEqual({ action: "stop" });
+});
+
+test("the incoming player starts with the current mute and volume when saving them failed", async () => {
+  const sockets = remoteSockets();
+  signedIn(timing);
+  start("/");
+  const socket = await connected(sockets);
+  socket.say({ type: "sync", plan });
+  const first = await streaming();
+  buffered(first);
+  const save = Storage.prototype.setItem;
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+    if (key === "bosh.player.volume") throw new Error();
+    save.call(this, key, value);
+  });
+  act(() => {
+    socket.say({ type: "command", id: 1, command: { type: "volume", level: 9, muted: true } });
+    socket.say({ type: "sync", plan: { ...plan, session: "new", ticket: "new-private" } });
+  });
+  await vi.waitFor(() => expect(first.muted).toBe(true));
+  expect(localStorage.getItem("bosh.player.volume")).toBeNull();
+  await vi.waitFor(() => {
+    const incoming = document.querySelector<HTMLVideoElement>(".player[hidden] video");
+    expect(incoming?.volume).toBe(0.09);
+    expect(incoming?.muted).toBe(true);
+  });
+  socket.say({ type: "sync", plan: { ...plan, session: "new", mode: "stop", revision: 2 } });
+  socket.say({ type: "sync", plan: { ...plan, ticket: "renewed", revision: 2 } });
+  const renewed = await streaming(first);
+  expect(renewed.volume).toBe(0.09);
+  expect(renewed.muted).toBe(true);
+});
+
+test("a local hls.js gap correction does not seek the group", async () => {
+  const sockets = remoteSockets();
+  vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("");
+  const sent = signedIn({
+    ...timing,
+    "POST /api/v1/play": () => ({
+      status: 200,
+      body: { ...decision, method: "remux", session: "s1", url: "/stream.m3u8" },
+    }),
+  });
+  start("/");
+  const socket = await connected(sockets);
+  socket.say({ type: "sync", plan });
+  const video = await streaming();
+  buffered(video);
+  act(() => void video.dispatchEvent(new Event("seeked")));
+  socket.say({ type: "sync", plan: { ...plan, mode: "play", revision: 2, at_ms: 0 } });
+  Object.defineProperty(video, "paused", { value: false, configurable: true });
+  act(() => {
+    video.dispatchEvent(new Event("seeked"));
+    video.dispatchEvent(new Event("playing"));
+    video.currentTime += 0.1;
+    video.dispatchEvent(new Event("seeked"));
+  });
+  await vi.waitFor(() => expect(readings(socket)).toContainEqual(expect.objectContaining({ state: "playing" })));
+  expect(sent.some((s) => s.route === groupRoute)).toBe(false);
+});
+
+test("a delayed plan cannot cancel a queued return to that same place", async () => {
+  const sockets = remoteSockets();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let count = 0;
+  const sent = signedIn({
+    ...timing,
+    [groupRoute]: async () => {
+      if (++count === 2) await held;
+      return { status: 204 };
+    },
+  });
+  start("/");
+  const socket = await connected(sockets);
+  socket.say({ type: "sync", plan });
+  buffered(await streaming());
+  await userEvent.keyboard("ll");
+  await vi.waitFor(() => expect(count).toBe(2));
+  await userEvent.keyboard("j");
+  socket.say({ type: "sync", plan: { ...plan, revision: 2, position_ms: 12300 } });
+  release();
+  await vi.waitFor(() => expect(count).toBe(3));
+  expect(sent.filter((s) => s.route === groupRoute).map((s) => s.body)).toEqual(
+    [12300, 22300, 12300].map((position_ms) => ({ action: "seek", position_ms })),
+  );
+});
+
+test.each([204, 409])(
+  "a focused slider accumulates steps and only a successful Next cancels an unsent seek (%i)",
+  async (status) => {
+    const sockets = remoteSockets();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let count = 0;
+    const sent = signedIn({
+      ...timing,
+      [groupRoute]: async () => {
+        if (++count === 3) await held;
+        if (count === 4 && status === 409) return { status, body: { code: "conflict", message: "Nothing follows" } };
+        return { status: 204 };
+      },
+    });
+    start("/");
+    const socket = await connected(sockets);
+    socket.say({ type: "sync", plan });
+    buffered(await streaming());
+    const controls = () => sent.filter((s) => s.route === groupRoute).map((s) => s.body);
+    act(() => screen.getByRole("slider", { name: "Seek" }).focus());
+    await userEvent.keyboard("{ArrowRight}{PageUp}");
+    await vi.waitFor(() => expect(controls().at(-1)).toEqual({ action: "seek", position_ms: 67300 }));
+    await userEvent.keyboard("{ArrowLeft}{ArrowLeft}");
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await vi.waitFor(() => expect(controls().at(-1)).toEqual({ action: "next" }));
+    await act(async () => release());
+    if (status === 204) expect(controls()).toHaveLength(4);
+    else await vi.waitFor(() => expect(controls().at(-1)).toEqual({ action: "seek", position_ms: 57300 }));
+  },
+);
+
+test.each([0, 404, 503])(
+  "a delayed Stop failure after minimizing leaves the active page alone (%i)",
+  async (status) => {
+    const sockets = remoteSockets();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const sent = signedIn({
+      ...timing,
+      [groupRoute]: async () => {
+        await held;
+        if (status === 0) throw new TypeError();
+        return { status, body: { code: "unavailable", message: "Stop failed" } };
+      },
+    });
+    start("/");
+    const socket = await connected(sockets);
+    socket.say({ type: "sync", plan });
+    buffered(await streaming());
+    socket.say({ type: "command", id: 1, command: { type: "stop" } });
+    await vi.waitFor(() => expect(sent.some((s) => s.route === groupRoute)).toBe(true));
+    await act(async () => at.navigate("/works/w1"));
+    await screen.findByRole("heading", { name: "Heat" });
+    release();
+    if (status !== 503) await vi.waitFor(() => expect(document.querySelector("video")).toBeNull());
+    else {
+      await vi.waitFor(() => expect(document.querySelector(".p-mini-said")?.textContent).toBe("Stop failed"));
+      await vi.waitFor(() => expect(document.querySelector("#announce")?.textContent).toBe("Stop failed"));
+      expect(document.querySelector("video")).toBeTruthy();
+    }
+    expect(at.current).toBe("/works/w1");
+  },
+);
+
+test("when a change never reached the server the original id can still replace the playing stream", async () => {
+  const sockets = remoteSockets();
+  let n = 0;
+  const sent = signedIn({
+    ...timing,
+    "POST /api/v1/play": () => {
+      if (++n === 2) throw new TypeError();
+      if (n === 3) return { status: 404, body: { code: "not_found" } };
+      return { status: 200, body: { ...decision, session: n === 1 ? "s1" : "s2" } };
+    },
+  });
+  start("/");
+  const socket = await connected(sockets);
+  socket.say({ type: "sync", plan });
+  buffered(await streaming());
+  socket.say({ type: "command", id: 1, command: { type: "tracks", audio: 1 } });
+  buffered((await beside()) as HTMLVideoElement);
+  await vi.waitFor(() =>
+    expect(readings(socket)).toContainEqual(expect.objectContaining({ playback: "s2", state: "ready" })),
+  );
+  expect(sent.filter((s) => s.route === "POST /api/v1/play").map((s) => s.body)).toMatchObject([
+    { replaces: null },
+    { replaces: "s1" },
+    { replaces: null },
+    { replaces: "s1", sync_ticket: "private" },
+  ]);
+});
+
+test("a later profile refresh delivers the newest plan after the first refresh failed", async () => {
+  const sockets = remoteSockets();
+  forgetRemote();
+  takeUp(me.profile.id);
+  const show = vi.fn();
+  signedIn(timing);
+  const close = startRemote({
+    account: me.account.id,
+    onPlay: vi.fn(),
+    onSignedOut: vi.fn(),
+    onProfile: async () => false,
+    onSynchronized: show,
+  });
+  try {
+    const socket = await connected(sockets);
+    socket.say({ type: "profile", profile: kid.profile.id });
+    socket.say({ type: "sync", plan });
+    await act(async () => {});
+    socket.say({ type: "sync", plan: { ...plan, work: "newer", ticket: "other" } });
+    expect(show).not.toHaveBeenCalled();
+    takeUp(kid.profile.id);
+    profileSwitched();
+    await vi.waitFor(() => expect(show).toHaveBeenCalledWith("newer"));
+    expect(show).toHaveBeenCalledOnce();
+  } finally {
+    close();
+    forgetTakenUp();
+  }
+});
+
+test("a socket reconnected before the profile refresh must confirm the switch or be replaced", async () => {
+  const sockets = remoteSockets();
+  forgetRemote();
+  takeUp(me.profile.id);
+  const show = vi.fn();
+  signedIn(timing);
+  const close = startRemote({
+    account: me.account.id,
+    onPlay: vi.fn(),
+    onSignedOut: vi.fn(),
+    onProfile: async () => false,
+    onSynchronized: show,
+  });
+  try {
+    const old = await connected(sockets);
+    vi.useFakeTimers();
+    takeUp(kid.profile.id);
+    profileSwitched();
+    old.say({ type: "sync", plan });
+    expect(old.sent.at(-1)?.type).toBe("check");
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(show).not.toHaveBeenCalled();
+    expect(old.closedWith).toBeNull();
+    await vi.advanceTimersByTimeAsync(answerWithin - 1100);
+    expect(old.closedWith).toBe(1000);
+    old.drop(1000);
+    await vi.advanceTimersByTimeAsync(1100);
+    vi.useRealTimers();
+    const fresh = await connected(sockets);
+    expect(fresh).not.toBe(old);
+    takeUp(me.profile.id);
+    profileSwitched();
+    takeUp(kid.profile.id);
+    profileSwitched();
+    expect(fresh.sent.filter((m) => m.type === "check")).toHaveLength(2);
+    fresh.say({ type: "sync", plan });
+    await vi.waitFor(() => expect(show).toHaveBeenCalledWith("w1"));
+  } finally {
+    close();
+    forgetTakenUp();
+  }
+});
+
+test("a refused Cancel is visible on the active starting card", async () => {
+  const sockets = remoteSockets();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  signedIn({
+    ...timing,
+    [groupRoute]: () => ({ status: 503, body: { code: "unavailable", message: "Stop failed" } }),
+    "POST /api/v1/play": async () => {
+      await held;
+      return { status: 200, body: { ...decision, session: "s1" } };
+    },
+  });
+  start("/");
+  const socket = await connected(sockets);
+  socket.say({ type: "sync", plan });
+  await userEvent.click(await screen.findByRole("button", { name: /Cancel and go back/ }));
+  await vi.waitFor(() =>
+    expect(document.querySelector(".p-starting[role=status]")?.textContent).toContain("Stop failed"),
+  );
+  release();
+  await streaming();
+});
+
+test("a delayed 404 on Stop only removes the old group", async () => {
+  const sockets = remoteSockets();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  const sent = signedIn({
+    ...timing,
+    [groupRoute]: async () => {
+      await held;
+      return { status: 404, body: { code: "not_found", message: "Gone" } };
+    },
+  });
+  start("/");
+  const socket = await connected(sockets);
+  socket.say({ type: "sync", plan });
+  const first = await streaming();
+  buffered(first);
+  socket.say({ type: "command", id: 1, command: { type: "stop" } });
+  await vi.waitFor(() => expect(sent.some((s) => s.route === groupRoute)).toBe(true));
+  socket.say({ type: "sync", plan: { ...plan, session: "other", ticket: "other-private" } });
+  await vi.waitFor(() => expect(document.querySelector(".player[hidden] video")).toBeTruthy());
+  release();
+  await vi.waitFor(() => expect(first.isConnected).toBe(false));
+  expect(document.querySelector(".player[hidden] video")).toBeTruthy();
+});
+
+test("an ordinary player's explicit mute follows a group handoff and Next without storage", async () => {
+  const sockets = remoteSockets();
+  signedIn(timing);
+  start("/");
+  const socket = await connected(sockets);
+  socket.say({ type: "command", id: 1, command: { type: "play", work: "w1", title: "Heat", start_ms: 0 } });
+  const first = await streaming();
+  const save = Storage.prototype.setItem;
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+    if (key === "bosh.player.volume") throw new Error();
+    save.call(this, key, value);
+  });
+  socket.say({ type: "command", id: 2, command: { type: "volume", level: 9, muted: true } });
+  socket.say({ type: "sync", plan });
+  const incoming = await vi.waitFor(() => {
+    const element = document.querySelector<HTMLVideoElement>(".player[hidden] video");
+    expect(element?.src).toBeTruthy();
+    return element!;
+  });
+  buffered(incoming);
+  await vi.waitFor(() => expect(readings(socket)).toContainEqual(expect.objectContaining({ state: "ready" })));
+  socket.say({ type: "sync", plan: { ...plan, mode: "play", revision: 2, at_ms: 0 } });
+  Object.defineProperty(incoming, "paused", { value: false, configurable: true });
+  act(() => void incoming.dispatchEvent(new Event("playing")));
+  await vi.waitFor(() => expect(first.isConnected).toBe(false));
+  socket.say({ type: "sync", plan: { ...plan, ticket: "renewed", revision: 3 } });
+  const next = await streaming(incoming);
+  expect(next.muted).toBe(true);
+  expect(next.volume).toBe(0.09);
 });

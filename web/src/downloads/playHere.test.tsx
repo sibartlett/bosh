@@ -238,6 +238,19 @@ describe("what plays after an episode played from its download", () => {
     vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined);
   });
 
+  it("an offline reload of a synchronized address never starts the kept copy", async () => {
+    storeKept(kept("e1"));
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={[{ pathname: "/play/e1", state: { synchronized: true } }]}>
+          <OfflinePage profile="p" ask={async () => false} reconnect={vi.fn()} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole("heading", { name: "Downloads", level: 1 })).toBeTruthy();
+    expect(document.querySelector("video")).toBeNull();
+  });
+
   it.each(["/play/e1", "/play/e1/downloaded"])(
     "keeps the video mounted across connection changes at %s",
     async (path) => {

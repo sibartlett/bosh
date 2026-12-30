@@ -81,7 +81,8 @@ control ([below](#casting-and-remote-control)): every signed-in page is a
 player of the account on the remote socket, named from its browser and
 system ("Chrome on Mac", sent as codes and worded on each page that shows
 it, in that page's language), reporting what its player plays and obeying
-play, pause, resume, seek, tracks, volume and stop; the casting and remote
+play, pause, resume, seek, tracks, volume and stop. Browsers that can
+seek and change speed also follow synchronized playback plans. The casting and remote
 control menu in the top bar lists this browser, the account's other
 players and, for the household, its Cast and AirPlay devices (looked for
 as the menu opens; what a device plays shown only to a profile that may
@@ -2402,6 +2403,41 @@ the device name and playback protocol.
   controls (play, pause, seek,
   tracks, volume where it has it, stop), through the remote socket
   ([api.md](api.md#remote-control)).
+- **Synchronized playback** follows the [session API](api.md#synchronized-sessions).
+  Only the tab that receives the plan opens the player. A focused tab
+  cannot take over a plan sent to another. The ticket stays in memory.
+  Returning to that address after the session ends or reloading it goes
+  Home, or to Downloads if offline. Rejoining takes a new selection.
+  - The player measures the server clock with three round trips, using
+    the midpoint of the shortest. It repeats the measurement every 30
+    seconds and when the page wakes or comes to the front. Until it knows
+    the time, it can load a stream but cannot start it.
+  - A new ticket asks for the work as this profile, with this device's
+    capabilities. After a lost answer it retries for an unplayed stream.
+    If that finds none during a change, it retries with the original
+    stream id in case the first request never reached the server.
+    A retry after a stream fails, a track choice or an Automatic quality
+    change keeps the ticket and names the stream it replaces. The
+    player never tries an independent play or a download instead.
+  - Prepare and Pause hold the picture at the place in the plan. Play
+    starts there at the agreed time, allowing for the measured delay
+    and catching up if late. A new revision cancels that start. A speed
+    correction or a status change alone leaves the start and place alone.
+    The player reports its measured position and speed on the same
+    socket on changes and once a second, including while paused. The
+    usual stream reports still supply Automatic with measurements.
+  - The controls, keys and system media controls send pause, resume,
+    seek, next and stop to the shared session. Previous seeks to the
+    beginning. The server advances the queue when playback ends. The
+    owner's profile uses the shared session id for the queue. Volume,
+    mute and tracks stay local. If the browser refuses sound, the player
+    retries muted and offers its usual sound control. If that fails,
+    it waits for a press. A hidden replacement that cannot start muted
+    fails so the previous player can carry on.
+  - When changing groups, the previous player stays until the incoming
+    one reports playback. A failed attempt can return to the earlier
+    plan. Stop and a title the profile can't see close just the named
+    session. Losing the socket or switching profiles drops both plans.
 - **Device groups** (planned, [synchronized playback](playback.md#synchronized-playback)).
   In Casting, **Select multiple** opens a checklist headed **Select
   multiple devices**. It includes This browser and other eligible

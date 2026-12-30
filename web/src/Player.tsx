@@ -22,7 +22,7 @@
 // video and its reports (Playing.tsx), the codecs refused (refused.ts).
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { Failure, isAdmin, noAnswer, workQuery, type Me, type WorkDetail } from "./api";
 import { refreshWatchState } from "./watchState";
@@ -41,6 +41,7 @@ import { commandFor, type Command } from "./player/keys";
 import { inIntro, SkipIntro, UpNext, useMarkers, useNextUp, useSkipAlone, useUpNext } from "./player/markers";
 import { QueuePanel } from "./player/QueuePanel";
 import { useMedia, type Handle } from "./player/media";
+import type { Receiver } from "./player/synchronized";
 import { useMediaSession, type SessionActions } from "./player/mediaSession";
 import { MiniBar } from "./player/MiniBar";
 import { useMoving } from "./player/moving";
@@ -53,7 +54,15 @@ import { useFullScreen, useVolume } from "./player/hooks";
 import { problemOf, visible } from "./player/problems";
 import { refuse, type Refused } from "./player/refused";
 import { SeekBar } from "./player/SeekBar";
-import { closePlayer, forgetSession, notePlaying, noteSession, openAddress, type Opened } from "./player/store";
+import {
+  closePlayer,
+  discardReceiver,
+  forgetSession,
+  notePlaying,
+  noteSession,
+  openAddress,
+  type Opened,
+} from "./player/store";
 import { playUnpressed, skipThen } from "./player/unpressed";
 import {
   browserCodes,
@@ -81,7 +90,7 @@ import { onTv } from "./shell/tv";
 import { qualityLabel, type QualityName } from "./quality";
 import { readPressed } from "./queries";
 import type { components } from "./schema";
-import { dialogUnsaved } from "./ui/backOut";
+import { announce, dialogUnsaved } from "./ui/backOut";
 import { keptBy, playEnded } from "./downloads/collector";
 import { givenName, thisDeviceQuery } from "./downloads/data";
 import { comesAfter } from "./downloads/inTurn";
@@ -123,7 +132,12 @@ function coarse(): boolean {
   return matches("(pointer: coarse)");
 }
 
+const idleSubscription = () => () => {};
+const noGroup = () => false;
+
 export function PlayerPage(props: {
+  receiver?: Receiver;
+  staged?: boolean;
   work: string;
   opened: Opened | null;
   /** A list started since with this work, playing already: it plays on, and the list's rest follows it. */
@@ -140,7 +154,8 @@ export function PlayerPage(props: {
   onExpand: (title?: string) => void;
 }) {
   const { t } = useTranslation(["common", "player", "queue"]);
-  const { work, mini, list } = props;
+  const { work, mini, list, receiver, staged } = props;
+  const groupPaused = useSyncExternalStore(receiver?.subscribe ?? idleSubscription, receiver?.paused ?? noGroup);
   const location = useLocation();
   const navigate = useNavigate();
   // What the page chose counts for the first request only: a reload, or
@@ -191,7 +206,7 @@ export function PlayerPage(props: {
   // Asked where to start, with the place: when the player opened without being told.
   const [prompt, setPrompt] = useState<{ at: number; length: number | null } | null>(null);
   // The next request: what the page chose, else held until it's known whether to ask.
-  const [ask, setAsk] = useState<Ask | null>(() => (chose(opened) ? firstAsk(opened) : null));
+  const [ask, setAsk] = useState<Ask | null>(() => (receiver || chose(opened) ? firstAsk(opened) : null));
   // What last put the rest of a list in Up next: the opening, or a list started since.
   const followed = useRef<Opened | null>(null);
   // The audio the person chose, of the copy it's in: asked for again while that copy plays.
@@ -219,6 +234,15 @@ export function PlayerPage(props: {
   const holds = useRef<string | null>(null);
   // A change of stream under way: others wait for it, and the menus show it.
   const changing = useRef(false);
+  // Binding a synchronized replacement retires its predecessor on
+  // the server before the new video can fire canplay.
+  const retired = useRef(false);
+  const superseded = (id: string) => {
+    if (!receiver) return false;
+    if (holds.current !== id || !receiver.active) return true;
+    if (changing.current) retired.current = true;
+    return changing.current;
+  };
   const [busy, setBusyState] = useState(false);
   const setBusy = (on: boolean) => {
     changing.current = on;
@@ -286,20 +310,20 @@ export function PlayerPage(props: {
 
   // The store knows what plays, so opening this work again with the same choice plays on.
   useEffect(() => {
-    if (decision)
+    if (decision && !staged)
       notePlaying(work, {
         copy: decision.copy,
         audio: decision.audio ?? null,
         subtitles: decision.subtitles?.track ?? null,
       });
-  }, [work, decision]);
+  }, [work, decision, staged]);
 
   // The request for the ask in hand, so an effect run again for the same
   // ask (React's StrictMode, as the dev server runs it) takes its answer
   // rather than asking twice: a second session would end the first (#415).
   const asked = useRef<{ work: string; ask: Ask; answer: Promise<Decision> } | null>(null);
   useEffect(() => {
-    if (!ask) return;
+    if (!ask || (receiver && !receiver.active)) return;
     let cancelled = false;
     if (!ask.beside) {
       setDecision(null);
@@ -311,11 +335,15 @@ export function PlayerPage(props: {
       setPart(null);
     }
     const same = asked.current?.work === work && asked.current.ask === ask ? asked.current.answer : null;
-    const answer = same ?? play(work, ask, refused.current);
+    const answer = same ?? play(work, ask, refused.current, receiver);
     asked.current = { work, ask, answer };
     answer.then(
       (decided) => {
-        if (cancelled) return;
+        if (cancelled || (receiver && !receiver.active)) return;
+        if (receiver && !decided.seekable) {
+          receiver.fail(decided.session);
+          return;
+        }
         // Kept only as shown: subtitles left out aren't asked for again.
         if (ask.subtitles !== undefined)
           picked.current =
@@ -342,6 +370,11 @@ export function PlayerPage(props: {
       (failed: Error) => {
         if (cancelled) return;
         setBusy(false);
+        if (receiver && (!ask.beside || retired.current)) {
+          if (receiver.active) announce(failed.message);
+          receiver.fail(ask.replaces);
+          return;
+        }
         // The one playing plays on.
         if (ask.beside) setNotice(sentence((t) => t("player:ui.cantChange", { why: failed.message })));
         else {
@@ -376,6 +409,7 @@ export function PlayerPage(props: {
       setHandle(null);
       void playEnded(me);
     };
+    if (receiver && why?.notLoaded !== undefined) return receiver.fail(d.session);
     if (why?.notLoaded !== undefined) {
       setError(new NotLoaded(why.notLoaded, position, d.copy));
       stopped();
@@ -388,6 +422,7 @@ export function PlayerPage(props: {
     // once, and an audio codec once between two of them, so this ends.
     if (!(why?.decode && refuse(refused.current, d, why, copy, position, sourceAt(d, position)))) failures.current += 1;
     if (failures.current > RETRIES) {
+      if (receiver) return receiver.fail(d.session);
       endedOn.current = null;
       setEnded({ at: position, why: "failing" });
       stopped();
@@ -405,7 +440,8 @@ export function PlayerPage(props: {
    * now: another change is under way.
    */
   const change = (to: { quality?: QualityName; subtitles?: number | null; audio?: number }): boolean => {
-    if (!decision || changing.current) return false;
+    if (!decision || changing.current || staged) return false;
+    retired.current = false;
     setBusy(true);
     setNotice(null);
     // The same copy: a quality or tracks change the stream, not what's played.
@@ -461,11 +497,16 @@ export function PlayerPage(props: {
   const notReady = () => {
     if (!decision || !ask) return;
     setNext(null);
-    setAsk({ ...ask, start_ms: position.current(), replaces: decision.session, beside: false });
+    setAsk({
+      ...ask,
+      start_ms: position.current(),
+      replaces: receiver && next ? next.session : decision.session,
+      beside: false,
+    });
   };
 
   // ---- What the person sets ----
-  const { volume, setVolume, setVolumeNow } = useVolume();
+  const { volume, setVolume, setVolumeNow } = useVolume(staged, receiver);
   const [rate, setRate] = useState(1);
   const [style, setStyleState] = useState<SubtitleStyle>(loadStyle);
   const [offset, setOffset] = useState(0);
@@ -480,6 +521,7 @@ export function PlayerPage(props: {
     if (!handle) return;
     handle.video.volume = volume.level / 100;
     handle.video.muted = volume.muted || volume.level === 0;
+    if (receiver) return;
     handle.video.defaultPlaybackRate = rate;
     handle.video.playbackRate = rate;
   }, [handle, volume, rate]);
@@ -552,8 +594,34 @@ export function PlayerPage(props: {
   };
 
   // ---- The work's timeline: its intro, credits and chapters, and the seek bar's pictures once made ----
-  const session = decision?.session ?? null;
-  holds.current = session;
+  const mine = useRemote().mine;
+  const session = receiver
+    ? !staged && mine?.session === receiver.plan.session
+      ? mine.session
+      : null
+    : (decision?.session ?? null);
+  holds.current = decision?.session ?? null;
+  const shared = (action: Parameters<Receiver["control"]>[0]) => {
+    void receiver?.control(action).catch((error: Error) => setNotice(asSaid(error.message)));
+  };
+  const small = useRef(mini);
+  small.current = mini;
+  const stop = () => {
+    if (!receiver) return props.onClose();
+    if (!receiver.active) return discardReceiver(receiver);
+    void receiver.control({ action: "stop" }).catch((error: Error) => {
+      if (gone.current) return;
+      if (noAnswer(error) || (error instanceof Failure && (error.status === 404 || error.status === 410))) {
+        // The old group can disappear while its replacement prepares.
+        // Release only this ticket, including an unanswered play request.
+        if (noAnswer(error)) receiver.abandon();
+        discardReceiver(receiver);
+        return;
+      }
+      if (small.current) announce(error.message);
+      setNotice(asSaid(error.message));
+    });
+  };
   const length = decision?.duration_ms ?? info.data?.duration_ms ?? media.length ?? 0;
   const markers = useMarkers(decision, length);
   const live = !!decision && !ended && !error;
@@ -590,7 +658,6 @@ export function PlayerPage(props: {
   }, [session, live]);
   const queue = useQuery({ ...queueQuery(session ?? ""), enabled: !!session, retry: false });
   // A change from anywhere (another device, a title's More, a remote) moves its version.
-  const mine = useRemote().mine;
   useEffect(() => {
     if (session && mine?.session === session && queue.data && mine.version !== queue.data.version) void queue.refetch();
   }, [session, mine?.session, mine?.version]);
@@ -618,6 +685,7 @@ export function PlayerPage(props: {
   }, [mini]);
   /** Plays a queue's entry in place of this one: the queue carries on; Back goes where this was opened from. */
   const playEntry = (entry: Entry, autoplayed = false) => {
+    if (receiver) return;
     if (autoplayed && asking.current?.id === entry.id) return;
     asking.current = null;
     if (!autoplayed || !decision || mini) return streamEntry(entry, autoplayed);
@@ -657,7 +725,8 @@ export function PlayerPage(props: {
   // its browser and system): its own additions aren't labeled.
   const thisDevice = useQuery({ ...thisDeviceQuery(), refetchInterval: false, staleTime: 60_000 });
   const ownDevice = givenName(thisDevice.data) ?? wordedName(browserCodes());
-  const goNext = () => (coming ? playEntry(coming.entry) : say(t("queue:upNextCard.nothingNext")));
+  const goNext = () =>
+    receiver ? shared({ action: "next" }) : coming ? playEntry(coming.entry) : say(t("queue:upNextCard.nothingNext"));
   // Where a kept one got to is asked as it's named, near the end, so that it needn't wait for Bosh at its turn.
   const nextWork = nextUp?.entry.work;
   const nextSaid = useRef(new Map<string, WorkDetail>());
@@ -684,11 +753,11 @@ export function PlayerPage(props: {
     work,
     title,
     mini,
-    shown: live && !mini && !idle,
+    shown: !receiver && live && !mini && !idle,
     handle,
     // A stream being made ready has the queue already, and the tracks just picked.
     what: () =>
-      live
+      !receiver && live
         ? {
             session: (next ?? decision).session,
             at: Math.round(position.current()),
@@ -736,7 +805,7 @@ export function PlayerPage(props: {
           failures.current = 0;
           again(ended.at, undefined, endedOn.current);
         }}
-        onBack={props.onClose}
+        onBack={stop}
       />
     );
   } else if (ended) {
@@ -751,14 +820,14 @@ export function PlayerPage(props: {
           failures.current = 0;
           again(0, undefined, endedOn.current);
         }}
-        onBack={props.onClose}
+        onBack={stop}
       />
     );
   } else if (error && problemOf(error).kind === "nothing-here" && info.isFetching && !info.isFetchedAfterMount) {
     // Nothing there to play, while the work is read again: whether it's
     // gone or only the copy asked for is known once that's answered, so
     // neither the server's words nor Nothing here shows before (#192).
-    card = <StartingCard title={title} waiting="answer" onBack={props.onClose} />;
+    card = <StartingCard title={title} waiting="answer" onBack={stop} />;
   } else if (error) {
     card = (
       <ErrorCard
@@ -781,11 +850,18 @@ export function PlayerPage(props: {
             if (!info.isPaused) void info.refetch();
           }
         }}
-        onBack={props.onClose}
+        onBack={stop}
       />
     );
   } else if (!decision) {
-    card = <StartingCard title={title} waiting="answer" onBack={props.onClose} />;
+    card = (
+      <StartingCard
+        title={title}
+        waiting="answer"
+        onBack={stop}
+        notice={receiver && notice ? worded(notice) : undefined}
+      />
+    );
   } else card = cast.card;
   // A stream's first picture not come while playing is asked for: it's
   // said, and only pausing does anything meanwhile. A file played as it is
@@ -795,9 +871,10 @@ export function PlayerPage(props: {
     card = (
       <StartingCard
         title={title}
+        notice={receiver && notice ? worded(notice) : undefined}
         waiting={playsAs(decision) === "transcode" ? "conversion" : "stream"}
         onPause={() => toggle()}
-        onBack={props.onClose}
+        onBack={stop}
       />
     );
   const blocked = card !== null || !decision;
@@ -810,6 +887,7 @@ export function PlayerPage(props: {
 
   // ---- Doing what's asked ----
   const toggle = () => {
+    if (receiver) return shared({ action: receiver.paused() ? "resume" : "pause" });
     if (cast.play()) return;
     if (nothingPlays) return;
     const { video } = handle;
@@ -825,11 +903,18 @@ export function PlayerPage(props: {
   const seekTo = (ms: number, announce = false) => {
     if (!handle || !decision?.seekable || blocked) return;
     const to = Math.max(0, length > 0 ? Math.min(ms, length - 1000) : ms);
-    handle.seek(to);
-    media.refresh();
+    if (receiver) shared({ action: "seek", position_ms: Math.round(to) });
+    else {
+      handle.seek(to);
+      media.refresh();
+    }
     if (announce) say(clock(to));
   };
-  const seekBy = (ms: number) => handle && seekTo(handle.position() + ms, true);
+  const seekFrom = () => {
+    const at = handle?.position() ?? media.time;
+    return receiver ? receiver.seekFrom(at) : at;
+  };
+  const seekBy = (ms: number) => handle && seekTo(seekFrom() + ms, true);
   const changeVolume = (by: number) => {
     const level = Math.max(0, Math.min(100, volume.level + by));
     setVolume({ level, muted: false });
@@ -841,6 +926,7 @@ export function PlayerPage(props: {
     say(muted ? t("player:ui.muted") : t("player:ui.soundOn"));
   };
   const changeRate = (to: number) => {
+    if (receiver) return;
     setRate(to);
     say(t("player:ui.speedSaid", { speed: speedLabel(to) }));
   };
@@ -894,7 +980,7 @@ export function PlayerPage(props: {
       mute: toggleMute,
       subtitles: toggleSubtitles,
       next: goNext,
-      previous: () => say(t("player:ui.nothingBefore")),
+      previous: () => (receiver ? shared({ action: "seek", position_ms: 0 }) : say(t("player:ui.nothingBefore"))),
       slower: () => stepRate(-1),
       faster: () => stepRate(1),
       help: () => {
@@ -905,7 +991,7 @@ export function PlayerPage(props: {
         setQueueOpen(false);
         setHelp(true);
       },
-      queue: () => (queueOpen ? closeQueue() : openQueue()),
+      queue: () => (!receiver || session) && (queueOpen ? closeQueue() : openQueue()),
       skipIntro: () => skipIntro(),
     };
     commands[command]();
@@ -971,28 +1057,38 @@ export function PlayerPage(props: {
     return () => void (gone.current = true);
   }, []);
   const sessionActions: SessionActions = {
-    play: () => !blocked && void handle?.video.play()?.catch(() => undefined),
-    pause: () => (!blocked || starting) && (cast.pause(), handle?.video.pause()),
     seekbackward: () => seekBy(-10_000),
     seekforward: () => seekBy(10_000),
-    // Autoplay may have started it meanwhile, in a player of its own: that's opened instead.
-    nexttrack: () =>
-      !blocked &&
-      coming &&
-      skipThen(() => {
-        const other = gone.current ? openAddress("film") : null;
-        if (other) void navigate(other);
-        else playEntry(coming.entry);
-      }),
+    ...(receiver
+      ? {
+          play: () => shared({ action: "resume" }),
+          pause: () => shared({ action: "pause" }),
+          nexttrack: goNext,
+          previoustrack: () => run("previous"),
+          stop,
+        }
+      : {
+          play: () => !blocked && void handle?.video.play()?.catch(() => undefined),
+          pause: () => (!blocked || starting) && (cast.pause(), handle?.video.pause()),
+          // Autoplay may have started it meanwhile, in a player of its own: that's opened instead.
+          nexttrack: () =>
+            !blocked &&
+            coming &&
+            skipThen(() => {
+              const other = gone.current ? openAddress("film") : null;
+              if (other) void navigate(other);
+              else playEntry(coming.entry);
+            }),
+        }),
   };
   const artwork = info.data?.backdrop?.address ?? info.data?.poster?.address ?? null;
-  useMediaSession({ title, artwork, handle, actions: sessionActions, seekTo });
+  useMediaSession({ title, artwork, handle, actions: sessionActions, seekTo, staged });
 
   // ---- Leaving, and the small player ----
   // Only what plays, or is starting, carries on small: anything else closes.
   const keepable = !prompt && !error && !ended;
   useEffect(() => {
-    if (!mini) return;
+    if (!mini || staged) return;
     closeAll();
     setIdle(false);
     // The bars went from under the pointer: nothing says it left them.
@@ -1026,7 +1122,7 @@ export function PlayerPage(props: {
   const plays = decision && { ...decision, output: outputAt(decision, playsAt) };
   const source = decision && sourceAt(decision, playsAt);
   const playing = [decision, next].filter((d): d is Decision => d !== null);
-  const paused = media.paused;
+  const paused = receiver ? groupPaused : media.paused;
   const playLabel = paused ? t("player:ui.play") : t("player:ui.pause");
   const share = length > 0 ? Math.min(100, (media.time / length) * 100) : 0;
   const quiet = volume.muted || volume.level === 0;
@@ -1060,7 +1156,7 @@ export function PlayerPage(props: {
   // is then reached with the controls.
   const offered = mini || card ? null : intro && skipAlone ? "intro" : upNext.card ? "upnext" : null;
   useEffect(() => {
-    if (!onTv()) return;
+    if (staged || !onTv()) return;
     const active = document.activeElement;
     const idle = active === null || active === document.body || active === playButton.current;
     if (offered && idle) {
@@ -1088,7 +1184,7 @@ export function PlayerPage(props: {
         return true;
       case "resume":
         if (!handle || blocked) return false;
-        void handle.video.play()?.catch(() => undefined);
+        sessionActions.play?.();
         return true;
       case "seek":
         if (!handle || !decision?.seekable || blocked) return false;
@@ -1110,7 +1206,7 @@ export function PlayerPage(props: {
         return true;
       }
       case "stop":
-        props.onClose();
+        stop();
         return true;
       // The web player doesn't say it takes these.
       case "next":
@@ -1118,7 +1214,7 @@ export function PlayerPage(props: {
         return false;
     }
   };
-  useEffect(() => obey((command) => told.current(command)), []);
+  useEffect(() => (staged ? undefined : obey((command) => told.current(command))), [staged]);
   // Ended, failed or asking where to start, nothing plays; the stream
   // that played to its end stays behind its card.
   const remoteState: TargetState =
@@ -1126,7 +1222,7 @@ export function PlayerPage(props: {
       ? { playing: "idle", volume: { level: volume.level, muted: volume.muted } }
       : decision
         ? {
-            playing: paused ? "paused" : media.waiting ? "buffering" : "playing",
+            playing: paused ? "paused" : media.paused || media.waiting ? "buffering" : "playing",
             work,
             title: title ?? null,
             position_ms: Math.round(media.time),
@@ -1138,13 +1234,16 @@ export function PlayerPage(props: {
             subtitle_tracks: subtitleTracks,
           }
         : { playing: "starting", work, title: title ?? null, volume: { level: volume.level, muted: volume.muted } };
-  useEffect(() => reportState(remoteState));
+  useEffect(() => {
+    if (!staged) reportState(remoteState);
+  });
   // Closed: nothing plays here.
-  useEffect(() => () => reportState({ playing: "idle" }), []);
+  useEffect(() => (staged ? undefined : () => reportState({ playing: "idle" })), [staged]);
 
   return (
     <section
       ref={root}
+      hidden={staged}
       className={[
         "player",
         mini && "mini",
@@ -1183,6 +1282,7 @@ export function PlayerPage(props: {
           return (
             <Playing
               key={d.session}
+              receiver={receiver}
               decision={d}
               active={active}
               handoff={active ? handoff : null}
@@ -1201,6 +1301,13 @@ export function PlayerPage(props: {
               }}
               onPart={(index) => setPart(index !== null && d.parts.length > 1 ? { index, of: d.parts.length } : null)}
               onEnded={(at, why, stop) => {
+                if (receiver) {
+                  if (active && !superseded(d.session)) {
+                    announce(stop?.message || t("player:cards.endedOnServer"));
+                    receiver.fail(d.session);
+                  }
+                  return;
+                }
                 if (why === "gone" && cast.ended(d.session, at, !!stop)) return;
                 if (why === "gone") void playEnded(me);
                 endedOn.current = d.copy;
@@ -1211,9 +1318,15 @@ export function PlayerPage(props: {
                 // It plays without them, there: guessed right.
                 if (active && played && position.current() >= refused.current.guessedFrom) refused.current.guessed = [];
               }}
-              onFailed={(at, why) => cast.failing(active, at) || (active ? failed(at, d, why) : notReady())}
+              onFailed={(at, why) => {
+                if (active && superseded(d.session)) return;
+                if (!cast.failing(active, at)) {
+                  if (active) failed(at, d, why);
+                  else notReady();
+                }
+              }}
               onChange={stepped}
-              onNext={(said, at) => active && (cast.heard(), heardNext(said, at))}
+              onNext={(said, at) => !receiver && active && (cast.heard(), heardNext(said, at))}
               touched={touched}
               onReady={ready}
               waitsForPress={active && d.session === autoplayed}
@@ -1278,7 +1391,7 @@ export function PlayerPage(props: {
               )}
               {part && <p>{t("player:ui.part", { n: part.index + 1, of: part.of })}</p>}
             </div>
-            {live && !cast.card && (cast.devices.length > 0 || panel?.name === "cast") && (
+            {live && !receiver && !cast.card && (cast.devices.length > 0 || panel?.name === "cast") && (
               <CastButton ref={castButton} open={panel?.name === "cast"} onClick={() => togglePanel("cast")} />
             )}
             <button
@@ -1295,7 +1408,7 @@ export function PlayerPage(props: {
               className="p-button"
               aria-label={t("player:ui.stopClose")}
               title={t("player:ui.stopCloseShort")}
-              onClick={props.onClose}
+              onClick={stop}
             >
               <PIcon name="close" />
             </button>
@@ -1427,6 +1540,7 @@ export function PlayerPage(props: {
               markers={markers}
               seekable={!!decision?.seekable && !blocked}
               onSeek={(ms) => seekTo(ms)}
+              seekFrom={receiver ? seekFrom : undefined}
               onDragging={(on) => {
                 dragging.current = on;
                 if (!on) poke();
@@ -1462,11 +1576,13 @@ export function PlayerPage(props: {
                 >
                   <PIcon name="fwd10" />
                 </button>
-                {coming && (
+                {(coming || (receiver && !session)) && (
                   <button
                     type="button"
                     className="p-button"
-                    aria-label={t("queue:next", { title: entryName(coming.entry, showing) })}
+                    aria-label={
+                      coming ? t("queue:next", { title: entryName(coming.entry, showing) }) : t("player:ui.next")
+                    }
                     title={t("player:ui.withKey", { what: t("player:ui.next"), key: "N" })}
                     onClick={goNext}
                   >
@@ -1539,7 +1655,7 @@ export function PlayerPage(props: {
                 <BareButton
                   ref={settingsButton}
                   className="p-button"
-                  aria-label={t("player:ui.settingsLabel")}
+                  aria-label={receiver ? t("player:panels.settings") : t("player:ui.settingsLabel")}
                   title={t("player:panels.settings")}
                   aria-expanded={panel?.name === "settings"}
                   aria-controls="p-settings"
@@ -1555,7 +1671,7 @@ export function PlayerPage(props: {
                   title={t("player:ui.withKey", { what: t("queue:button"), key: "Q" })}
                   aria-expanded={queueOpen}
                   aria-controls="p-queue"
-                  disabled={!decision}
+                  disabled={!decision || (!!receiver && !session)}
                   onClick={() => (queueOpen ? closeQueue() : openQueue())}
                 >
                   <QIcon name="queue" className="p-icon" />
@@ -1664,7 +1780,7 @@ export function PlayerPage(props: {
                 );
               }}
               rate={rate}
-              onRate={changeRate}
+              onRate={receiver ? undefined : changeRate}
               chapters={markers.chapters}
               time={media.time}
               onChapter={(chapter) => {
@@ -1707,26 +1823,26 @@ export function PlayerPage(props: {
               problem={queue.error ? queue.error.message : null}
               nowLine={length > 0 ? timeLeft(media.time, length) : null}
               ownDevice={ownDevice}
-              onPlay={(entry) => playEntry(entry)}
+              onPlay={receiver ? undefined : (entry) => playEntry(entry)}
               onClose={() => closeQueue()}
               say={say}
               onProblem={(message) => setNotice(asSaid(message))}
             />
           )}
-          {help && <Help onClose={() => setHelp(false)} />}
+          {help && <Help speed={!receiver} onClose={() => setHelp(false)} />}
           {card}
         </>
       )}
-      {mini && (
+      {mini && !staged && (
         <MiniBar
           title={title}
-          line={cast.line}
+          line={receiver ? notice : cast.line}
           paused={paused}
           waits={!cast.card && nothingPlays}
           share={share}
           onExpand={() => props.onExpand(title ?? undefined)}
           onToggle={toggle}
-          onClose={props.onClose}
+          onClose={stop}
         />
       )}
       <p className="sr-only" aria-live="polite">

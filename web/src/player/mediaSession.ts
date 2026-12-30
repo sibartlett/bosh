@@ -12,6 +12,7 @@ export function useMediaSession(props: {
   artwork: string | null;
   handle: Handle | null;
   actions: SessionActions;
+  staged?: boolean;
   seekTo: (ms: number) => void;
 }) {
   const { title, artwork, handle, seekTo } = props;
@@ -21,7 +22,7 @@ export function useMediaSession(props: {
   seekToRef.current = seekTo;
   useEffect(() => {
     const session = globalThis.navigator?.mediaSession;
-    if (!session) return;
+    if (!session || props.staged) return;
     try {
       if (typeof MediaMetadata !== "undefined")
         session.metadata = new MediaMetadata({
@@ -31,7 +32,7 @@ export function useMediaSession(props: {
     } catch {
       // A browser that refuses the picture keeps what it had.
     }
-    const actions: MediaSessionAction[] = ["play", "pause", "seekbackward", "seekforward", "nexttrack"];
+    const actions = Object.keys(props.actions) as MediaSessionAction[];
     for (const action of actions) {
       try {
         session.setActionHandler(action, () => sessionActions.current[action]?.());
@@ -56,5 +57,5 @@ export function useMediaSession(props: {
       }
       session.metadata = null;
     };
-  }, [title, artwork, handle]);
+  }, [title, artwork, handle, props.staged]);
 }
