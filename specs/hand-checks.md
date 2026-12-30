@@ -1205,10 +1205,13 @@ Against the Synology unless the results say otherwise.
   different profile see no SyncPlay entry for this play.
 - Join through SyncPlay. Watch for a pause, seek or reload on any
   original player. Delay readiness beyond ten seconds on a separate
-  attempt. Only the newcomer should fail. Try again and pause, seek
+  attempt. Only the newcomer should fail. Pause during another join.
+  Try local stop and resume. Disconnect and rejoin from a fresh list.
+  With default correction settings, pause, seek
   both ways while paused and resume from each side. Seek during play.
   Check the queue still has both entries. Advance once and check the
-  next occurrence starts once.
+  next occurrence starts once. Try a stale selection for the previous
+  occurrence from another app. It must fail without interrupting play.
 - Record time to first advance and recovery after each change. Compare
   positions at the same instant throughout steady playback. Flag gaps
   over 100 ms, record the largest and how long they last. Include a
@@ -1556,7 +1559,8 @@ diagnose problems before the reference run.
 - **Jellyfin apps**: CLI-10 (subtitles), CLI-12 (discovery), CLI-16
   (seek previews), CLI-28 (Google Cast), CLI-31 (Swiftfin and Moonfin),
   CLI-32 (Infuse), CLI-33 (Home Assistant), CLI-34 (Moonfin native apps)
-  and CLI-35 (Moonfin downloads). Jellyfin Media Player and
+  CLI-35 (Moonfin downloads) and CLI-37 (joining through SyncPlay,
+  planned). Jellyfin Media Player and
   Jellyfin for Android TV on Fire TV wait for their first run through
   [the apps' checklist](jellyfin.md#apps-tested), which has no check here yet.
 - **Rockchip hardware transcoding**: RKM-1 and RKM-2, which also wait

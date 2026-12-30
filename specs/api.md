@@ -1152,7 +1152,8 @@ not grant access to these web routes.
    profile's access answers 404. Offline copies answer 503. A 201 means
    the session was created. Each device still has to load its own stream.
 3. The selected tab gets `{"type":"sync","plan":…}`. Treat each plan as
-   the complete current instruction. A new `ticket` means a new play.
+   the complete current instruction. A new `ticket` means a new play
+   unless [attaching to a running browser](#attaching-to-a-running-browser).
    Ask `POST /api/v1/play` for its `work` with the announced device,
    that device's profile and choices, and the ticket as `sync_ticket`.
    Keep the ticket private. Use it again with `replaces` for a retry,
@@ -1257,6 +1258,11 @@ sending synchronized readings. This is the sole exception to opening
 a new play for a new ticket. A mismatch cancels the attachment
 without opening a stream or stopping a newer play. Never accept the
 joining player's position as the source reading.
+
+When the original stream returns to ordinary playback, send the
+matching tab a release for that ticket and stream. Retire the
+ticket without stopping the stream. Ignore a late release for a
+previous attachment.
 
 #### Joining from a browser
 

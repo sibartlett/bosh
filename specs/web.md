@@ -2417,8 +2417,11 @@ the device name and playback protocol.
     [SyncPlay](syncplay.md)), only the tab that advertises
     [attachment support](api.md#attaching-to-a-running-browser)
     can take its ordinary play into a session. Keep the same player,
-    source, sound choices and place. Follow the shared queue from
-    then on. Listing available plays changes nothing here.
+    source, sound choices and place. Follow the shared queue while
+    joined. The original tab keeps its ordinary address and reload
+    behavior. Reload leaves the session and never reuses its ticket.
+    When the last newcomer leaves, [return to ordinary playback](playback.md#joining-without-interrupting-playback)
+    without reloading. Listing available plays changes nothing here.
   - **Joining from this browser** is a later proposal. A person could
     choose **Join playback**, select a running device or session
     and watch in this tab. Use the [web join API](api.md#joining-from-a-browser).

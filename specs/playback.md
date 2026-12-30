@@ -1548,7 +1548,7 @@ will be the first to [join a running play](#joining-a-running-play)
 from their own menu, including playback on a single browser or Apple
 TV. Support in the native apps follows in phase 6.
 
-A **device group** is a saved selection of devices. A **playback session**
+A **device group** is a saved selection of devices. A **synchronized session**
 keeps the active players in sync. A [**watch party**](#watch-parties)
 would let people on different accounts share a timeline by invitation.
 
@@ -1684,7 +1684,8 @@ it or **Edit** to rename it, change its devices or delete it.
   samples, the one with the shortest round trip) and is told "play from P
   at server time T", with T far enough ahead (at least 500 ms, more where a
   player's reports show more delay) for every player to be ready. On play,
-  a seek or a join, the group waits for every player to say it's ready,
+  a seek or a change to the selection from Casting, the group waits
+  for every player to say it's ready,
   up to 10 seconds, then plays without the late ones, which catch up when
   they're ready. A player that buffers mid-play holds the group up to 10
   seconds, then is left to catch up. When a player [joins a running play](#joining-a-running-play)
@@ -1752,7 +1753,10 @@ sees no offer for that play.
 | An ordinary Jellyfin stream, another sender's cast, live TV, music or an offline download | Nothing |
 
 - Return one offer per running play, with an opaque identifier, a
-  display name and the current state. Suppress individual entries for
+  display name and the current state. Keep the id through the first
+  join. Retire it when playback ends or moves to another queue entry,
+  even a repeat of the same title. Existing memberships survive a
+  queue advance. Suppress individual entries for
   members of a session. Two independent plays of the same movie stay
   separate. Disambiguate duplicate names with a visible device name
   or an ordinal. Editing or deleting a saved group leaves its running
@@ -1776,9 +1780,8 @@ sees no offer for that play.
 
 1. **Select.** Recheck the play, current queue entry and source
    connection the caller saw. A stale selection must never join a
-   replacement, even on the same device playing the same movie. Keep
-   the offer's identity when the first join succeeds. Expire it when
-   playback ends. Restarting the server restores saved groups only.
+   replacement, even on the same device playing the same movie.
+   Restarting the server restores saved groups only.
 2. **Reserve.** Bind the authenticated account, profile, device and
    exact player connection to one pending member. A device id alone
    grants no control. Retrying the same join returns that membership.
@@ -1797,10 +1800,12 @@ sees no offer for that play.
 4. **Prepare only the newcomer.** Use its own copy, quality and tracks.
    Give it the position projected for a future start on the shared
    clock. While pending it can report readiness or leave but cannot
-   control the source. Confirm only on its own playing report for the
-   current item. A failed load, disconnect or missed ten-second join
-   deadline releases only that reservation. The original play continues,
-   even in a session of one. If the last confirmed player leaves before
+   control the source. Confirm on its own playing report for the
+   current plan. If the group pauses during preparation, cancel the
+   scheduled start and apply the [paused join rules](api.md#synchronized-sessions).
+   An idle player can confirm with Ready at the paused position.
+   A failed load, disconnect or missed ten-second join deadline releases
+   only that reservation. If the last confirmed player leaves before
    the newcomer starts, cancel the pending join.
 5. **Continue or leave.** Follow the [shared queue and progress rules](#playing-devices).
    Each profile consumes one stream allowance and writes one History
@@ -1809,6 +1814,14 @@ sees no offer for that play.
    Preserve local volume and mute. Leave stops only that player's
    stream. A confirmed player can keep watching alone with the same
    queue. Joining and leaving never edit a saved group.
+
+When only the original ordinary player remains and no join is pending,
+return the stream, queue, progress and accounting to that player together.
+Keep the offer for this occurrence. This also applies if no join succeeds.
+Keep the original pause timeout and browser reload behavior throughout
+attachment. Reloading ends the tab's membership. It cannot reclaim a
+stream or queue that other players still use. A session that started
+as a group keeps the usual group rules even with one player left.
 
 When a TV that was already playing resumes, distinguish a paused
 frame from a seek that replaced the item. Use the receiver's measured
@@ -1863,6 +1876,12 @@ choices.
   A refusal or missing timing support ends that attempt. The remote
   gets a problem on the affected TV. Single-device casting stays
   available. A device that drops out needs an explicit join.
+- **Joining an ordinary cast** (proposed for phase 1e) skips the
+  preflight rate and pause commands. Verify normal, advancing playback
+  from fresh readings on the existing connection. If that fails, refuse
+  the join and leave the cast alone. If the TV later refuses a temporary
+  rate, keep playing at normal speed, stop requesting fractional rates
+  and report the timing problem. Never claim sync without measurements.
 - The server schedules each release on its monotonic clock, accounting
   for the position where the TV paused. It estimates the delay from
   release to movement from three consistent readings. It keeps separate

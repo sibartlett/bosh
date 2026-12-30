@@ -2662,6 +2662,10 @@ native players, Infuse sync and recovery after a server outage.
 [CLI-34 and CLI-35](hand-checks.md#clients) cover Moonfin on native devices
 and download progress separately from the [browser checks](../docs/moonbase-compatibility.md).
 
+[CLI-37](hand-checks.md#clients) covers joining through SyncPlay.
+Check which versions expose the menu. Swiftfin and Infuse are
+expected to lack it, pending device checks.
+
 Apps are checked at three levels. A release says which apps were checked at
 which level, and what each can't do is recorded here.
 
