@@ -1,6 +1,6 @@
 // One ticket, on the connection that received it. Only the server changes
 // the timeline. Neither a media event nor a clock refresh creates a revision.
-import { api, call } from "../api";
+import { api, call, Failure } from "../api";
 import { forNow } from "../askedAs";
 import type { components } from "../schema";
 import type { Volume } from "./prefs";
@@ -30,6 +30,7 @@ export class Receiver {
   private interrupted = false;
   private readonly listeners = new Set<() => void>();
   private seeking?: Promise<void>;
+  private transport = 0;
   private target?: { position: number; until: number; sent: boolean };
   // Explicit local sound choices survive a ticket renewal without storage.
   volume?: Volume;
@@ -279,7 +280,7 @@ export class Receiver {
     void attempt();
   }
 
-  control(action: Control) {
+  control(action: Control): Promise<void> {
     if (!this.active) return Promise.resolve();
     // A local gesture may lift the browser's refusal. It may never
     // start a paused group ahead of its next plan.
@@ -293,6 +294,7 @@ export class Receiver {
     if (action.action === "seek") {
       // Accumulate repeated key presses while the server is still
       // processing a previous seek. Only send the latest queued place.
+      this.transport++;
       const target = { position: action.position_ms, until: Infinity, sent: false };
       this.target = target;
       const send = async () => {
@@ -312,7 +314,26 @@ export class Receiver {
         if (this.seeking === result) this.seeking = undefined;
       });
     }
-    if (action.action === "next" || action.action === "stop") this.target = undefined;
+    if (action.action === "next" || action.action === "stop") {
+      const before = this.target;
+      const turn = ++this.transport;
+      this.target = undefined;
+      return controlSession(this.plan.session, action).catch((error: unknown) => {
+        // Restore an unsent step only on an explicit refusal. A lost
+        // reply could mean the next title is already playing.
+        if (
+          before &&
+          !before.sent &&
+          this.active &&
+          turn === this.transport &&
+          error instanceof Failure &&
+          (error.status === 409 || error.status === 503)
+        ) {
+          void this.control({ action: "seek", position_ms: before.position }).catch(() => {});
+        }
+        throw error;
+      });
+    }
     return controlSession(this.plan.session, action);
   }
 

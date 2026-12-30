@@ -120,6 +120,7 @@ export function MovingCard(props: { title: string | null; device: string; at: nu
 }
 
 export function StartingCard(props: {
+  notice?: string;
   title: string | null;
   /** What it waits for: the server's answer, a conversion's first picture, or a stream's. */
   waiting: "answer" | "conversion" | "stream";
@@ -149,11 +150,12 @@ export function StartingCard(props: {
         )
       }
       line={
-        props.waiting === "conversion"
+        props.notice ??
+        (props.waiting === "conversion"
           ? t("cards.converting")
           : props.waiting === "stream"
             ? t("cards.loading")
-            : t("cards.asking")
+            : t("cards.asking"))
       }
     >
       {props.onPause && (

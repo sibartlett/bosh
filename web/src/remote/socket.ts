@@ -567,6 +567,7 @@ export function profileSwitched() {
   // player. Keep plans sent for its new profile during the /me refresh.
   if (socketProfile === profileNow()) {
     deliverPlan();
+    send({ type: "check" });
     return;
   }
   disconnectPlayer();
@@ -577,7 +578,7 @@ export function profileSwitched() {
   const ws = socket;
   checkingProfile = setTimeout(() => {
     if (ws === socket && socketProfile !== profileNow()) ws?.close();
-  }, reconnectAfter);
+  }, answerWithin);
 }
 
 /** How many times this page asked a target to play something. */

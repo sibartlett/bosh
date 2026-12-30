@@ -31,6 +31,7 @@ export function connectPlayer(device: string, send: (reading: Reading) => void, 
         previous.update(instruction);
         return;
       }
+      const volume = previous?.volume ?? current?.volume;
       if (pending) remove(pending);
       // Next renews the ticket in place. A player explicitly rejoining a
       // session after leaving starts over with a fresh revision sequence.
@@ -42,7 +43,7 @@ export function connectPlayer(device: string, send: (reading: Reading) => void, 
         takeOver(receiver);
         show(work);
       });
-      receiver.volume = previous?.volume ?? current?.volume;
+      receiver.volume = volume;
       if (playTogether(receiver)) pending = receiver;
       else {
         current = receiver;

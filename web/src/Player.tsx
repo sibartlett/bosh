@@ -54,7 +54,15 @@ import { useFullScreen, useVolume } from "./player/hooks";
 import { problemOf, visible } from "./player/problems";
 import { refuse, type Refused } from "./player/refused";
 import { SeekBar } from "./player/SeekBar";
-import { closePlayer, forgetSession, notePlaying, noteSession, openAddress, type Opened } from "./player/store";
+import {
+  closePlayer,
+  discardReceiver,
+  forgetSession,
+  notePlaying,
+  noteSession,
+  openAddress,
+  type Opened,
+} from "./player/store";
 import { playUnpressed, skipThen } from "./player/unpressed";
 import {
   browserCodes,
@@ -596,14 +604,22 @@ export function PlayerPage(props: {
   const shared = (action: Parameters<Receiver["control"]>[0]) => {
     void receiver?.control(action).catch((error: Error) => setNotice(asSaid(error.message)));
   };
-  const closeNow = useRef(props.onClose);
-  closeNow.current = props.onClose;
+  const small = useRef(mini);
+  small.current = mini;
   const stop = () => {
-    if (!receiver?.active) return props.onClose();
+    if (!receiver) return props.onClose();
+    if (!receiver.active) return discardReceiver(receiver);
     void receiver.control({ action: "stop" }).catch((error: Error) => {
       if (gone.current) return;
-      if (error instanceof Failure && (error.status === 404 || error.status === 410)) closeNow.current();
-      else setNotice(asSaid(error.message));
+      if (noAnswer(error) || (error instanceof Failure && (error.status === 404 || error.status === 410))) {
+        // The old group can disappear while its replacement prepares.
+        // Release only this ticket, including an unanswered play request.
+        if (noAnswer(error)) receiver.abandon();
+        discardReceiver(receiver);
+        return;
+      }
+      if (small.current) announce(error.message);
+      setNotice(asSaid(error.message));
     });
   };
   const length = decision?.duration_ms ?? info.data?.duration_ms ?? media.length ?? 0;
@@ -838,7 +854,14 @@ export function PlayerPage(props: {
       />
     );
   } else if (!decision) {
-    card = <StartingCard title={title} waiting="answer" onBack={stop} />;
+    card = (
+      <StartingCard
+        title={title}
+        waiting="answer"
+        onBack={stop}
+        notice={receiver && notice ? worded(notice) : undefined}
+      />
+    );
   } else card = cast.card;
   // A stream's first picture not come while playing is asked for: it's
   // said, and only pausing does anything meanwhile. A file played as it is
@@ -848,6 +871,7 @@ export function PlayerPage(props: {
     card = (
       <StartingCard
         title={title}
+        notice={receiver && notice ? worded(notice) : undefined}
         waiting={playsAs(decision) === "transcode" ? "conversion" : "stream"}
         onPause={() => toggle()}
         onBack={stop}
