@@ -316,6 +316,29 @@ the whole update unsaved. Check that the tool sends dates like
 `2024-05-06T12:34:56Z` and uses `true` or `false` without quotes for
 `Played`, `IsFavorite` and `Likes`. Correct the values and try again.
 
+## Join a video with SyncPlay
+
+On a development build with SyncPlay, you can keep watching on one
+screen and add another. You need an app with its own **SyncPlay** menu.
+Compatibility with individual apps is still being checked.
+
+1. In Bosh, start a movie or episode in a browser, on an Apple TV
+   over AirPlay or on [several devices together](/docs/using-bosh/watch-on-tv/#play-on-several-devices-in-sync).
+   Leave the video playing.
+2. On the second device, sign in to the app with the
+   [same profile](#choose-a-profile). Open **SyncPlay**, choose the
+   playing device or group and select **Join**.
+3. Check that the second screen starts at the same place. Pause or
+   seek on either screen to change playback for everyone. Use **Up next**
+   in Bosh to change the queue or skip ahead if the app hides **Next**.
+4. Choose **Leave** in SyncPlay to stop watching on this device.
+   **Stop** in the group controls ends playback for everyone.
+
+If the list is empty, check the profile and resume the video in Bosh.
+An app may say you can’t create a group. Start playback in Bosh first.
+If joining fails, close other tabs of the app and reopen the list.
+After a disconnect, choose **Join** again.
+
 ## Saved groups in Home Assistant
 
 Home Assistant’s Jellyfin integration shows a saved Bosh group as
@@ -363,5 +386,5 @@ report where you stopped for Bosh to resume there.
 
 If progress only updates in one direction, try the same movie in
 the [Bosh web app](/docs/using-bosh/install-the-web-app/). Use Bosh
-in a browser for server settings. Jellyfin’s SyncPlay and metadata
-editing aren’t available through these apps.
+in a browser for server settings. Metadata editing isn’t available
+through these apps.

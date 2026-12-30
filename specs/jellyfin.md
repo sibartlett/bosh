@@ -43,8 +43,8 @@ Infuse's startup probes are answered. Apps can save
 and [similar titles](#moonbase-similar-titles-and-download-progress)
 are available by default after sign-in. [Moonfin metadata](#moonfin-metadata) and
 [external rows](#moonfin-external-rows) use the server’s TMDB connection.
-Moonfin can [download a smaller copy](#downloads) and follow its conversion. Not yet: tool tokens and their
-scopes for activity monitors, editing metadata, SyncPlay,
+Moonfin can [download a smaller copy](#downloads) and follow its conversion. [SyncPlay](#syncplay) lets the starting profile join a running video.
+Not yet: tool tokens and their scopes for activity monitors, editing metadata,
 music, and the rest of phase 1c.
 Meets JF-1 to JF-6 in the [overview](overview.md#jellyfin-compatible-api-jf).
 Starts from Pley's Jellyfin-compatible API (its `jellyfin` module and the
@@ -2576,11 +2576,12 @@ checks setup and playback with Moonfin Web.
 
 ## SyncPlay
 
-Bosh currently reports `Policy.SyncPlayAccess` as `None` and returns an
-empty list for `GET /SyncPlay/List`. [Saved group players](#saved-group-players)
-already work with Jellyfin remotes, including Home Assistant.
+Bosh reports `Policy.SyncPlayAccess` as `JoinGroups` for an app with video
+library access when the coordinator is available. Other callers get `None`.
+`GET /SyncPlay/List` lists eligible plays. A connected member keeps
+its own group id through a pause or title change.
 
-The [phase 1e proposal](syncplay.md) exposes Bosh's
+The [adapter](syncplay.md) exposes Bosh's
 [shared join operations](playback.md#joining-a-running-play) through
 the app's SyncPlay menu. The play can be on one browser,
 one Apple TV over AirPlay or a synchronized selection. The starting
@@ -2590,7 +2591,7 @@ session only. Idle saved groups stay in the remote menu.
 invitation-only entries in that same SyncPlay menu.
 
 See [requests and events](syncplay.md#jellyfin-requests-and-events)
-for the proposed protocol and [implementation and acceptance](syncplay.md#implementation-and-acceptance)
+for the protocol and [implementation and acceptance](syncplay.md#implementation-and-acceptance)
 for the client checks. Creating a session in a Jellyfin app and
 joining it from Bosh comes later. Apps without SyncPlay can still
 play independently and use the remote controls they support.

@@ -1,21 +1,19 @@
 # Joining Bosh playback from Jellyfin apps
 
-**Proposed for phase 1e.** A person starts a movie in Bosh on one
+**Phase 1e.** The server adapter is implemented. Client checks are pending. A person starts a movie in Bosh on one
 browser, one Apple TV over AirPlay, or several devices. On another
 device they open SyncPlay in a Jellyfin app, choose the running play
 and select Join. The app starts at the place the original players
 have reached. Leaving stops playback in that app. Everyone else
 keeps watching.
 
-Today Bosh answers `GET /SyncPlay/List` with an empty list and reports
-`Policy.SyncPlayAccess` as `None`. A Jellyfin remote such as Home
-Assistant can already [control a saved group](jellyfin.md#saved-group-players).
+A Jellyfin remote such as Home Assistant can [control a saved group](jellyfin.md#saved-group-players).
 That remote starts or controls playback **elsewhere**. SyncPlay adds
 the app itself as a player. Both use the same Bosh session.
 
 ## How SyncPlay uses Bosh playback
 
-Jellyfin apps will be the first to use Bosh's [shared join operations](playback.md#joining-a-running-play).
+Jellyfin apps use Bosh's [shared join operations](playback.md#joining-a-running-play).
 Bosh supplies the [eligible plays](playback.md#finding-playback) for
 the starting profile and manages the [join](playback.md#joining-without-interrupting-playback).
 A future [Bosh web client](api.md#joining-from-a-browser) can join
@@ -23,7 +21,7 @@ the same session, even after a Jellyfin app has joined it.
 
 ## Jellyfin requests and events
 
-Implement the adapter inside Bosh. Use the same coordinator as the
+The adapter runs inside Bosh. It uses the same coordinator as the
 [web API](api.md#synchronized-sessions) through an internal interface
 that accepts the authenticated caller. Keep web sign-ins and player
 tickets private to their respective protocols. An app needs only its
@@ -47,8 +45,7 @@ is needed in the released feature.
   item. Accept `/Sessions/Playing`, progress and stopped reports only
   for the corresponding play.
 
-Offer `JoinGroups` to eligible app users only once the full join path
-works. Keep `None` for callers without access. The following is the
+Offer `JoinGroups` to app users with access to a video library. Keep `None` for callers without access. The following is the
 initial compatibility surface. Paths under `/SyncPlay` take POST
 unless marked GET.
 
@@ -173,19 +170,19 @@ occurrence. A stopped report alone never skips a title.
 
 ## Implementation and acceptance
 
-Step 1 is implemented. The server exposes `Api::joining()` as the
+Steps 1 and 2 are implemented. The server exposes `Api::joining()` as the
 internal `targets::joining::Joining` interface. Each adapter keeps one
 authenticated connection and its change channel per player. A change
 only wakes the adapter. Read `current` again before sending a plan.
 Use the private ticket with `Playback::play_synchronized` for that
 player's stream. Drop the channel receiver on disconnect.
 
-Step 1 accepts timed readings. In step 2 extend the interface for
-untimed progress and measured paused positions during loading.
-Never invent a timestamp for an app that supplied none.
+Use `Joining::feedback` for measured paused positions, progress
+without timestamps and local suspension. Only timed samples can
+establish sync. A suspended player gives up its stream and gets a
+fresh ticket on resume. The socket stays bound to the same membership.
 
-Steps 2 and 3 remain. Keep the feature unadvertised until the paths
-work together.
+Step 3 remains. The automated checks use simulated players.
 
 1. **Shared discovery and joining.** Implement the [coordinator operations](playback.md#joining-a-running-play)
    and source attachment without Jellyfin types or routes. Test with
@@ -231,9 +228,8 @@ work together.
 
 The local prototype exercised the menu, join, controls and leave with
 a protocol adapter and silent video. It used one profile and included
-a calibrated physical Apple TV. It establishes feasibility. Native
-server support, other clients, long sessions and speaker timing still
-need verification.
+a calibrated physical Apple TV. It establishes feasibility. Verification with unmodified clients on the native
+server, long sessions and speaker timing remains open.
 
 Later work includes joining already paused playback, other eligible
 profiles of the account, creating sessions with `/SyncPlay/New`,

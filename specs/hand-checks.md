@@ -1194,7 +1194,7 @@ Against the Synology unless the results say otherwise.
   and check all the players close. Try an ordinary cast afterward.
 - Covers [playing devices](playback.md#playing-devices).
 
-**CLI-37 · Join a running play from a Jellyfin app (planned)**
+**CLI-37 · Join a running play from a Jellyfin app**
 - Sign in to Bosh and an unmodified Jellyfin Web client as the same
   profile. Use the server's own routes with no test adapter. Repeat with
   Jellyfin Media Player. Record the app, version and platform.

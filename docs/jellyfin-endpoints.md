@@ -223,7 +223,7 @@ case number. Keep the labels when moving rows.
 | [`GET /branding/css.css`][b145] | 200 | 200 | [same](../tools/jellyfin/expected/system.jsonl) | Empty CSS | [Branding][j145] |
 | [`GET /plugins`][b146] | 200 | 200 | [fields](../tools/jellyfin/expected/system.jsonl) | Bosh returns empty list. Jellyfin lists entries. I3 | [Plugins][j146] |
 | [`GET /packages`][b147] | 200 | 200 | [fields](../tools/jellyfin/expected/system.jsonl) | Bosh returns empty list. Jellyfin lists entries. I3 | [Package][j147] |
-| [`GET /syncplay/list`][b148] | 200 | 200 | [same](../tools/jellyfin/expected/system.jsonl) | No groups. Bosh always returns none. I3 | [SyncPlay][j148] |
+| [`GET /syncplay/list`][b148] | 200 | 200 | [same](../tools/jellyfin/expected/system.jsonl) | No eligible playback in this fixture. I3 | [SyncPlay][j148] |
 | [`GET /system/configuration/encoding`][b149] | 200 | 200 | [fields](../tools/jellyfin/expected/system.jsonl) | Only EnableFallbackFont vs full settings. I3 | [Configuration][j149] |
 | [`GET /localization/cultures`][b150] | 200 | 200 | [fields](../tools/jellyfin/expected/system.jsonl) | 183 vs 494 language entries. I3 | [Localization][j150] |
 
@@ -249,6 +249,29 @@ case number. Keep the labels when moving rows.
 | [`DELETE /userplayeditems/{id}`][b166] | 200 | 200 | [same](../tools/jellyfin/expected/history.jsonl) | Clear played, date, count and position | [Playstate][j166] |
 | [`POST /users/{user}/playeditems/{id}`][b167] | 200 | 200 | [same](../tools/jellyfin/expected/history.jsonl) | Repeat dated mark raises count to 5 | [Playstate][j167] |
 | [`DELETE /users/{user}/playeditems/{id}`][b168] | 200 | 200 | [same](../tools/jellyfin/expected/history.jsonl) | Clear played, date, count and position | [Playstate][j168] |
+
+## Joining playback
+
+The SyncPlay probes use a signed-in app without an open socket or a membership.
+The [adapter tests](../crates/jellyfin/tests/it/home_assistant/groups/syncplay.rs)
+cover accepted joins and playback. Client checks remain separate.
+
+| Method and Bosh route | B | J | Result | Request and observation | Jellyfin source |
+| --- | --- | --- | --- | --- | --- |
+| [`GET /getutctime`][b169] | 200 | 200 | [same](../tools/jellyfin/expected/system.jsonl) | Both timestamps in UTC. I3 | [TimeSync][j169] |
+| [`GET /syncplay/{id}`][b170] | 404 | 404 | [same](../tools/jellyfin/expected/system.jsonl) | Missing group. I3 | [SyncPlay][j170] |
+| [`POST /syncplay/join`][b171] | 409 | 204 | [status](../tools/jellyfin/expected/system.jsonl) | Missing group without a socket. I3 | [SyncPlay][j171] |
+| [`POST /syncplay/ping`][b172] | 409 | 204 | [status](../tools/jellyfin/expected/system.jsonl) | No player socket. I3 | [SyncPlay][j172] |
+| [`POST /syncplay/ready`][b173] | 409 | 204 | [status](../tools/jellyfin/expected/system.jsonl) | No player socket. I3 | [SyncPlay][j173] |
+| [`POST /syncplay/buffering`][b174] | 409 | 204 | [status](../tools/jellyfin/expected/system.jsonl) | No player socket. I3 | [SyncPlay][j174] |
+| [`POST /syncplay/setignorewait`][b175] | 409 | 204 | [status](../tools/jellyfin/expected/system.jsonl) | No player socket. I3 | [SyncPlay][j175] |
+| [`POST /syncplay/pause`][b176] | 409 | 204 | [status](../tools/jellyfin/expected/system.jsonl) | No player socket. I3 | [SyncPlay][j176] |
+| [`POST /syncplay/unpause`][b177] | 409 | 204 | [status](../tools/jellyfin/expected/system.jsonl) | No player socket. I3 | [SyncPlay][j177] |
+| [`POST /syncplay/seek`][b178] | 409 | 204 | [status](../tools/jellyfin/expected/system.jsonl) | No player socket. I3 | [SyncPlay][j178] |
+| [`POST /syncplay/nextitem`][b179] | 409 | 204 | [status](../tools/jellyfin/expected/system.jsonl) | No player socket. I3 | [SyncPlay][j179] |
+| [`POST /syncplay/previousitem`][b180] | 409 | 204 | [status](../tools/jellyfin/expected/system.jsonl) | No player socket. I3 | [SyncPlay][j180] |
+| [`POST /syncplay/leave`][b181] | 409 | 204 | [status](../tools/jellyfin/expected/system.jsonl) | No player socket. I3 | [SyncPlay][j181] |
+| [`POST /syncplay/stop`][b182] | 409 | 204 | [status](../tools/jellyfin/expected/system.jsonl) | No player socket. I3 | [SyncPlay][j182] |
 
 [Back to the findings](jellyfin-audit.md)
 
@@ -590,3 +613,32 @@ case number. Keep the labels when moving rows.
 [j167]: https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Jellyfin.Api/Controllers/PlaystateController.cs#L120
 [b168]: https://github.com/sibartlett/bosh/blob/fb613f690dc175a76e0e08a6ac9efcc349ceb565/crates/jellyfin/src/watched.rs#L18
 [j168]: https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Jellyfin.Api/Controllers/PlaystateController.cs#L185
+
+[b169]: ../crates/jellyfin/src/syncplay.rs
+[j169]: https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Jellyfin.Api/Controllers/TimeSyncController.cs#L20
+[b170]: ../crates/jellyfin/src/syncplay.rs
+[j170]: https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Jellyfin.Api/Controllers/SyncPlayController.cs#L120
+[b171]: ../crates/jellyfin/src/syncplay.rs
+[j171]: https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Jellyfin.Api/Controllers/SyncPlayController.cs#L71
+[b172]: ../crates/jellyfin/src/syncplay.rs
+[j172]: https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Jellyfin.Api/Controllers/SyncPlayController.cs#L430
+[b173]: ../crates/jellyfin/src/syncplay.rs
+[j173]: https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Jellyfin.Api/Controllers/SyncPlayController.cs#L318
+[b174]: ../crates/jellyfin/src/syncplay.rs
+[j174]: https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Jellyfin.Api/Controllers/SyncPlayController.cs#L296
+[b175]: ../crates/jellyfin/src/syncplay.rs
+[j175]: https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Jellyfin.Api/Controllers/SyncPlayController.cs#L340
+[b176]: ../crates/jellyfin/src/syncplay.rs
+[j176]: https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Jellyfin.Api/Controllers/SyncPlayController.cs#L245
+[b177]: ../crates/jellyfin/src/syncplay.rs
+[j177]: https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Jellyfin.Api/Controllers/SyncPlayController.cs#L229
+[b178]: ../crates/jellyfin/src/syncplay.rs
+[j178]: https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Jellyfin.Api/Controllers/SyncPlayController.cs#L278
+[b179]: ../crates/jellyfin/src/syncplay.rs
+[j179]: https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Jellyfin.Api/Controllers/SyncPlayController.cs#L358
+[b180]: ../crates/jellyfin/src/syncplay.rs
+[j180]: https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Jellyfin.Api/Controllers/SyncPlayController.cs#L376
+[b181]: ../crates/jellyfin/src/syncplay.rs
+[j181]: https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Jellyfin.Api/Controllers/SyncPlayController.cs#L88
+[b182]: ../crates/jellyfin/src/syncplay.rs
+[j182]: https://github.com/jellyfin/jellyfin/blob/83d0d0e7f76e23e2e085c8ff67d28b772d35967d/Jellyfin.Api/Controllers/SyncPlayController.cs#L261

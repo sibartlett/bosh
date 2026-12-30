@@ -1135,7 +1135,7 @@ access and availability. None of these requests starts playback.
 A session lasts in memory. All routes here require a web sign-in. The
 [remote socket](#remote-control) carries a separate plan for each
 participating tab. See [playing devices](playback.md#playing-devices)
-for the timing and access rules. The proposed [SyncPlay adapter](syncplay.md#jellyfin-requests-and-events)
+for the timing and access rules. The [SyncPlay adapter](syncplay.md#jellyfin-requests-and-events)
 shares the coordinator through the server. Jellyfin app tokens do
 not grant access to these web routes.
 

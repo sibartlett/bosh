@@ -308,9 +308,15 @@ The [system cases](../tools/jellyfin/expected/system.jsonl) compare Jellyfin 12.
   regional variants and languages without a two-letter code. English display names can
   differ. The probe checks counts, French code order and Abkhazian (`b150`).
 - **Capabilities.** Both disable the fallback font. The encoding route returns one field versus 46. Bosh withholds other encoding settings
-  and doesn’t offer plugins, packages or SyncPlay. This installation of Jellyfin lists
+  and doesn’t offer plugins or packages. This installation of Jellyfin lists
   six plugins and the one test package from a loopback manifest. Neither has a group.
   The empty list doesn’t test joining or starting one.
+- **SyncPlay.** The [new cases](jellyfin-endpoints.md#joining-playback) bring the inventory to
+  183 operations on 146 paths. Check the two UTC timestamps and a missing group.
+  With no player socket, Bosh refuses Join and playback requests with 409.
+  Jellyfin acknowledges these requests with 204. Read the list again to check it stays empty.
+  Run `cargo test -p jellyfin --test it groups::syncplay` for the socket, playback and
+  timing checks against Bosh. [CLI-37](../specs/hand-checks.md#clients) covers real clients.
 
 For [bitrate tests](../tools/jellyfin/expected/media.jsonl) (`b86`), compare both the byte
 count and Content-Length. Omission gives 102,400 bytes on Bosh and 131,072 on Jellyfin.

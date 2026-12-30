@@ -91,7 +91,7 @@ From the repository root run `cargo test -p jellyfin moonbase`,
 `python3 -m unittest discover -s tools/jellyfin` and
 `python3 tools/jellyfin/compare.py --routes`. The inventory checks 25
 explicit Moonbase registrations separately, with HEAD supplied by GET.
-The standard inventory stays at 169 operations on 132 paths. Run
+The standard inventory covers 183 operations on 146 paths. Run
 `python3 tools/jellyfin/compare.py` for two clean passes over all 1,560
 standard cases. Run the browser command below separately.
 

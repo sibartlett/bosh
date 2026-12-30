@@ -1543,9 +1543,8 @@ control [saved group players](jellyfin.md#saved-group-players).
 Several devices of one account play one title at the same moment: a
 laptop and a TV in different rooms, a phone beside a screen, or two
 profiles of a household on their own devices. [Jellyfin
-SyncPlay](jellyfin.md#syncplay) is planned for phase 1e. Jellyfin apps
-will be the first to [join a running play](#joining-a-running-play)
-from their own menu, including playback on a single browser or Apple
+SyncPlay](jellyfin.md#syncplay) lets an app [join a running play](#joining-a-running-play)
+from its own menu, including playback on a single browser or Apple
 TV. Support in the native apps follows in phase 6.
 
 A **device group** is a saved selection of devices. A **synchronized session**
@@ -1717,10 +1716,9 @@ after membership ends requires an explicit choice.
 
 ### Joining a running play
 
-**Phase 1e.** The shared operations and source players are in place.
-No public client can request a join yet. With the planned adapter,
-a person watching a movie on a TV can open
-a player on another device, choose the TV and start watching at the
+**Phase 1e.** The server accepts joins through Jellyfin SyncPlay.
+A person watching a movie on a TV can open
+a compatible app on another device, choose the TV and start watching at the
 same place. The TV keeps playing. Joining adds the device making the
 request. Casting or remote control directs playback to another device.
 
