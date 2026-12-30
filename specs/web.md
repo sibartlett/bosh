@@ -2435,6 +2435,11 @@ the device name and playback protocol.
     retries muted and offers its usual sound control. If that fails,
     it waits for a press. A hidden replacement that cannot start muted
     fails so the previous player can carry on.
+  - An idle browser joining a paused session reports ready once the
+    player can show the picture. A hidden replacement reports buffering
+    while paused and can prepare again on resume. A browser watching
+    Live TV here declines a paused join before requesting a movie stream.
+    A remote controlling a channel elsewhere can still join.
   - When changing groups, the previous player stays until the incoming
     one reports playback. A failed attempt can return to the earlier
     plan. Stop and a title the profile can't see close just the named

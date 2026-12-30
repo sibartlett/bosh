@@ -77,7 +77,7 @@ players that go black between streams (Automatic takes no steps on them
 yet), a profile's highest quality away from home and a server that converts no video
 (`original_only` is always false), Automatic's size kept to the screen by
 the server (the web client's hls.js keeps it to the player), synchronized
-playback in the clients, music, copies on other servers and at
+playback in native apps, music, copies on other servers and at
 addresses, the read proxy (no backend needs it yet: `local` gives the
 transcoder paths), and a transcoder on another computer.
 Meets PLAY-1 to PLAY-5 and PLAY-7 to PLAY-9 in the [overview](overview.md#playback-play);
@@ -1533,22 +1533,22 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
 
 The server saves and lists device groups and runs [synchronized
 sessions](api.md#synchronized-sessions) for on-demand video. The
-[browser player](web.md#casting-and-remote-control) follows the server's
-plans. The server acts for each Apple TV over AirPlay. A remote player
-must opt in to timing support. A saved selection alone never starts
-individual plays. Jellyfin remotes can control [saved group players](jellyfin.md#saved-group-players).
-Group selection controls and native Jellyfin SyncPlay are planned.
+[web client](web.md#casting-and-remote-control) lets people choose
+players, save groups and control a session and its queue. Each browser
+player follows the server's plans. The server acts for each Apple TV
+over AirPlay. A remote player must opt in to timing support. A saved
+selection alone never starts individual plays. Jellyfin remotes can
+control [saved group players](jellyfin.md#saved-group-players).
 
 Several devices of one account play one title at the same moment: a
 laptop and a TV in different rooms, a phone beside a screen, or two
-profiles of a household on their own devices. From phase 1e, in the web
-client and through Jellyfin's SyncPlay ([jellyfin.md](jellyfin.md#syncplay)),
-and in the native apps from phase 6. **Watch together** is reserved for
+profiles of a household on their own devices. [Jellyfin
+SyncPlay](jellyfin.md#syncplay) is planned for phase 1e and support
+in the native apps for phase 6. **Watch together** is reserved for
 a separate idea [under consideration](../PLAN.md#under-consideration),
 where friends on other accounts join by invitation.
 
-**What can join**: the account's Bosh web players, its Jellyfin apps with
-SyncPlay and, from phase 6, its native apps. The [Apple TV
+**What can join**: the account's Bosh web players. The [Apple TV
 experiment](#household-playback-on-apple-tvs-and-browsers) adds compatible
 Apple TVs over AirPlay. Google Cast, DLNA and other AirPlay devices can't
 join, since Bosh can't yet hold their players to a shared clock, and Live
@@ -1570,7 +1570,7 @@ reach it. Losing permission to see TVs hides their names and ids. A TV
 that needs pairing again stays in the group as unavailable. Availability
 says nothing about timing support or whether a title will play.
 
-**Planned in the client.** In **Casting**, choose **Select multiple** and pick 2 to 10 devices.
+In **Casting**, choose **Select multiple** and pick 2 to 10 devices.
 Use them for one session or choose **Save group** and give the group a
 name. Saving alone starts nothing. Each account keeps its own named
 groups on the server. Under **Device groups**, choose a group to use
@@ -1612,7 +1612,11 @@ it or **Edit** to rename it, change its devices or delete it.
   playing or paused as they were. An account's player can also join from
   its own menu. A device plays in at most one session at a time. If an
   existing play is replaced, the [usual handoff](casting.md#casting-a-title)
-  applies. The account's own Stop ends playback for all members. None of these actions
+  applies. An idle browser can join a paused session once it has loaded
+  the movie or episode. A browser replacing another title must play the
+  new one before it counts as ready for a swap. A browser watching a
+  local live channel declines a paused join to keep the channel playing.
+  The account's own Stop ends playback for all members. None of these actions
   changes a saved group. A session can include up to 10 devices.
 - **Profiles**: a group's players can be on different profiles of the
   account. Each plays as its own profile, with its own access and limits,
@@ -1688,9 +1692,8 @@ it or **Edit** to rename it, change its devices or delete it.
 - **API**: Manage saved groups under `/api/v1/playback/groups`. Start a
   session with `POST /api/v1/playback/synchronized-sessions`. To join or
   leave, send the [action](api.md#synchronized-sessions) to
-  `POST /api/v1/playback/synchronized-sessions/{id}`. Only a running
-  session appears in SyncPlay. The remote socket carries its commands,
-  timing and status ([api.md](api.md#remote-control)).
+  `POST /api/v1/playback/synchronized-sessions/{id}`. The remote socket
+  carries commands, timing and status ([api.md](api.md#remote-control)).
 
 The server uses the longest reported startup delay plus 100 ms, with
 a lead of 500 ms to 5 seconds. The first ready player in selection

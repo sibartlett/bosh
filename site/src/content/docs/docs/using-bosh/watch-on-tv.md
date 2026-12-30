@@ -84,6 +84,10 @@ subtitles. To change who’s watching or mute one player, choose
 **Apply changes**. To join from an open player, choose **Watch on
 another device** and then **Join** beside the group name.
 
+If the group is paused, a browser already playing another title waits
+for you to resume before switching. If it’s showing a live channel,
+stop the channel first or add the browser once the group resumes.
+
 ### Save a group for next time
 
 1. Under **Select multiple**, choose the devices, then **Save group**.
@@ -92,7 +96,7 @@ another device** and then **Join** beside the group name.
    If a device is offline, confirm which available devices to use this
    time. If none are available, open Bosh on one and check again.
 3. To change or delete a group, choose **Edit** beside its name.
-   Changes leave anything already playing alone.
+   A session in progress keeps its original name and players.
 
 Everyone on the account can use saved groups. If your profile has
 viewing limits, you can still choose devices for one session, but only
