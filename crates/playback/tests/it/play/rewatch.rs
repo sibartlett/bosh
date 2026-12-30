@@ -1767,7 +1767,7 @@ async fn overlapping_sources_cannot_send_the_same_row_to_two_live_plays() {
 
 #[tokio::test]
 async fn a_departed_additions_writer_can_return_or_follow_a_complete_correction() {
-    for returns in [true, false] {
+    for (returns, loaded) in [(true, true), (true, false), (false, true), (false, false)] {
         let s = setup(None).await;
         let p = &s.playback;
         let [a, b, c] = [sam_on(TV), sam_on(PHONE), sam_on(LAPTOP)];
@@ -1778,6 +1778,12 @@ async fn a_departed_additions_writer_can_return_or_follow_a_complete_correction(
         let row = history_rows(&s).await[0].0;
         let first = select(&s, one, &[a, b, c]).await;
         confirm_at(&s, c, &request, first[2], 100_000).await;
+        // An idle reservation still left in the group is not a writer.
+        let d = sam_on(Uuid::from_u128(13));
+        let idle = p.reserve_player(one, d, request.work, 90_000);
+        if loaded {
+            p.play_together(d, request.clone(), idle).await.unwrap();
+        }
         p.disconnect_player(first[2]);
         p.settle_group_moves();
         if returns {
@@ -1796,6 +1802,7 @@ async fn a_departed_additions_writer_can_return_or_follow_a_complete_correction(
             }
         }
         assert_only_owner(p, &groups, entry, if returns { source } else { two }).await;
+        p.release_player(idle);
         p.tick().await;
         let rows = history_rows(&s).await;
         assert_eq!(rows.len(), 1, "returns={returns} {rows:?}");
@@ -1863,4 +1870,28 @@ async fn another_profiles_loaded_join_does_not_spend_the_originals_stream_limit(
     start_player(p, a, &request, next[0]).await;
     assert_eq!(p.reserved_session(join), Some(Some(joining.session)));
     assert_eq!(p.streams_of(ALEX, Uuid::nil()), [joining.session]);
+}
+
+#[tokio::test]
+async fn a_split_keeps_the_row_already_shown_when_the_other_play_ends() {
+    let s = setup(None).await;
+    let p = &s.playback;
+    let [a, b, c] = [sam_on(TV), sam_on(PHONE), sam_on(LAPTOP)];
+    let request = s.request(plays_it_all());
+    let groups = [284, 285, 286].map(Uuid::from_u128);
+    let [source, one, two] = groups;
+    let entry = queued_pair(&s, &request, source).await;
+    let row = history_rows(&s).await[0].0;
+    let first = select(&s, one, &[a, b]).await;
+    let second = select(&s, two, &[b, c]).await;
+    confirm_at(&s, b, &request, second[0], 120_000).await;
+    p.tick().await;
+    let split = history_rows(&s).await.into_iter().find(|r| r.0 != row).unwrap().0;
+    p.disconnect_player(first[0]);
+    assert_only_owner(p, &groups, entry, two).await;
+    p.tick().await;
+    let rows = history_rows(&s).await;
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().any(|r| r.0 == split && r.3.is_none()));
+    assert!(rows.iter().any(|r| r.0 == row && r.3.is_some()));
 }

@@ -27,7 +27,7 @@ pub(super) struct Slot {
     /// lead a complete redirect of the queue its peers picked up.
     pub inherited: bool,
     pub who: Who,
-    work: Uuid,
+    pub(super) work: Uuid,
     pub session: Option<Uuid>,
     /// A peer on the same profile can advance progress but can never
     /// confirm that this device has switched to the new stream.
@@ -328,6 +328,8 @@ impl Playback {
             .filter(|(_, s)| s.who == slot.who && s.order <= slot.order)
             .map(|(&ticket, _)| ticket)
             .collect();
+        let who = slot.who;
+        state.cancel_retry(who);
         for ticket in tickets {
             self.release_slot(&mut state, ticket);
         }

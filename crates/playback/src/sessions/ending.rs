@@ -99,6 +99,7 @@ impl Playback {
             // must not start media after the server has drained playback.
             state.slots.clear();
             state.transfers.clear();
+            state.transfer_writers.clear();
             state.queues.end_groups(now);
             ended
         };

@@ -1666,8 +1666,10 @@ it or **Edit** to rename it, change its devices or delete it.
   play to make room for a peer. If several groups combine, each
   group's remaining players keep their own list.
   For the same title, each profile's History follows its continuing
-  group as soon as one of its players confirms. A player who splits
-  off and plays separately writes a separate record.
+  group as soon as one of its players confirms. An earlier selection
+  playing a different title cannot take that record. A player who
+  splits off and plays separately writes a separate record. Keep that
+  record even if the other play ends later.
 - **Keeping together**: the server holds the group's clock. Each player
   measures its offset from the server's clock (`GET /api/v1/time`, a few
   samples, the one with the shortest round trip) and is told "play from P

@@ -244,7 +244,7 @@ impl Playback {
         for group in started {
             state.activate_queue(group, || self.new_id());
         }
-        while let Some((transfer, winner)) = state.resolved() {
+        while let Some((transfer, winner)) = state.resolved(self.now_elapsed()) {
             // Activate the winner first, before any other destination
             // can pick up a queue the device left.
             if let Some(group) = winner {

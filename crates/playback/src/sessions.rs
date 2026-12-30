@@ -172,6 +172,9 @@ pub(crate) struct State {
     reservation: u64,
     /// A whole selection moving together can carry its queue and stream.
     pub(crate) transfers: Vec<transfer::Transfer>,
+    /// Overlapping transfers can follow the same History row. Its live
+    /// owner and the position it reached are shared by all of them.
+    transfer_writers: HashMap<Uuid, transfer::Writer>,
     /// Stream keys to their sessions.
     keys: HashMap<String, Uuid>,
     /// Each profile's play requests in the last second.

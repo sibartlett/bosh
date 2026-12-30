@@ -179,6 +179,7 @@ impl Playback {
                     }
                     let mut ended = Vec::new();
                     if let Some(source) = release {
+                        state.releasing_at_limit(source, who.profile);
                         let give_up: Vec<_> = state
                             .sessions
                             .values()

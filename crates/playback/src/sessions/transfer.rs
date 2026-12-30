@@ -37,12 +37,16 @@ pub(crate) struct Transfer {
     originals: Vec<Move>,
     /// The first continuing selection takes precedence on a split.
     destinations: Vec<Uuid>,
-    writers: HashMap<Uuid, Writer>,
+    /// A queue owner displaced by the stream limit can retry a failed
+    /// load. Leaving voluntarily gives up that claim.
+    retry: Option<Who>,
+    /// Profile to History row. State keeps one writer per row.
+    rows: HashMap<Uuid, Uuid>,
 }
 
 /// Keep the play even if the stream limit ends its last writer before
 /// the first new stream registers, or upkeep forgets that session.
-struct Writer {
+pub(super) struct Writer {
     owner: Uuid,
     work: Uuid,
     position: i64,
@@ -64,6 +68,11 @@ impl Session {
 }
 
 impl Writer {
+    fn stays(&self, profile: Uuid, slots: &HashMap<Uuid, super::together::Slot>, moving: &[Uuid]) -> bool {
+        !moving.contains(&self.owner)
+            && slots.values().any(|s| s.group == self.owner && s.who.profile == profile && !s.attempt)
+    }
+
     fn of(session: &Session, now: Duration) -> Self {
         Self {
             owner: session.queue_id(),
@@ -80,7 +89,7 @@ impl Transfer {
         self.originals.iter().any(|m| m.who == who)
     }
 
-    fn redirect(&mut self, group: Uuid, selected: &[Selected], moving: &[Uuid]) -> Vec<Uuid> {
+    fn redirect(&mut self, group: Uuid, selected: &[Selected]) -> Vec<Uuid> {
         for m in &mut self.originals {
             if selected.iter().any(|n| n.who == m.who) {
                 m.pending = Some(group);
@@ -90,7 +99,6 @@ impl Transfer {
             .destinations
             .extract_if(.., |&mut g| !self.originals.iter().any(|m| m.current == Some(g) || m.pending == Some(g)))
             .collect();
-        self.writers.retain(|_, w| !detached.contains(&w.owner) || moving.contains(&w.owner));
         self.destinations.push(group);
         detached
     }
@@ -114,9 +122,9 @@ impl Transfer {
         self.destinations.contains(&group)
     }
 
-    fn owns_history(&self, s: &Session) -> bool {
+    fn owns_history(&self, state: &State, s: &Session) -> bool {
         s.together.is_some_and(|b| self.involves(b.group))
-            && self.writers.get(&s.profile).is_some_and(|w| w.work == s.work)
+            && self.rows.get(&s.profile).and_then(|id| state.transfer_writers.get(id)).is_some_and(|w| w.work == s.work)
     }
 
     fn outcome(&self, state: &State) -> Outcome {
@@ -149,6 +157,7 @@ impl Transfer {
                 {
                     return Outcome::Pending;
                 }
+                return Outcome::Continue(group);
             }
         }
         // Nobody can return. Even a player added last can continue the
@@ -164,12 +173,11 @@ impl Transfer {
 
     /// Reevaluate on confirmation. The first destination might have
     /// disappeared, or its player may have returned after a redirect.
-    fn continues(&self, group: Uuid, profile: Uuid) -> bool {
-        let here = |m: &Move| m.who.profile == profile;
-        let route = self
-            .destinations
-            .iter()
-            .find(|&&g| self.originals.iter().any(|m| here(m) && m.pending.or(m.current) == Some(g)));
+    fn continues(&self, state: &State, group: Uuid, profile: Uuid, work: Uuid) -> bool {
+        let route = self.destinations.iter().find(|&&g| {
+            self.originals.iter().any(|m| m.who.profile == profile && m.pending.or(m.current) == Some(g))
+                && state.slots.values().any(|s| s.group == g && s.who.profile == profile && s.work == work)
+        });
         route.is_none_or(|&g| g == group)
     }
 
@@ -252,9 +260,31 @@ impl State {
 
     pub(super) fn transfer(&self, group: Uuid, counted: &[Uuid]) -> Option<Uuid> {
         self.moving(&self.selection(group)).into_iter().find(|&source| {
-            counted.iter().filter_map(|id| self.sessions.get(id)).any(|s| s.queue_id() == source)
-                && !self.slots.values().any(|s| s.group == source && s.attempt && s.session.is_some())
+            counted.iter().filter_map(|id| self.sessions.get(id)).any(|session| {
+                session.queue_id() == source
+                    && !self.slots.values().any(|s| {
+                        s.group == source && s.who.profile == session.profile && s.attempt && s.session.is_some()
+                    })
+            })
         })
+    }
+
+    pub(super) fn releasing_at_limit(&mut self, source: Uuid, profile: Uuid) {
+        if let Some(t) = self.transfers.iter_mut().find(|t| t.source == source && t.profile == profile) {
+            t.retry = t
+                .originals
+                .iter()
+                .find(|m| m.current == Some(source) && self.queues.owned_by(source, m.who))
+                .map(|m| m.who);
+        }
+    }
+
+    pub(super) fn cancel_retry(&mut self, who: Who) {
+        for t in &mut self.transfers {
+            if t.retry == Some(who) {
+                t.retry = None;
+            }
+        }
     }
 
     /// A move carries History on confirmation, not when media loads.
@@ -262,7 +292,7 @@ impl State {
         let Some(binding) = next.together else { return false };
         // Don't borrow an unrelated play on another selected device.
         // It must still close its own row when the device switches.
-        previous.queue_id() != binding.group && self.transfers.iter().any(|t| t.owns_history(next))
+        previous.queue_id() != binding.group && self.transfers.iter().any(|t| t.owns_history(self, next))
     }
 
     pub(super) fn cancel_unloaded(&mut self, who: Who) {
@@ -311,6 +341,10 @@ impl State {
         {
             return;
         }
+        if let Some(row) = self.returning_row(s) {
+            self.move_writer(row, id, playback.now());
+            return;
+        }
         if let Some(s) = self.sessions.get_mut(&id) {
             s.record = Record::new(playback.new_id(), playback.wall_ms());
             s.follower = false;
@@ -323,6 +357,7 @@ impl State {
     }
 
     pub(super) fn moved(&mut self, group: Uuid, who: Who, now: Duration) {
+        self.cancel_retry(who);
         for t in self.transfers.iter_mut().filter(|t| t.involves(group)) {
             if let Some(member) = t.originals.iter_mut().find(|m| m.who == who && m.pending == Some(group)) {
                 member.pending = None;
@@ -337,7 +372,6 @@ impl State {
             return;
         }
         let id = next.id;
-        let record = next.record.id;
         let selected = self.selection(group);
         let moving = self.moving(&selected);
         // Only one row per profile can continue. Prefer the first
@@ -345,36 +379,40 @@ impl State {
         let candidate = self
             .transfers
             .iter()
-            .enumerate()
-            .filter(|(_, t)| t.involves(group) && t.continues(group, who.profile))
-            .filter_map(|(index, t)| {
-                let w = t.writers.get(&who.profile)?;
+            .filter(|t| t.involves(group) && t.continues(self, group, who.profile, next.work))
+            .filter_map(|t| {
+                let row = *t.rows.get(&who.profile)?;
+                let w = self.transfer_writers.get(&row)?;
                 if w.work != next.work
-                    || (w.owner != group
-                        && w.owner != t.source
-                        && self.group_active(w.owner)
-                        && !moving.contains(&w.owner))
+                    || (w.owner != group && w.owner != t.source && w.stays(who.profile, &self.slots, &moving))
                 {
                     return None;
                 }
                 let rank = selected.iter().position(|n| t.participant(n.who)).unwrap_or(selected.len());
-                Some((rank, t.source, index))
+                Some((rank, t.source, row))
             })
             .min();
-        let Some((_, _, index)) = candidate else { return };
-        let Some(writer) = self.transfers[index].writers.get_mut(&who.profile) else { return };
-        if record == writer.record.id {
-            return;
+        if let Some((_, _, row)) = candidate
+            && row != next.record.id
+        {
+            self.move_writer(row, id, now);
         }
+    }
+
+    fn move_writer(&mut self, row: Uuid, id: Uuid, now: Duration) {
+        let Some(writer) = self.transfer_writers.get_mut(&row) else { return };
         if let Some(previous) = self.sessions.values().find(|s| {
             s.ended.is_none() && !s.follower && s.queue_id() == writer.owner && s.record.id == writer.record.id
         }) {
             *writer = Writer::of(previous, now);
         }
-        if let Some(old) = writer.record.from.and_then(|id| self.sessions.get_mut(&id)) {
+        if let Some(old) = writer.record.from.and_then(|id| self.sessions.get_mut(&id))
+            && old.record.id == row
+        {
             old.follower = true;
         }
         let Some(next) = self.sessions.get_mut(&id) else { return };
+        next.follower = false;
         next.record = writer.record.clone();
         next.record.shown = true;
         next.record.played_here = true;
@@ -385,7 +423,7 @@ impl State {
             next.viewing = writer.viewing.clone();
         }
         next.last_report = now;
-        writer.owner = group;
+        writer.owner = next.queue_id();
     }
 
     pub(super) fn writer_ended(&mut self, id: Uuid, now: Duration) {
@@ -394,21 +432,50 @@ impl State {
             if t.source == id {
                 t.left(id, Who { profile: s.profile, device: s.device });
             }
-            if !s.follower
-                && let Some(writer) = t.writers.get_mut(&s.profile)
-                && writer.owner == s.queue_id()
-                && writer.record.id == s.record.id
-            {
-                *writer = Writer::of(s, now);
+        }
+        let row = s.record.id;
+        let Some(writer) = self.transfer_writers.get_mut(&row) else { return };
+        if s.follower || writer.owner != s.queue_id() {
+            return;
+        }
+        *writer = Writer::of(s, now);
+    }
+
+    /// The last writer can leave before any original loads. Restore its
+    /// row on a return, never merely because a session ended (shutdown
+    /// also ends the active play and its fallbacks, in either order).
+    fn returning_row(&self, s: &Session) -> Option<Uuid> {
+        let source = s.queue_id();
+        let t = self.transfers.iter().find(|t| t.source == source)?;
+        let row = *t.rows.get(&s.profile)?;
+        let writer = self.transfer_writers.get(&row)?;
+        (s.work == writer.work && writer.owner != source && !writer.stays(s.profile, &self.slots, &[])).then_some(row)
+    }
+
+    fn restore_returned(&mut self, source: Uuid, now: Duration) {
+        let mut returned: Vec<_> = self
+            .sessions
+            .values()
+            .filter(|s| s.ended.is_none() && s.follower && s.queue_id() == source)
+            .filter_map(|s| Some((s.profile, self.returning_row(s)?, s.id)))
+            .collect();
+        returned.sort_unstable();
+        for (profile, row, id) in returned {
+            if self.group_writer(source, profile).is_none() {
+                self.move_writer(row, id, now);
             }
         }
+    }
+
+    fn forget_unused_writers(&mut self) {
+        self.transfer_writers.retain(|row, _| self.transfers.iter().any(|t| t.rows.values().any(|id| id == row)));
     }
 
     pub(crate) fn awaiting_transfer(&self, group: Uuid) -> bool {
         self.transfers.iter().any(|t| t.involves(group))
     }
 
-    pub(crate) fn resolved(&mut self) -> Option<(Transfer, Option<Uuid>)> {
+    pub(crate) fn resolved(&mut self, now: Duration) -> Option<(Transfer, Option<Uuid>)> {
         let (index, winner) = self.transfers.iter().enumerate().find_map(|(index, t)| {
             let winner = match t.outcome(self) {
                 Outcome::Pending => return None,
@@ -417,10 +484,15 @@ impl State {
             };
             Some((index, winner))
         })?;
-        Some((self.transfers.swap_remove(index), winner))
+        if winner.is_none() {
+            self.restore_returned(self.transfers[index].source, now);
+        }
+        let resolved = self.transfers.swap_remove(index);
+        self.forget_unused_writers();
+        Some((resolved, winner))
     }
 
-    fn source_transfer(&self, source: Uuid, selected: &[Selected], now: Duration) -> Option<Transfer> {
+    fn source_transfer(&mut self, source: Uuid, selected: &[Selected], now: Duration) -> Option<Transfer> {
         let profile = self.sessions.get(&source).map(|s| s.profile).or_else(|| self.queues.group_owner(source))?;
         let originals = if let Some(s) = self.sessions.get(&source) {
             vec![Move { who: Who { profile: s.profile, device: s.device }, current: Some(source), pending: None }]
@@ -435,13 +507,16 @@ impl State {
                 .map(|s| Move { who: s.who, current: (!s.attempt).then_some(source), pending: None })
                 .collect()
         };
-        let writers = self
+        let rows = self
             .sessions
             .values()
             .filter(|s| s.ended.is_none() && !s.follower && s.queue_id() == source)
-            .map(|s| (s.profile, Writer::of(s, now)))
+            .map(|s| {
+                self.transfer_writers.entry(s.record.id).or_insert_with(|| Writer::of(s, now));
+                (s.profile, s.record.id)
+            })
             .collect();
-        Some(Transfer { source, profile, originals, writers, destinations: Vec::new() })
+        Some(Transfer { source, profile, originals, rows, retry: None, destinations: Vec::new() })
     }
 
     fn begin_move(
@@ -481,7 +556,7 @@ impl State {
             // first device's load failed. Its own list is still pinned
             // for a retry with every remaining original player.
             let retry = selected.first().is_some_and(|n| n.source.is_none())
-                && self.queues.owned_by(t.source, owner)
+                && t.retry == Some(owner)
                 && t.originals.iter().all(|m| selected.iter().any(|n| n.who == m.who));
             if retry && !t.participant(owner) {
                 t.originals.push(Move { who: owner, current: None, pending: None });
@@ -499,8 +574,16 @@ impl State {
                     Some(claim.map_or((!direct, t.source), |previous| std::cmp::min(previous, (!direct, t.source))));
             }
             let source = t.source;
-            detached.extend(t.redirect(group, selected, &moving).into_iter().map(|g| (source, g)));
+            let prior = t.redirect(group, selected);
+            // A live play left behind keeps its writer. Empty reservations
+            // cannot strand the last saved copy of a departed player's row.
+            t.rows.retain(|profile, row| {
+                let Some(w) = self.transfer_writers.get(row) else { return false };
+                !prior.contains(&w.owner) || !w.stays(*profile, &self.slots, &moving)
+            });
+            detached.extend(prior.into_iter().map(|g| (source, g)));
         }
+        self.forget_unused_writers();
         for (source, prior) in detached {
             if self.queues.waiting_for(prior, source) || !self.awaiting_transfer(prior) {
                 self.separate_queue(prior, || playback.new_id());
