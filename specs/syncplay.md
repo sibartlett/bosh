@@ -51,6 +51,9 @@ is needed in the released feature.
   conflicting reports and reject conflicting loads. A repeat, retry
   or rejoin gets a new stream id. Never let a late range request or
   report start an ordinary play. This source id alone grants no access.
+  Match ids with or without dashes, in either case. A shared prefix
+  does not turn a title, catalog source or channel source into a stream.
+  Keep the copy's seek previews under both source ids for this entry.
 
 Offer `JoinGroups` to app users with access to a video library. Keep `None` for callers without access. The following is the
 initial compatibility surface. Paths under `/SyncPlay` take POST
@@ -74,7 +77,9 @@ or filled during join answers 409. On the requesting socket also send
 `GroupDoesNotExist` for a 404 or `JoinGroupDenied` for a 409. A failed
 join after acceptance sends `GroupLeft` and closes only the reserved stream.
 Before `GroupLeft`, clear a published playlist on that socket with
-an empty `Queue` update and `PlayingItemIndex: -1`. Keep `LastUpdate`
+an empty `Queue` update and `PlayingItemIndex: -1`. If the socket's
+outbox cannot fit all three messages, give `GroupLeft` and Stop
+priority over the queue update. Keep `LastUpdate`
 increasing across a leave and rejoin. Jellyfin Web can finish looking
 up a title after it receives Stop. Without the newer queue it can then
 start the video as a separate play and write another History entry.
@@ -98,7 +103,10 @@ reservation. Ignore end reports until the member confirms playback
 on the current plan. Allow 100 ms on either side of the copy's duration for rounding.
 A verified end near that duration follows the usual end-of-item rules.
 If the app cancels a conversion, accept its stopped report until
-a replacement opens. Without either, release the reservation after
+a replacement opens. Allow the cancelled source to select its copy
+on a `PlaybackInfo` retry while the same reservation is vacant.
+Once replaced, the old source cannot replace the new stream.
+Without a stop or replacement, release the reservation after
 ten seconds. A late progress report cannot undo a verified end. Only the coordinator advances the queue, once per
 occurrence. A stopped report alone never skips a title.
 

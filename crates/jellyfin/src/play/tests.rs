@@ -1,6 +1,22 @@
 use super::*;
 
 #[tokio::test]
+async fn a_source_with_the_joined_prefix_may_be_a_title_or_a_known_copy() {
+    let (_dir, _db, j, token, _) = crate::tests::signed_in().await;
+    let id = "b0570000000000000000000000000000";
+    let play = Some("ordinary");
+    let title = parse(id);
+    let other = Uuid::from_u128(1);
+    assert_eq!(joined::play_id(&j, &token, title, play, Some(id)).await.unwrap(), play);
+    // With no matching copy or title it may be an evicted joined
+    // stream. Don't fall back to an ordinary play.
+    assert!(joined::play_id(&j, &token, Some(other), play, Some(id)).await.is_err());
+    assert_eq!(joined::play_id(&j, &token, Some(other), None, Some(id)).await.unwrap(), Some(id));
+    j.plays().source_given(id, token.id, other, Uuid::from_u128(2));
+    assert_eq!(joined::play_id(&j, &token, Some(other), play, Some(id)).await.unwrap(), play);
+}
+
+#[tokio::test]
 async fn with_video_conversion_off_an_app_hears_no_copy_plays_not_too_many() {
     let off = || PlayError::LimitReached { limit: Limit::NoVideoConversion, sessions: Vec::new() };
     let answer = play_info_error(off()).unwrap();

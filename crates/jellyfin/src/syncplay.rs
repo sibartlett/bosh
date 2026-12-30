@@ -57,6 +57,7 @@ impl Jellyfin {
 }
 
 struct Sent {
+    work: Option<Uuid>,
     instructed: i64,
     entry: Uuid,
     revision: u64,
@@ -69,6 +70,10 @@ struct Binding {
     name: String,
     participant: String,
     sent: Option<Sent>,
+    // Web reads seek previews before asking for PlaybackInfo. Reserve an
+    // id per copy of this entry, then consume it once on stream start.
+    previews: HashMap<Uuid, String>,
+    loaded: Option<(Uuid, String)>,
     resume: bool,
 }
 
@@ -242,13 +247,43 @@ impl Player {
             self.joining.leave(c, member);
             return Err(JfError::Conflict);
         }
-        *self.binding() = Some(Binding { member, name, participant, sent: None, resume: false });
+        *self.binding() = Some(Binding {
+            member,
+            name,
+            participant,
+            sent: None,
+            previews: HashMap::new(),
+            loaded: None,
+            resume: false,
+        });
         self.wake();
         Ok(())
     }
 
     pub(super) async fn feedback(&self, member: Membership, plan: &Current, report: Feedback) -> JfResult<()> {
         self.joining.feedback(&self.connection, member, plan, report).await.map_err(error)
+    }
+
+    pub(super) fn preview_source(&self, j: &Jellyfin, work: Uuid, copy: Uuid) -> Option<String> {
+        let mut binding = self.binding();
+        let b = binding.as_mut()?;
+        if b.sent.as_ref()?.work != Some(work) {
+            return None;
+        }
+        if let Some((playing, id)) = &b.loaded
+            && *playing == copy
+        {
+            return Some(id.clone());
+        }
+        Some(b.previews.entry(copy).or_insert_with(|| crate::play::joined_id(j)).clone())
+    }
+
+    pub(super) fn loaded_source(&self, j: &Jellyfin, member: Membership, entry: Uuid, copy: Uuid) -> Option<String> {
+        let mut binding = self.binding();
+        let b = binding.as_mut().filter(|b| b.member == member && b.sent.as_ref().is_some_and(|s| s.entry == entry))?;
+        let id = b.previews.remove(&copy).unwrap_or_else(|| crate::play::joined_id(j));
+        b.loaded = Some((copy, id.clone()));
+        Some(id)
     }
 
     pub(super) fn published(&self, member: Membership, entry: Uuid) -> bool {

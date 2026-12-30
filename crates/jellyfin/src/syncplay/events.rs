@@ -126,7 +126,12 @@ impl Player {
             };
             messages.push(update(j, id, "StateUpdate", json!({"State":state(mode),"Reason":reason})));
         }
+        if changed {
+            b.previews.clear();
+            b.loaded = None;
+        }
         b.sent = Some(Sent {
+            work: plan.work,
             instructed,
             entry: current.entry,
             revision: plan.revision,

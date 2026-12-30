@@ -58,6 +58,23 @@ impl Load {
         Ok(())
     }
 
+    pub(super) fn source(&self, j: &Jellyfin, copy: Uuid) -> Result<String, PlayError> {
+        self.player.loaded_source(j, self.member, self.plan.entry, copy).ok_or(PlayError::NotFound)
+    }
+
+    // Cancelling a conversion vacates the slot. Only its last source
+    // can select a copy for a replacement, never for a range or report.
+    pub(super) fn retry(&self, j: &Jellyfin, play: &Play) -> bool {
+        self.plan.media.is_none()
+            && play.joined == Some(self.member)
+            && !play.direct
+            && self
+                .plan
+                .plan
+                .ticket
+                .is_some_and(|ticket| j.inner.playback.player_duration(ticket, play.session).is_some())
+    }
+
     pub(super) fn matches(&self, play: &Play) -> bool {
         play.joined == Some(self.member) && self.plan.media == Some(play.session)
     }
@@ -84,11 +101,34 @@ pub(super) fn special(id: &str) -> bool {
 // query. With no such parameter it reports only the returned source.
 // Joined PlaybackInfo names the stream in both fields. A catalog source
 // can share the prefix and still identifies only a copy.
-pub(super) fn play_id<'a>(j: &Jellyfin, play: Option<&'a str>, source: Option<&'a str>) -> JfResult<Option<&'a str>> {
-    let Some(source) = source.filter(|id| special(id) && j.plays().source(id).is_none()) else {
-        return Ok(play);
+pub(super) async fn play_id<'a>(
+    j: &Jellyfin,
+    token: &accounts::TokenViewer,
+    work: Option<Uuid>,
+    play: Option<&'a str>,
+    source: Option<&'a str>,
+) -> JfResult<Option<&'a str>> {
+    let Some(source) = source.filter(|id| special(id)) else { return Ok(play) };
+    let (known, work) = {
+        let plays = j.plays();
+        if plays.source(source).is_some() {
+            return Ok(play);
+        }
+        let work = work.or_else(|| plays.named(play?, token.id, None).map(|p| p.work));
+        (plays.named(source, token.id, work).is_some(), work)
     };
-    if play.is_some_and(|id| !id.is_empty() && id != source) {
+    // Channel ids aren't cached. A catalog id may also have fallen out
+    // of the cache since the app fetched the item. Check it as usual.
+    if !known && let Some(work) = work {
+        let id = parse(source).ok_or(JfError::NotFound)?;
+        if id == work
+            || same(&j.inner.keys.live_source(token.id, work), &hex(id))
+            || catalog_copy(j, token, work, source).await?.is_some()
+        {
+            return Ok(play);
+        }
+    }
+    if play.is_some_and(|id| !id.is_empty() && parse(id) != parse(source)) {
         return Err(JfError::NotFound);
     }
     Ok(Some(source))

@@ -536,6 +536,9 @@ Home, library access or Jellyfin display preferences.
   GUIDs.
   [SyncPlay](syncplay.md#how-syncplay-uses-bosh-playback) uses a separate
   source id for each joined stream. That id requires the app’s sign-in.
+  It identifies a stream for playback, reports and seek previews.
+  Use the queue's item id for the title. Only catalog source ids can
+  stand in for it.
 - **A media source's id in place of a title's**: Jellyfin gives a title's
   first source the title's own id, so Moonfin on Roku asks for a title by
   its source's. The sign-in an id was given to can use it for its title:
@@ -1610,7 +1613,10 @@ apps choose from the widths an item lists, so one is enough.
 - **On items**: `Trickplay` is filled in when `Fields` asks for it, and
   on a single item (`/Items/{id}`, `/Users/{userId}/Items/{id}`), which
   gives every field. It's an object keyed by media source id (the
-  `MediaSources[].Id` of the same sign-in), then by width as a string:
+  `MediaSources[].Id` of the same sign-in), then by width as a string.
+  For the current SyncPlay item, also list each copy's previews under
+  its joined stream id. Web reads the item before `PlaybackInfo` and
+  looks up the previews by the source id in that later answer.
 
   ```json
   "Trickplay": {
