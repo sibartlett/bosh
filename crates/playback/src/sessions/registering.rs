@@ -182,11 +182,7 @@ impl Playback {
                         let give_up: Vec<_> = state
                             .sessions
                             .values()
-                            .filter(|s| {
-                                s.ended.is_none()
-                                    && s.profile == who.profile
-                                    && s.together.is_some_and(|b| b.group == source)
-                            })
+                            .filter(|s| s.ended.is_none() && s.profile == who.profile && s.queue_id() == source)
                             .map(|s| s.id)
                             .collect();
                         ended.extend(give_up.into_iter().filter_map(|id| end(&mut state, id, now)));

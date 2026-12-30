@@ -61,9 +61,6 @@ impl Playback {
         self.write_play_of(id).await;
         let (viewing, played) = {
             let mut state = self.state();
-            if state.waits_for_writer(id) {
-                return;
-            }
             let Some(session) = state.sessions.get_mut(&id).filter(|s| s.dirty && !s.follower) else { return };
             session.dirty = false;
             let played = PlayedTo {
@@ -97,9 +94,6 @@ impl Playback {
         let (now, wall) = (self.now(), self.wall_ms());
         let row = {
             let mut state = self.state();
-            if state.waits_for_writer(id) {
-                return;
-            }
             let Some(session) = state.sessions.get_mut(&id) else { return };
             let record = &mut session.record;
             if session.follower || !record.dirty || !record.shown || record.handed || record.waits {

@@ -176,12 +176,14 @@ impl Playback {
         }
         let Some(slot) = state.slots.get_mut(&ticket) else { return false };
         let Some(id) = media.filter(|id| Some(*id) == slot.session) else { return false };
-        if std::mem::replace(&mut slot.started, true) {
-            return true;
-        }
+        let already_started = std::mem::replace(&mut slot.started, true);
         slot.attempt = false;
         let (group, who) = (slot.group, slot.who);
-        state.moved(group, who);
+        state.resume_writer(id, self);
+        if already_started {
+            return true;
+        }
+        state.moved(group, who, self.now());
         let ended = super::ending::end_previous(&mut state, id, self.now());
         for previous in ended {
             let this = self.clone();
@@ -256,6 +258,7 @@ impl Playback {
         let next = Uuid::from_bytes(bytes);
         let mut state = self.state();
         let slot = state.slots.remove(&ticket)?;
+        state.redirect_kept(slot.session.unwrap_or(ticket), Some(next));
         self.release_media(&mut state, &slot);
         state.slots.insert(
             next,

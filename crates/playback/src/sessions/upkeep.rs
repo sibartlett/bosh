@@ -21,7 +21,9 @@ impl Playback {
                 .filter(|s| {
                     s.ended.is_none()
                         && (now.saturating_sub(s.last_report) >= QUIET_FOR
-                            || s.kept.is_some_and(|(by, until)| now >= until || !is_live(&state, by)))
+                            || s.kept.is_some_and(|(by, until)| {
+                                now >= until || (!is_live(&state, by) && !state.slots.contains_key(&by))
+                            }))
                 })
                 .map(|s| s.id)
                 .collect();

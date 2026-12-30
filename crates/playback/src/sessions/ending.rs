@@ -94,7 +94,13 @@ impl Playback {
             let now = self.now();
             let mut state = self.state();
             let live: Vec<Uuid> = state.sessions.values().filter(|s| s.ended.is_none()).map(|s| s.id).collect();
-            live.into_iter().filter_map(|id| end(&mut state, id, now)).collect()
+            let ended = live.into_iter().filter_map(|id| end(&mut state, id, now)).collect();
+            // A player still preparing has no session to end. Its ticket
+            // must not start media after the server has drained playback.
+            state.slots.clear();
+            state.transfers.clear();
+            state.queues.end_groups(now);
+            ended
         };
         // Every position first, then the jobs, together: a slow transcoder
         // doesn't keep a later session's position from being written.

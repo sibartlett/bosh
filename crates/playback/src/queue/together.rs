@@ -34,6 +34,17 @@ impl super::Queues {
         }
     }
 
+    pub(crate) fn end_groups(&mut self, now: std::time::Duration) {
+        for queue in self.all.iter_mut().filter(|q| q.shared) {
+            queue.shared = false;
+            queue.group.clear();
+            queue.let_go();
+            queue.left = Some(now);
+            queue.stamp = 0;
+        }
+        self.waiting.clear();
+    }
+
     fn release_group(&mut self, group: Uuid, now: std::time::Duration) {
         if let Some(queue) = self.of_mut(group) {
             queue.shared = false;
@@ -157,7 +168,6 @@ impl Playback {
             // Activate the winner first, before any other destination
             // can pick up a queue the device left.
             if let Some(group) = winner {
-                transfer.continue_history(&mut state, group, self.now_elapsed());
                 if let Some(queue) = state.queues.of_mut(transfer.source) {
                     queue.shared = false;
                 }

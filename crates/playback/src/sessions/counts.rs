@@ -197,8 +197,19 @@ fn count_conversions<'a>(converting: impl Iterator<Item = &'a Session>) -> (usiz
 // the device that first joined it leaves. Conversions still use all sessions.
 fn profile_streams(state: &State, who: Who, replaces: Option<Uuid>, joining: Option<Uuid>) -> Vec<Uuid> {
     let mut counted: HashSet<_> = joining.into_iter().collect();
-    others(state, who, replaces)
-        .filter(|s| s.profile == who.profile && s.together.is_none_or(|b| counted.insert(b.group)))
+    state
+        .sessions
+        .values()
+        .filter(|s| s.profile == who.profile && s.ended.is_none() && !is_replaced(s, who, replaces))
+        .filter(|s| {
+            // A kept device and its replacement count once unless the
+            // new group can continue playing when this device returns.
+            let Some(next) = s.kept.and_then(|(id, _)| state.sessions.get(&id)).filter(|n| n.ended.is_none()) else {
+                return true;
+            };
+            next.together.is_some_and(|b| joining == Some(b.group) || b.peer(state, who.profile, next.id).is_some())
+        })
+        .filter(|s| counted.insert(s.queue_id()))
         .map(|s| s.id)
         .collect()
 }
@@ -221,8 +232,7 @@ pub(super) fn streams_limit(
     // Only a complete transfer can release a stream. Give it up at
     // registration when the limit has no room to keep both.
     if own.len() == streams
-        && let Some(source) = group.and_then(|g| state.transfer(g))
-        && own.iter().any(|id| state.sessions.get(id).and_then(|s| s.together).is_some_and(|b| b.group == source))
+        && let Some(source) = group.and_then(|g| state.transfer(g, &own))
     {
         return Ok(Some(source));
     }

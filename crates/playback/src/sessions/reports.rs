@@ -59,6 +59,11 @@ impl Playback {
                     report.state = slot.state;
                 }
             }
+            if report.state == PlayState::Playing
+                && state.sessions.get(&id).is_some_and(|s| s.profile == profile && s.together.is_none() && s.follower)
+            {
+                state.resume_writer(id, self);
+            }
             let session = state.sessions.get_mut(&id).filter(|s| s.profile == profile).ok_or(PlayError::NotFound)?;
             if session.ended.is_some() {
                 return Err(PlayError::Gone);
