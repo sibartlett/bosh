@@ -499,7 +499,7 @@ function open() {
     disconnectPlayer();
     socket = null;
     listed = [];
-    update(disconnected);
+    update({ ...disconnected, group: event.code === SIGNED_OUT ? undefined : remote.group });
     dropPending(t("remote:lostConnection"));
     clearTimeout(held);
     held = undefined;

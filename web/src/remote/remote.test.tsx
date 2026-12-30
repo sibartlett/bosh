@@ -1860,3 +1860,72 @@ test("an ended session keeps the playing devices heading and can no longer be ch
   expect(screen.getByRole("heading", { name: "Playing devices" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Apply changes" })).toBeNull();
 });
+
+test("a playing member on another profile can leave, while a player busy in another session cannot join", async () => {
+  let live = currentSession;
+  const { press, check, sent } = await groupMenu(
+    { can_edit: false, devices: [room, hereDevice], groups: [] },
+    {
+      ["GET " + sessionsPath]: () => ({
+        status: 200,
+        body: [live, { ...currentSession, id: "other", members: [{ target: hereDevice.id, status: "in_sync" }] }],
+      }),
+      ["POST " + sessionsPath + "/shared"]: () => {
+        live = { ...currentSession, members: [currentSession.members[0]!] };
+        return { status: 204 };
+      },
+    },
+  );
+  await press(/2 devices · In sync/);
+  await check(/Den/);
+  expect(screen.queryByRole("checkbox", { name: /This browser/ })).toBeNull();
+  await press("Apply changes");
+  await screen.findAllByText("Now playing");
+  expect(sent.find((r) => r.route.endsWith("/shared"))?.body).toEqual({ action: "leave", target: "tv" });
+});
+
+test("a transient poll error while naming keeps the selection and draft", async () => {
+  let failed = false;
+  const listing = { can_edit: true, devices: [room, hereDevice], groups: [] };
+  const { press, check, client, user } = await groupMenu(listing, {
+    ["GET " + groupsPath]: () =>
+      failed ? { status: 503, body: { message: "Busy", code: "busy" } } : { status: 200, body: listing },
+  });
+  await press("Select multiple devices");
+  await check(/This browser/);
+  await check(/Study/);
+  await press("Save group");
+  const field = await screen.findByRole("textbox", { name: "Group name" });
+  await user.type(field, "Friday");
+  failed = true;
+  await act(() => client.invalidateQueries({ queryKey: ["playback-groups"] }));
+  expect((screen.getByRole("textbox", { name: "Group name" }) as HTMLInputElement).value).toBe("Friday");
+});
+
+test("a temporary socket loss never redirects a group play to this browser", async () => {
+  const { press, socket, user } = await groupMenu({
+    can_edit: true,
+    devices: [room, television],
+    groups: [movieNight],
+  });
+  await press(/^Movie night/);
+  await user.keyboard("{Escape}");
+  socket.drop();
+  expect(await screen.findByRole("button", { name: "Play on Movie night" })).toBeTruthy();
+});
+
+test("the checklist returns keyboard focus to Select multiple after Back", async () => {
+  const { press, user } = await groupMenu({ can_edit: true, devices: [hereDevice, room], groups: [] });
+  await press("Select multiple devices");
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Back to Casting" })));
+  await user.keyboard("{Tab}");
+  expect(document.activeElement?.textContent).toBe("Done");
+  await user.keyboard("{Tab}");
+  expect(document.activeElement).toBe(screen.getByRole("checkbox", { name: /This browser/ }));
+  await user.keyboard(" {Tab} ");
+  expect(screen.getByRole("button", { name: "Use 2 devices" }).hasAttribute("disabled")).toBe(false);
+  await user.keyboard("{Escape}");
+  await vi.waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Select multiple devices" })),
+  );
+});

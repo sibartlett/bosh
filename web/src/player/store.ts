@@ -68,6 +68,9 @@ let openings = 0;
 let now: Choice | null = null;
 const listeners = new Set<() => void>();
 
+/** A local player can unmount either on a receiver handoff or on Close. */
+export const receivingSession = () => playing?.receiver?.plan.session;
+
 export function useIncoming() {
   return useSyncExternalStore(
     subscribe,

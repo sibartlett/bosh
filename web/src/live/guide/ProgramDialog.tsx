@@ -12,6 +12,7 @@ import { duration } from "../../format";
 import { locale } from "../../i18n";
 import { lost } from "../../focusNearby";
 import { asError } from "../../settings/common";
+import { selectionName } from "../../remote/groups";
 import { awayName, playsOn, useRemote } from "../../remote/socket";
 import { playingLine } from "../../shell/DeviceMenu";
 import { BareButton, DialogHead, Icon, Menu, NamesLine, Problem, Spinner, useModal } from "../../ui";
@@ -411,7 +412,11 @@ function WatchButton(props: {
               <Trans
                 t={t}
                 i18nKey="cast.where.goesTo"
-                values={{ name: playsOn(remote)?.name ?? awayName(remote) ?? t("cast.thisBrowser") }}
+                values={{
+                  name: remote.group
+                    ? selectionName(remote.group)
+                    : (playsOn(remote)?.name ?? awayName(remote) ?? t("cast.thisBrowser")),
+                }}
                 components={{ strong: <strong /> }}
               />
             </p>

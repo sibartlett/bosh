@@ -19,7 +19,8 @@ import {
   type Selection,
   type Session,
 } from "../remote/groups";
-import { startGroup, control } from "../remote/startGroup";
+import { receivingSession } from "./store";
+import { startGroup, control, UncertainStart } from "../remote/startGroup";
 import { chooseGroup } from "../remote/socket";
 import { newUuid } from "../profile";
 import { asSaid, sentence, worded, type Sentence } from "../i18n";
@@ -126,7 +127,7 @@ export function useMoving(props: {
   const remote = useRemote();
   const client = useQueryClient();
   const { data: listing, available: groups } = useGroups(props.shown || props.panel, props.panel);
-  const { sessions } = useSessions(remote.self, props.panel || undefined);
+  const { sessions } = useSessions(remote.self, props.panel || props.shown || undefined);
   const canJoin =
     listing?.devices.some((d) => d.id === remote.self && eligible(d)) && !sessionWith(sessions, remote.self);
   const joinable = canJoin ? sessions.filter((s) => s.members.length < MAX_DEVICES) : [];
@@ -135,6 +136,8 @@ export function useMoving(props: {
   now.current = props;
   // The move under way, for its answers: one given up is nobody's.
   const move = useRef<Move | null>(null);
+  const [sending, setSending] = useState<{ choice: Selection; pick?: number; at: number; playing: boolean }>();
+  const pending = useRef<typeof sending>(undefined);
   const [shownMove, setShownMove] = useState<Move | null>(null);
   const show = (next: Move | null) => {
     move.current = next;
@@ -179,8 +182,8 @@ export function useMoving(props: {
   // Paused here while it moves, whichever stream takes over meanwhile.
   const { handle } = props;
   useEffect(() => {
-    if (shownMove) handle?.video.pause();
-  }, [shownMove, handle]);
+    if (shownMove || sending) handle?.video.pause();
+  }, [shownMove, sending, handle]);
 
   useDevicesLookedFor(props.shown);
 
@@ -250,7 +253,7 @@ export function useMoving(props: {
     void letGo().then(() => {
       setWaiting(false);
       // Moved again meanwhile, closed, paused, or played again already.
-      if (!mounted.current || move.current || asked.current !== what || !wanted.current) return;
+      if (!mounted.current || move.current || pending.current || asked.current !== what || !wanted.current) return;
       asked.current = null;
       gone.current = false;
       unready.current = false;
@@ -280,7 +283,7 @@ export function useMoving(props: {
     if (!handle) return;
     const { video } = handle;
     const played = () => {
-      if (move.current) return;
+      if (move.current || pending.current) return;
       wanted.current = true;
       if (gone.current) {
         video.pause();
@@ -288,7 +291,7 @@ export function useMoving(props: {
       } else if (unready.current) resume();
     };
     const paused = () => {
-      if (!move.current && !gone.current) wanted.current = false;
+      if (!move.current && !pending.current && !gone.current) wanted.current = false;
     };
     video.addEventListener("play", played);
     video.addEventListener("pause", paused);
@@ -388,9 +391,7 @@ export function useMoving(props: {
   };
 
   // A selection including this browser is handed off by the receiver.
-  // Otherwise keep the original stream paused until the group takes it.
-  const [sending, setSending] = useState<{ choice: Selection; at: number; playing: boolean }>();
-  const pending = useRef<typeof sending>(undefined);
+  // Otherwise release the local stream just before sending, as for an individual device.
   const hold = (next?: typeof sending) => {
     pending.current = next;
     setSending(next);
@@ -399,37 +400,70 @@ export function useMoving(props: {
     const sent = pending.current;
     if (!sent) return;
     hold();
-    if (currentRemote().group === sent.choice) chooseGroup();
-    if (sent.playing) resume();
+    if (currentRemote().group && currentRemote().groupPick === sent.pick) chooseGroup();
+    wanted.current = sent.playing;
+    if (sent.playing) {
+      if (gone.current) again(sent.at);
+      else resume();
+    }
   };
   const lastGroup = useRef(remote.groupPick);
   useEffect(() => {
     if (remote.group && remote.groupPick === lastGroup.current) return;
     lastGroup.current = remote.groupPick;
     const before = pending.current;
-    if (before) keepLocal();
     const choice = remote.group;
-    const here = now.current.what();
-    if (!choice || !here) return;
-    const sent = { choice, at: here.at, playing: before?.playing ?? now.current.handle?.video.paused === false };
+    if (!choice) {
+      if (before && !remote.chosen) keepLocal();
+      else if (before) hold();
+      return;
+    }
+    const single = move.current;
+    const here = single?.what ?? now.current.what();
+    if (!here) return;
+    if (single) {
+      stopThere(single);
+      show(null);
+    }
+    const playing =
+      single?.played ?? before?.playing ?? (gone.current ? wanted.current : now.current.handle?.video.paused === false);
+    const sent = { choice, pick: remote.groupPick, at: lostAt.current ?? here.at, playing };
+    if (here.session !== asked.current?.session) gone.current = false;
+    asked.current = here;
     hold(sent);
     now.current.onStart();
     now.current.handle?.video.pause();
     const includesHere = !!remote.self && choice.members.includes(remote.self);
-    const cancelled = () => pending.current !== sent || (!mounted.current && !includesHere);
-    void startGroup(client, choice, { work, start_ms: here.at }, cancelled).then(
+    const cancelled = (id?: string) =>
+      pending.current !== sent || (!mounted.current && (!id || receivingSession() !== id));
+    const beforeSend = async () => {
+      if (!includesHere && !gone.current && !cancelled()) await endHere({ ...here, at: sent.at });
+    };
+    const launch = async () => {
+      if (open.current.size) await letGo();
+      if (cancelled()) return;
+      return startGroup(client, choice, { work, start_ms: sent.at }, { cancelled, beforeSend });
+    };
+    const answer = launch();
+    waitFor(answer);
+    void answer.then(
       (session) => {
         if (cancelled() || !mounted.current || !session) return;
         hold();
-        if (!includesHere)
+        if (!includesHere) {
+          void refreshWatchState(client, work);
           now.current.onMoved(
             sentence((t) => t("player:play.playingOn", { title: props.title ?? "", name: selectionName(choice) })),
           );
+        }
       },
       (error: Error) => {
         if (cancelled() || !mounted.current) return;
         tell(asSaid(error.message));
-        keepLocal();
+        if (error instanceof UncertainStart) {
+          wanted.current = false;
+          hold();
+        } else keepLocal();
       },
     );
   }, [remote.group, remote.groupPick]);
@@ -523,7 +557,7 @@ export function useMoving(props: {
     },
     /** The server took a report: a session a move asked for plays on, and ends later as any does. */
     heard: () => {
-      if (!move.current && !gone.current && !open.current.size) asked.current = null;
+      if (!move.current && !pending.current && !gone.current && !open.current.size) asked.current = null;
     },
     /**
      * The server ended `session`: whether that was to make room for the
@@ -545,7 +579,7 @@ export function useMoving(props: {
       }
       if (!given && session !== asked.current?.session) return false;
       gone.current = true;
-      if (!given && wanted.current) again(at);
+      if (!given && !pending.current && wanted.current) again(at);
       return true;
     },
     /** Paused by a remote, which may be while it waits to play here again: then it doesn't. */
@@ -556,10 +590,10 @@ export function useMoving(props: {
      * and seen to here once it stays.
      */
     failing: (active: boolean, at: number) => {
-      if (move.current && active) gone.current = true;
-      else if (move.current) unready.current = true;
+      if ((move.current || pending.current) && active) gone.current = true;
+      else if (move.current || pending.current) unready.current = true;
       if (active && gone.current) lostAt.current ??= move.current?.what.at ?? at;
-      return !!move.current || (active && gone.current);
+      return !!move.current || !!pending.current || (active && gone.current);
     },
     /** It waits to play here again. */
     waiting,

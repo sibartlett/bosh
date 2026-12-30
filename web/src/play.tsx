@@ -42,7 +42,7 @@ import {
   type Selection,
 } from "./remote/groups";
 import { takingUp } from "./askedAs";
-import { away, awayName, playsOn, Refused, sendCommand, stoppedFirst, useRemote } from "./remote/socket";
+import { away, awayName, playsOn, Refused, currentRemote, sendCommand, stoppedFirst, useRemote } from "./remote/socket";
 import { useFocusNearby } from "./focusNearby";
 import { ForgetFiles, useUnplayable } from "./forgetFiles";
 import { Button, Icon, Menu, Notice } from "./ui";
@@ -70,6 +70,7 @@ interface Said {
   words: Sentence | null;
   /** Read out, and not seen: ever, or while the line under Play (playsThere.tsx) says it. */
   seen?: "never" | "elsewhere";
+  session?: string;
 }
 
 /** The address and state that open the player on `work`: its stream, or the download kept here. */
@@ -162,7 +163,7 @@ export function usePlayWhere(props: {
   const destination = remote.group || on ? destinationSession(sessions, remote) : undefined;
   const there = plays.find(({ target }) => target.id === (destination?.id ?? on?.id)) ?? null;
   // Once it no longer plays there, that it does isn't said.
-  const isThere = !!there;
+  const isThere = said.session ? plays.some((p) => p.target.id === said.session) : !!there;
   useEffect(() => {
     if (isThere) return () => say((was) => (was.seen === "elsewhere" ? { to: "", words: null } : was));
   }, [isThere]);
@@ -242,17 +243,19 @@ export function usePlayWhere(props: {
       setSaid(sentence((t) => t("player:play.startingOn", { title, name })));
       void import("./remote/startGroup")
         .then((m) => {
-          if (round !== takingUp()) return;
+          if (round !== takingUp() || (!shortcut && currentRemote().group !== group)) return;
           return m.startGroup(client, group, { work, start_ms, ...follows });
         })
         .then(
           (live) =>
             live &&
             round === takingUp() &&
-            setSaid(
-              sentence((t) => t("player:play.playingOn", { title, name })),
-              "elsewhere",
-            ),
+            say({
+              to,
+              words: sentence((t) => t("player:play.playingOn", { title, name })),
+              seen: "elsewhere",
+              session: live.id,
+            }),
           (failed: Error) => round === takingUp() && setSaid(asSaid(failed.message)),
         );
       return;
@@ -303,7 +306,7 @@ export function usePlayWhere(props: {
     const place = start_ms === undefined ? { resume: true } : { start_ms };
     play({ title: props.title, ...choice, ...place, ...follows }, false, work);
   };
-  const words = said.to === to && said.words;
+  const words = said.to === to && (!said.session || isThere) && said.words;
   const heard = said.seen === "never" || (said.seen === "elsewhere" && isThere && !!props.lines);
   const status = (
     <>

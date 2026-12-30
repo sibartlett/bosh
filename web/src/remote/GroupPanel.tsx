@@ -1,9 +1,8 @@
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call, Failure } from "../api";
 import { takingUp } from "../askedAs";
-import { t } from "../i18n";
 import { QIcon } from "../queue/icons";
 import { BareButton, Button, Field, useStepBack } from "../ui";
 import {
@@ -16,79 +15,21 @@ import {
   memberTarget,
   selected,
   selectionName,
-  sessionQuery,
+  sessionWith,
   type Listing,
   type Session,
   type Device,
   type Group,
 } from "./groups";
-import { refreshChoice, chooseGroup, currentRemote, sendCommand, useRemote } from "./socket";
-import { control, hasJoined } from "./startGroup";
+import { refreshChoice, chooseGroup, currentRemote, useRemote } from "./socket";
+import { applySession, memberIds, sameMembers } from "./applySession";
 
 export type Panel =
   | { page: "new"; initial?: string[] }
   | { page: "choose" | "edit"; group: Group }
   | { page: "session"; session: Session };
 
-const sameMembers = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
-const memberIds = (session: Session) => session.members.map((m) => m.target);
 const deviceIds = (devices: Device[]) => devices.map((d) => d.id);
-
-// Don't remove the last playing device until the replacement is there.
-// A join may be accepted while it still has another play to hand off.
-async function applySession(client: QueryClient, session: Session, ids: string[], sound: Map<string, boolean>) {
-  const round = takingUp();
-  const check = () => {
-    if (round !== takingUp()) throw new Error(t("shell:groups.sessionChanged"));
-  };
-  const see = async () => {
-    check();
-    const sessions = await client.fetchQuery({ ...sessionQuery(), staleTime: 0 });
-    check();
-    const live = sessions.find((s) => s.id === session.id);
-    if (!live) throw new Error(t("shell:groups.sessionChanged"));
-    return live;
-  };
-  const before = memberIds(session);
-  const initial = await see();
-  if (!sameMembers(before, memberIds(initial))) throw new Error(t("shell:groups.sessionChanged"));
-  const remove = before.filter((id) => !ids.includes(id));
-  let size = before.length;
-  async function leave(target: string) {
-    check();
-    await control(client, session.id, { action: "leave", target });
-    size--;
-  }
-  for (const target of ids.filter((id) => !before.includes(id))) {
-    if (size === MAX_DEVICES) await leave(remove.shift()!);
-    check();
-    await control(client, session.id, { action: "join", target });
-    const until = Date.now() + 20000;
-    for (;;) {
-      const live = await see();
-      if (hasJoined(live, target)) break;
-      if (Date.now() >= until) throw new Error(t("shell:groups.failed"));
-      await new Promise((resolve) => setTimeout(resolve, 500));
-    }
-    size++;
-  }
-  for (const target of remove) await leave(target);
-  const live = sameMembers(before, ids) ? initial : await see();
-  if (!sameMembers(ids, memberIds(live))) throw new Error(t("shell:groups.sessionChanged"));
-  for (const [id, muted] of sound) {
-    if (!ids.includes(id)) continue;
-    check();
-    const target = memberTarget(currentRemote(), id);
-    if (
-      !target?.reachable ||
-      target.kind === "airplay" ||
-      !target.can.includes("volume") ||
-      target.state.work !== live.work
-    )
-      throw new Error(t("shell:groups.sessionChanged"));
-    await sendCommand(id, { type: "volume", muted });
-  }
-}
 
 export function GroupPanel({
   panel,
@@ -150,8 +91,26 @@ export function GroupPanel({
     ((naming || deleting) && !listing.can_edit);
   const changedSession =
     panel.page === "session" && (!session || !sameMembers(memberIds(session), memberIds(panel.session)));
-  const current = group?.members ?? [];
-  const others = listing.devices.filter((d) => eligible(d) && !current.some((m) => m.id === d.id));
+  // An account member may have joined on another profile and be
+  // unavailable for new plays here. Keep it removable within this session.
+  const current =
+    group?.members ??
+    session?.members.map(({ target }, i) => {
+      const known = listing.devices.find((d) => d.id === target);
+      if (known) return known;
+      const player = memberTarget(remote, target);
+      return {
+        id: target,
+        name: player?.name ?? t("groups.playerNumber", { number: i + 1 }),
+        apple_tv: player?.kind === "airplay",
+        available: true,
+        synchronized: true,
+      };
+    }) ??
+    [];
+  const others = listing.devices.filter(
+    (d) => eligible(d) && !current.some((m) => m.id === d.id) && (!session || !sessionWith(sessions, d.id)),
+  );
   const devices = choosing
     ? current
     : [...current, ...others].sort((a, b) => Number(b.id === remote.self) - Number(a.id === remote.self));
@@ -162,7 +121,7 @@ export function GroupPanel({
   const count = ids.length + (editing ? (group?.hidden ?? 0) : 0);
   const minimum = choosing || session ? 1 : 2;
   const few = count < minimum;
-  const selectable = (d: Device) => eligible(d) || (editing && current.includes(d));
+  const selectable = (d: Device) => eligible(d) || ((editing || !!session) && current.includes(d));
   const missing = ids.some((id) => !devices.some((d) => d.id === id && selectable(d)));
   const unchanged = editing && name.trim() === group?.name && sameMembers(ids, deviceIds(current));
   const duplicate = listing.groups.some(
@@ -296,7 +255,7 @@ export function GroupPanel({
       </div>
       {stale ? (
         <p role="alert" className="p-2 text-sm text-danger">
-          {t(changed ? "groups.changed" : "groups.sessionChanged")}
+          {failure?.message ?? t(changed ? "groups.changed" : "groups.sessionChanged")}
         </p>
       ) : (
         <>
@@ -330,7 +289,7 @@ export function GroupPanel({
             )}
             {!deleting && page !== "name" && (
               <div role="group" aria-label={t("groups.devices")}>
-                {lost.length > 0 && !session && (
+                {lost.length > 0 && (
                   <Button kind="quiet" disabled={busy} onClick={() => setIds(ids.filter((id) => !lost.includes(id)))}>
                     {t("groups.removeMissing", { count: lost.length })}
                   </Button>

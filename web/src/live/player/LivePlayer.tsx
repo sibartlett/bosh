@@ -555,7 +555,7 @@ export default function LivePlayer(props: {
   // ---- Casting: a device chosen, here or in the cast menu, takes the channel ----
   const remote = useRemote();
   const devices = channelDevices(remote);
-  const chosen = remote.chosen?.id ?? null;
+  const chosen = remote.group ? remote.groupPick : (remote.chosen?.id ?? null);
   const wasChosen = useRef(chosen);
   const castTo = (target: Target) =>
     props.onCast(target, sessionRef.current, {
@@ -571,7 +571,7 @@ export default function LivePlayer(props: {
     if (chosen === was || !chosen) return;
     const target = playsOn(remote);
     // One that takes no channel leaves it here, and says so.
-    if (target && !castsChannels(target)) return setSentSince(notSentTo());
+    if (remote.group || (target && !castsChannels(target))) return setSentSince(notSentTo());
     // It moves while it plays here (a card has nothing to move).
     if (target && !card) castTo(target);
   }, [chosen]);

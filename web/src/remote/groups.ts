@@ -1,8 +1,8 @@
 // A saved group, an explicit choice for Play and a running session have
 // separate lifetimes. Never resolve a destination by its display name.
 import { useMemo } from "react";
-import { useQuery, type QueryClient, type QueryFunctionContext } from "@tanstack/react-query";
-import { api, BACKGROUND, call } from "../api";
+import { useQuery, type QueryClient } from "@tanstack/react-query";
+import { api, BACKGROUND, call, Failure } from "../api";
 import { profileNow, takingUp } from "../askedAs";
 import { t } from "../i18n";
 import type { components } from "../schema";
@@ -11,8 +11,9 @@ import { sendCommand, useRemote, type Remote, type Target } from "./socket";
 export type Group = components["schemas"]["DeviceGroup"];
 export type Device = components["schemas"]["GroupDevice"];
 export type Listing = components["schemas"]["DeviceGroups"];
-// Optional on servers predating the session's saved-name snapshot.
-export type Session = components["schemas"]["SessionInfo"] & {
+// Optional until the saved-name and confirmed-member API lands.
+export type Session = Omit<components["schemas"]["SessionInfo"], "members"> & {
+  members: (components["schemas"]["MemberInfo"] & { confirmed?: boolean })[];
   saved_group?: Pick<Group, "id" | "name"> | null;
 };
 export interface Selection {
@@ -20,6 +21,7 @@ export interface Selection {
   saved?: Pick<Group, "id" | "name" | "version">;
   once: boolean;
   session?: string;
+  starting?: symbol;
 }
 
 export const MAX_DEVICES = 10;
@@ -53,11 +55,18 @@ export function sessionWith(sessions: Session[], id: string | null) {
 }
 export function destinationSession(sessions: Session[], remote: Remote) {
   const choice = remote.group;
-  if (choice)
-    return (
-      sessions.find((s) => s.id === choice.session) ??
-      (!choice.once && choice.saved ? sessions.find((s) => s.saved_group?.id === choice.saved?.id) : undefined)
+  if (choice) {
+    const bound = sessions.find((s) => s.id === choice.session);
+    if (bound || choice.once || !choice.saved || choice.starting) return bound;
+    // Different plays of one saved group can coexist after membership changes.
+    const matches = sessions.filter(
+      (s) =>
+        s.saved_group?.id === choice.saved?.id &&
+        s.members.length === choice.members.length &&
+        s.members.every((m) => choice.members.includes(m.target)),
     );
+    return matches.length === 1 ? matches[0] : undefined;
+  }
   return remote.chosen ? sessionWith(sessions, remote.chosen.id) : undefined;
 }
 
@@ -72,27 +81,35 @@ export async function destinationCommand(
   if (round === takingUp()) return control(client, target.id, { action });
 }
 
-const background = { headers: { [BACKGROUND]: "1" } };
+// Reads for a button press run independently of the background refresh,
+// which may wait for a connection. Both share the profile-scoped data.
+type Read = { client: QueryClient; signal?: AbortSignal };
+const background = (signal?: AbortSignal) => (signal ? { headers: { [BACKGROUND]: "1" }, signal } : {});
 export const groupQuery = () => ({
   queryKey: ["playback-groups", profileNow()],
-  queryFn: ({ signal }: QueryFunctionContext) => call(api.GET("/api/v1/playback/groups", { ...background, signal })),
+  queryFn: ({ signal }: Read) => call(api.GET("/api/v1/playback/groups", background(signal))),
   retry: false,
+  staleTime: 0,
 });
-export const sessionQuery = () => ({
-  queryKey: ["synchronized-sessions", profileNow()],
-  queryFn: async ({ signal, client, queryKey }: QueryFunctionContext): Promise<Session[]> => {
-    const sessions: Session[] = await call(
-      api.GET("/api/v1/playback/synchronized-sessions", { ...background, signal }),
-    );
-    const known = client.getQueryData<Session[]>(queryKey);
-    return sessions.map((s) =>
-      s.saved_group === undefined && known
-        ? { ...s, saved_group: known.find((old) => old.id === s.id)?.saved_group }
-        : s,
-    );
-  },
-  retry: false,
-});
+export function sessionQuery() {
+  const queryKey = ["synchronized-sessions", profileNow()];
+  return {
+    queryKey,
+    queryFn: async ({ signal, client }: Read): Promise<Session[]> => {
+      const sessions: Session[] = await call(api.GET("/api/v1/playback/synchronized-sessions", background(signal)));
+      const known = client.getQueryData<Session[]>(queryKey);
+      return sessions.map((s) =>
+        s.saved_group === undefined && known
+          ? { ...s, saved_group: known.find((old) => old.id === s.id)?.saved_group }
+          : s,
+      );
+    },
+    retry: false,
+    staleTime: 0,
+  };
+}
+const temporary = (error: Error | null) =>
+  !error || (error instanceof Failure && (!error.status || error.status >= 500));
 export function useGroups(open: boolean, poll = false) {
   const remote = useRemote();
   const enabled = !!remote.self && open;
@@ -102,7 +119,7 @@ export function useGroups(open: boolean, poll = false) {
     staleTime: poll ? 0 : 10_000,
     refetchInterval: enabled && poll ? 4000 : false,
   });
-  const data = remote.self && !query.isError ? query.data : undefined;
+  const data = temporary(query.error) ? query.data : undefined;
   const available = useMemo(() => data?.groups.filter(complete) ?? [], [data?.groups]);
   return { refetch: query.refetch, error: query.error, data, available };
 }
@@ -119,7 +136,7 @@ export function useSessions(self: string | null, open?: boolean) {
     refetch: query.refetch,
     error: query.error,
     isSuccess: query.isSuccess,
-    sessions: self && !query.isError ? (query.data ?? noSessions) : noSessions,
+    sessions: temporary(query.error) ? (query.data ?? noSessions) : noSessions,
   };
 }
 

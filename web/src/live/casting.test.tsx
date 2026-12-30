@@ -10,7 +10,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
 import { forgetShellShown } from "../shell/Shell";
 import { closeLive } from "../player/store";
-import { chooseTarget, currentRemote, type Target } from "../remote/socket";
+import { chooseGroup, chooseTarget, currentRemote, type Target } from "../remote/socket";
 import {
   ARABIC,
   at,
@@ -2699,4 +2699,21 @@ test("where a channel plays, a device's name written right to left has its own d
   await userEvent.click(await screen.findByRole("button", { name: `Leave the remote (${HEBREW} keeps playing)` }));
   await waitFor(() => expect(document.querySelector(".p-mini-bar")!.textContent).toContain(`on ${HEBREW}`));
   expect(leftToRight(document.querySelector(".p-mini-bar")!)).toEqual([]);
+});
+
+test("a group chosen during Live TV explains local playback once and never casts the channel", async () => {
+  vi.mocked(playHls).mockClear();
+  const sockets = remoteSockets();
+  const sent = signedIn({ ...watches(101), ...watches(102) });
+  start("/live/watch/ch101");
+  await connected(sockets, [kitchen, mac]);
+  await pictureComes(1);
+  act(() => chooseGroup({ once: true, members: ["a", "b"] }));
+  const notice = "Channels can't be sent to 2 devices, so this one plays here.";
+  expect(await screen.findByText(notice, { selector: ".p-notice" })).toBeTruthy();
+  await userEvent.keyboard("{PageUp}");
+  await waitFor(() => expect(at.current).toBe("/live/watch/ch102"));
+  await pictureComes(2);
+  expect(screen.queryByText(notice)).toBeNull();
+  expect(sent.some((r) => r.route === "POST /api/v1/playback/synchronized-sessions")).toBe(false);
 });

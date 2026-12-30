@@ -2,8 +2,9 @@ import { QueryClient } from "@tanstack/react-query";
 import { afterEach, expect, test, vi } from "vitest";
 import { forgetTakenUp, takeUp } from "../askedAs";
 import { serve } from "../testing";
-import { complete, selected, sessionName, sessionQuery, type Group, type Session } from "./groups";
-import { currentRemote } from "./socket";
+import { complete, destinationSession, selected, sessionName, sessionQuery, type Group, type Session } from "./groups";
+import { currentRemote, chooseGroup } from "./socket";
+import { applySession } from "./applySession";
 import { startGroup } from "./startGroup";
 
 const browser = { id: "browser", name: "Desk", available: true, apple_tv: false, synchronized: true };
@@ -27,6 +28,7 @@ const groupList = "GET /api/v1/playback/groups";
 const first = { work: "movie", start_ms: 1234, from: { kind: "show" as const, id: "series" } };
 
 afterEach(() => {
+  chooseGroup();
   vi.unstubAllGlobals();
   forgetTakenUp();
 });
@@ -102,4 +104,161 @@ test("a 201 followed by a lost player is not a successful handoff", async () => 
   });
   await expect(startGroup(new QueryClient(), selected(saved), first)).rejects.toThrow(/Check Now playing/);
   expect(sent.filter((s) => s.route.startsWith("POST"))).toHaveLength(1);
+});
+
+const control = "POST " + sessions + "/session";
+const paused: Session = { ...playing, mode: "pause", members: [{ target: "tv", status: "waiting", confirmed: true }] };
+
+test.each(["ready", "failed", "stale"] as const)(
+  "a paused swap waits for confirmation and guards leave against disconnect (%s)",
+  async (result) => {
+    let live = paused;
+    let reads = 0;
+    let joined = false;
+    const sent = serve({
+      [groupList]: () => ({ status: 200, body: listing }),
+      ["GET " + sessions]: () => {
+        if (joined) {
+          reads++;
+          live = {
+            ...paused,
+            members: [...paused.members, { target: "browser", status: "waiting", confirmed: reads >= 2 }],
+          };
+          if (result === "failed" && reads > 1) return { status: 503, body: { message: "Failed", code: "failed" } };
+        }
+        return { status: 200, body: [live] };
+      },
+      [control]: (body) => {
+        if ((body as { action: string }).action === "join") joined = true;
+        else {
+          expect(reads).toBeGreaterThanOrEqual(3);
+          if (result === "stale") return { status: 409, body: { message: "Changed", code: "conflict" } };
+          live = { ...live, members: live.members.slice(1) };
+          joined = false;
+        }
+        return { status: 204 };
+      },
+    });
+    const edit = applySession(new QueryClient(), paused, ["browser"], new Map());
+    if (result === "ready") await edit;
+    else await expect(edit).rejects.toThrow();
+    const actions = sent.filter((r) => r.route === control).map((r) => r.body);
+    expect(actions).toEqual([
+      { action: "join", target: "browser" },
+      ...(result === "failed" ? [] : [{ action: "leave", target: "tv", if_confirmed: "browser" }]),
+    ]);
+  },
+);
+
+test("a second edit cannot drop the last confirmed player for a pending reservation", async () => {
+  const live: Session = {
+    ...paused,
+    members: [...paused.members, { target: "browser", status: "waiting", confirmed: false }],
+  };
+  const sent = serve({ ["GET " + sessions]: () => ({ status: 200, body: [live] }) });
+  await expect(applySession(new QueryClient(), live, ["browser"], new Map())).rejects.toThrow(/Keep a playing device/);
+  expect(sent.every((r) => r.route.startsWith("GET"))).toBe(true);
+});
+
+test("without readiness information a paused swap keeps the working player", async () => {
+  const live: Session = { ...paused, members: [{ target: "tv", status: "waiting" }] };
+  const sent = serve({
+    [groupList]: () => ({ status: 200, body: listing }),
+    ["GET " + sessions]: () => ({ status: 200, body: [live] }),
+  });
+  await expect(applySession(new QueryClient(), live, ["browser"], new Map())).rejects.toThrow(/Keep a playing device/);
+  expect(sent.every((r) => r.route.startsWith("GET"))).toBe(true);
+});
+
+test("at capacity a player taken by another session before the leave is never swapped in", async () => {
+  const members: Session["members"] = Array.from({ length: 10 }, (_, i) => ({
+    target: "p" + i,
+    status: "in_sync",
+    confirmed: true,
+  }));
+  const full = { ...playing, members };
+  let reads = 0;
+  const sent = serve({
+    [groupList]: () => ({ status: 200, body: listing }),
+    ["GET " + sessions]: () => ({ status: 200, body: ++reads === 1 ? [full] : [full, { ...playing, id: "busy" }] }),
+  });
+  await expect(
+    applySession(new QueryClient(), full, [...members.slice(1).map((m) => m.target), "tv"], new Map()),
+  ).rejects.toThrow(/playing devices changed/);
+  expect(reads).toBe(2);
+  expect(sent.every((r) => r.route.startsWith("GET"))).toBe(true);
+});
+
+test("a one-time destination follows its surviving session even when a second player fails", async () => {
+  const choice = { members: ["browser", "tv"], once: true, session: "previous" };
+  chooseGroup(choice);
+  let reads = 0;
+  serve({
+    [groupList]: () => ({ status: 200, body: listing }),
+    ["POST " + sessions]: () => ({ status: 201, body: playing }),
+    ["GET " + sessions]: () => ({
+      status: 200,
+      body: [++reads === 1 ? { ...playing, mode: "prepare" } : { ...playing, members: playing.members.slice(1) }],
+    }),
+  });
+  await expect(startGroup(new QueryClient(), choice, first)).rejects.toThrow(/Check Now playing/);
+  expect(currentRemote().group?.session).toBe("session");
+  expect(currentRemote().group?.starting).toBeUndefined();
+});
+
+test("an edited group never routes controls to a disjoint play of the same saved group", () => {
+  const named = { ...playing, saved_group: { id: saved.id, name: saved.name } };
+  const old = { ...named, id: "older", members: [{ target: "previous", status: "in_sync" as const }] };
+  const remote = { ...currentRemote(), group: selected(saved) };
+  expect(destinationSession([old], remote)).toBeUndefined();
+  expect(destinationSession([old, named], remote)?.id).toBe("session");
+  expect(destinationSession([named, { ...named, id: "other" }], remote)).toBeUndefined();
+});
+
+test("the shuffled remainder goes to the authorized queue as soon as it appears, even after a partial start", async () => {
+  let reads = 0;
+  const sent = serve({
+    [groupList]: () => ({ status: 200, body: listing }),
+    ["POST " + sessions]: () => ({ status: 201, body: playing }),
+    ["GET " + sessions]: () => ({
+      status: 200,
+      body: [++reads === 1 ? { ...playing, queue_version: null } : { ...playing, members: playing.members.slice(1) }],
+    }),
+    "POST /api/v1/playback/session/queue": () => ({ status: 200, body: {} }),
+  });
+  await expect(startGroup(new QueryClient(), selected(saved), first, { follow: ["other"] })).rejects.toThrow(
+    /Check Now playing/,
+  );
+  expect(sent.filter((r) => r.route.endsWith("/queue")).map((r) => r.body)).toEqual([{ works: ["other"], at: "then" }]);
+});
+
+test("a superseded choice never posts its preflight result", async () => {
+  const choice = selected(saved);
+  chooseGroup(choice);
+  const sent = serve({
+    [groupList]: () => {
+      chooseGroup();
+      return { status: 200, body: listing };
+    },
+  });
+  await expect(startGroup(new QueryClient(), choice, first)).rejects.toThrow(/changed/);
+  expect(sent.map((r) => r.route)).toEqual([groupList]);
+});
+
+test("a profile switch while a join settles prevents a subsequent removal", async () => {
+  takeUp("first");
+  let joined = false;
+  const sent = serve({
+    [groupList]: () => ({ status: 200, body: listing }),
+    ["GET " + sessions]: () => {
+      if (joined) takeUp("next");
+      return { status: 200, body: [paused] };
+    },
+    [control]: () => {
+      joined = true;
+      return { status: 204 };
+    },
+  });
+  await expect(applySession(new QueryClient(), paused, ["browser"], new Map())).rejects.toThrow();
+  expect(sent.filter((r) => r.route === control).map((r) => r.body)).toEqual([{ action: "join", target: "browser" }]);
 });

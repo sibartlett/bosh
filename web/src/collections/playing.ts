@@ -88,16 +88,17 @@ export function usePlayList() {
     if (remote.group) {
       const round = takingUp();
       const { startGroup } = await import("../remote/startGroup");
-      if (round !== takingUp()) return;
-      const session = await startGroup(client, remote.group, {
-        work: id,
-        start_ms: opened.start_ms,
-        from: opened.from,
-      });
-      if (session && opened.then && round === takingUp()) {
-        const { change } = await import("../queue/data");
-        if (round === takingUp() && session.queue_version != null) await change.follow(session.id, opened.then);
-      }
+      if (round !== takingUp() || currentRemote().group !== remote.group) return;
+      await startGroup(
+        client,
+        remote.group,
+        {
+          work: id,
+          start_ms: opened.start_ms,
+          from: opened.from,
+        },
+        { follow: opened.then },
+      );
       return;
     }
     const why = away(remote);

@@ -188,8 +188,8 @@ export function DeviceMenu() {
     refetch,
   } = useSessions(remote.self, open || !!remote.group || playingRemote || !!remote.own?.state.work);
   useEffect(() => {
-    if ((groups.error || !remote.self) && panel) setPanel(undefined);
-  }, [groups.error, remote.self, panel]);
+    if (!groups.data && panel) setPanel(undefined);
+  }, [groups.data, panel]);
   const rows = sessions.map((s) => sessionDestination(s, remote));
   const inSession = (id: string) => sessionWith(sessions, id);
   const goesTo = remote.group ? selectionName(remote.group) : on?.name;
@@ -197,13 +197,22 @@ export function DeviceMenu() {
     if (!remote.group || currentRemote().group !== remote.group) return;
     const { session, once, saved } = remote.group;
     const current = groups.data?.groups.find((g) => g.id === saved?.id);
-    if (saved && groups.data && !current) {
+    if (
+      session &&
+      once &&
+      !remote.group.starting &&
+      isSuccess &&
+      remote.self &&
+      !sessions.some((s) => s.id === session)
+    ) {
+      chooseGroup();
+    } else if (saved && groups.data && !current) {
       chooseGroup();
       setNote(sentence((t) => t("shell:groups.deleted")));
     } else if (saved && current && current.version !== saved.version) {
       setNote(sentence((t) => t("shell:groups.changed")));
-    } else if (session && once && isSuccess && !sessions.some((s) => s.id === session)) chooseGroup();
-  }, [remote.group, groups.data, sessions, isSuccess]);
+    }
+  }, [remote.group, remote.self, groups.data, sessions, isSuccess]);
   // This browser's other tab playing counts, though it isn't listed.
   const playing = [...remote.targets, ...(remote.elsewhere ? [remote.elsewhere] : [])].filter(
     (t) => t.reachable && playingLine(t),
@@ -445,7 +454,11 @@ export function DeviceMenu() {
                 <span className="flex min-w-0 flex-1 flex-col">
                   {t("devices.thisBrowser")}
                   <small className="text-xs text-muted">
-                    {remote.own && inSession(remote.own.id) ? playingLine(remote.own) : t("devices.playsHere")}
+                    {remote.own && inSession(remote.own.id)
+                      ? remote.elsewhere
+                        ? t("devices.anotherTab")
+                        : playingLine(remote.own)
+                      : t("devices.playsHere")}
                   </small>
                 </span>
                 {!remote.chosen && !remote.group && <Icon name="check" className="size-5 text-accent" />}
@@ -655,7 +668,7 @@ function useTargetQueue(target: Destination) {
   const version = target.queue?.version;
   useEffect(() => {
     if (queue.data && version !== undefined && version !== queue.data.version) void queue.refetch();
-  }, [version]);
+  }, [version, queue.data?.version]);
   return queue;
 }
 

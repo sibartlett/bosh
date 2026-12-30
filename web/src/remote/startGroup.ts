@@ -1,98 +1,141 @@
 import type { QueryClient } from "@tanstack/react-query";
-import { api, call, Failure } from "../api";
+import { api, answerLost, call, Failure } from "../api";
 import { takingUp } from "../askedAs";
 import { t } from "../i18n";
-import { controlSession } from "./controlSession";
+import { readPressed } from "../queries";
 import type { components } from "../schema";
+import { controlSession } from "./controlSession";
 import { refreshChoice, currentRemote } from "./socket";
 import { MAX_DEVICES, deviceName, eligible, groupQuery, sessionQuery, type Selection, type Session } from "./groups";
 
 type Start = components["schemas"]["StartSynchronizedSession"];
-export async function control(client: QueryClient, id: string, body: components["schemas"]["Control"]) {
+type Control = components["schemas"]["Control"] | { action: "leave"; target: string; if_confirmed: string };
+export async function control(client: QueryClient, id: string, body: Control) {
   const key = sessionQuery().queryKey;
   try {
     await controlSession(id, body);
+  } catch (error) {
+    if (body.action !== "stop" || !(error instanceof Failure) || ![404, 410].includes(error.status)) throw error;
   } finally {
     void client.invalidateQueries({ queryKey: key });
   }
 }
 
 export function hasJoined(session: Session, target: string) {
-  return session.members.some((m) => m.target === target && (session.mode === "pause" || m.status !== "waiting"));
+  const member = session.members.find((m) => m.target === target);
+  return !!member && (member.confirmed ?? (session.mode === "play" && member.status !== "waiting"));
 }
 
-// Re-read before starting. A saved version covers membership, but not
-// reachability, a changed profile or a different tab taking over.
+// The session may be playing elsewhere. Never restart an independent
+// stream on a partial handoff or when its answer was lost.
+export class UncertainStart extends Error {}
+
+interface Options {
+  cancelled?: (id?: string) => boolean;
+  beforeSend?: () => Promise<unknown>;
+  follow?: string[];
+}
+
 export async function startGroup(
   client: QueryClient,
   choice: Selection,
   play: Pick<Start, "work" | "start_ms" | "from">,
-  cancelled = () => false,
+  { cancelled = () => false, beforeSend, follow }: Options = {},
 ) {
   const round = takingUp();
-  const check = () => {
-    if (round !== takingUp() || cancelled()) throw new Error(t("shell:groups.changed"));
-  };
   const { members, saved } = choice;
   const groups = groupQuery();
   const sessions = sessionQuery();
   if (new Set(members).size !== members.length || members.length < (saved ? 1 : 2) || members.length > MAX_DEVICES)
     throw new Error(t("shell:groups.review"));
-  const listing = await client.fetchQuery({ ...groups, staleTime: 0 });
-  check();
-  const group = saved && listing.groups.find((g) => g.id === saved.id);
-  if (saved && group?.version !== saved.version) throw new Error(t("shell:groups.changed"));
-  const devices = group?.members ?? listing.devices;
-  if (members.some((id) => !devices.some((d) => d.id === id && eligible(d)))) throw new Error(t("shell:groups.review"));
-  const body: Start = { ...play, members, ...(saved && { group: saved.id, version: saved.version }) };
-  let created: Session;
+  // A replacement can temporarily hide the previous session. Keep its
+  // one-time selection until this request settles, including across polls.
+  const token = Symbol();
+  const bound = currentRemote().group === choice;
+  if (bound) refreshChoice({ ...choice, starting: token });
+  const owns = () => bound && currentRemote().group?.starting === token;
+  const check = () => {
+    if (round !== takingUp() || cancelled() || (bound && !owns())) throw new Error(t("shell:groups.changed"));
+  };
+  let created: Session | undefined;
   try {
-    created = await call(api.POST("/api/v1/playback/synchronized-sessions", { body }));
-  } catch (error) {
+    const listing = await readPressed(client, groups);
     check();
-    if (error instanceof Failure && [409, 422].includes(error.status)) {
-      const fresh = await client.fetchQuery({ ...groups, staleTime: 0 });
+    const group = saved && listing.groups.find((g) => g.id === saved.id);
+    if (saved && group?.version !== saved.version) throw new Error(t("shell:groups.changed"));
+    const devices = group?.members ?? listing.devices;
+    if (members.some((id) => !devices.some((d) => d.id === id && eligible(d))))
+      throw new Error(t("shell:groups.review"));
+    const body: Start = { ...play, members, ...(saved && { group: saved.id, version: saved.version }) };
+    if (beforeSend) {
+      await beforeSend();
       check();
-      const target = fresh.devices.find((d) => d.id === error.details.target);
-      throw new Error(
-        target
-          ? t("shell:groups.unavailable", { name: deviceName(target, currentRemote().self) })
-          : t(error.status === 409 ? "shell:groups.changed" : "shell:groups.review"),
-      );
     }
-    throw error;
-  }
-  const { id } = created;
-  const stop = () => control(client, id, { action: "stop" }).catch(() => {});
-  // A 201 is only preparation. In particular a replacing player isn't
-  // listed until it has actually handed off.
-  const until = Date.now() + 25_000;
-  let found = false;
-  const seen = new Set<string>();
-  while (Date.now() < until) {
-    if (round !== takingUp()) return;
-    if (cancelled()) return stop();
-    const list = await client.fetchQuery({ ...sessions, staleTime: 0 });
-    if (round !== takingUp()) return;
-    if (cancelled()) return stop();
-    const live = list.find((s) => s.id === id);
-    if (live) {
-      found = true;
-      if ([...seen].some((target) => !live.members.some((m) => m.target === target))) break;
-      live.members.forEach((m) => seen.add(m.target));
-      if (saved && live.saved_group === undefined) {
-        const snapshot = created.saved_group ?? { id: saved.id, name: saved.name };
-        client.setQueryData<Session[]>(
-          sessions.queryKey,
-          list.map((s) => (s.id === id ? { ...s, saved_group: snapshot } : s)),
+    try {
+      created = await call(api.POST("/api/v1/playback/synchronized-sessions", { body }));
+    } catch (error) {
+      if (answerLost(error)) throw new UncertainStart(t("shell:groups.failed"));
+      check();
+      if (error instanceof Failure && [409, 422].includes(error.status)) {
+        const fresh = await readPressed(client, groups);
+        check();
+        const target = fresh.devices.find((d) => d.id === error.details.target);
+        throw new Error(
+          target
+            ? t("shell:groups.unavailable", { name: deviceName(target, currentRemote().self) })
+            : t(error.status === 409 ? "shell:groups.changed" : "shell:groups.review"),
         );
       }
-      if ((live.mode === "play" && live.members.some((m) => m.status !== "waiting")) || live.mode === "pause") {
-        if (currentRemote().group === choice) refreshChoice({ ...choice, session: id });
-        if (members.every((target) => hasJoined(live, target))) return live;
-      }
-    } else if (found) break;
-    await new Promise((resolve) => setTimeout(resolve, 500));
+      throw error;
+    }
+    const { id } = created;
+    if (owns()) refreshChoice({ ...choice, starting: token, session: id });
+    const stop = () => control(client, id, { action: "stop" }).catch(() => {});
+    // A 201 only means preparation. A replacing member can be absent
+    // until handoff, and a paused slot can be listed before it is ready.
+    const until = Date.now() + 25_000;
+    const seen = new Set<string>();
+    let found = false;
+    let lost = false;
+    let queued = !follow?.length;
+    while (Date.now() < until) {
+      if (round !== takingUp()) return;
+      if (cancelled(id)) return stop();
+      const list = await readPressed(client, sessions);
+      if (round !== takingUp()) return;
+      if (cancelled(id)) return stop();
+      const live = list.find((s) => s.id === id);
+      if (live) {
+        found = true;
+        lost ||= [...seen].some((target) => !live.members.some((m) => m.target === target));
+        live.members.forEach((m) => seen.add(m.target));
+        if (saved && live.saved_group === undefined && created.saved_group !== null) {
+          const snapshot = created.saved_group ?? { id: saved.id, name: saved.name };
+          client.setQueryData<Session[]>(sessions.queryKey, (current) =>
+            current?.map((s) => (s.id === id && s.saved_group === undefined ? { ...s, saved_group: snapshot } : s)),
+          );
+        }
+        if (!queued && follow && live.queue_version != null && live.members.some((m) => hasJoined(live, m.target))) {
+          const { change } = await import("../queue/data");
+          if (round !== takingUp()) return;
+          await change.follow(id, follow);
+          queued = true;
+        }
+        if (queued && lost) break;
+        if (queued && members.every((target) => hasJoined(live, target))) return live;
+      } else if (found) break;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    throw new UncertainStart(t(queued ? "shell:groups.failed" : "shell:groups.queueFailed"));
+  } catch (error) {
+    if (created && !(error instanceof UncertainStart)) {
+      if (round === takingUp() && cancelled(created.id))
+        return control(client, created.id, { action: "stop" }).catch(() => {});
+      throw new UncertainStart((error as Error).message);
+    }
+    throw error;
+  } finally {
+    if (round === takingUp() && owns())
+      refreshChoice({ ...choice, starting: undefined, session: created?.id ?? choice.session });
   }
-  throw new Error(t("shell:groups.failed"));
 }

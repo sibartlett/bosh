@@ -7,7 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
 import { held } from "../forms/testing";
-import { chooseTarget, currentRemote, notePlay, sendCommand, type Target } from "../remote/socket";
+import { chooseGroup, chooseTarget, currentRemote, notePlay, sendCommand, type Target } from "../remote/socket";
 import { STOPPED_EVENT } from "../shell/events";
 import {
   at,
@@ -792,4 +792,97 @@ test("a switch of profile in another tab with the menu open closes it with the p
   await act(() => client.invalidateQueries({ queryKey: ["me"] }));
   await waitFor(() => expect(document.querySelector("section.player")).toBeNull());
   expect(screen.queryByRole("dialog", { name: "Watch Heat on" })).toBeNull();
+});
+
+const sessions = "/api/v1/playback/synchronized-sessions";
+const groupList = "GET /api/v1/playback/groups";
+const devices = [self, laptop, den].map(({ id, name }) => ({
+  id,
+  name,
+  available: true,
+  synchronized: true,
+  apple_tv: id === den.id,
+}));
+const groupListing = { devices, groups: [], can_edit: true };
+const groupSession = {
+  id: "together",
+  work: "w1",
+  mode: "play",
+  position_ms: 60000,
+  at_ms: 10,
+  members: [
+    { target: laptop.id, status: "in_sync" },
+    { target: den.id, status: "in_sync" },
+  ],
+};
+
+test("an open player with no individual destinations still discovers an account session to join", async () => {
+  const { sent } = await playing([], {
+    [groupList]: () => ({ status: 200, body: { ...groupListing, devices: devices.slice(0, 1) } }),
+    ["GET " + sessions]: () => ({ status: 200, body: [groupSession] }),
+    ["POST " + sessions + "/together"]: () => ({ status: 204 }),
+  });
+  await screen.findByRole("button", { name: "Watch on another device" });
+  await choose(/^Join 2 devices/);
+  await vi.waitFor(() =>
+    expect(sent.find((r) => r.route.endsWith("/together"))?.body).toEqual({ action: "join", target: self.id }),
+  );
+});
+
+test("closing the player before confirmation cancels a start that includes this browser", async () => {
+  const preflight = held();
+  let moving = false;
+  const { sent } = await playing(undefined, {
+    [groupList]: async (body, url) => (moving ? preflight.route(body, url) : { status: 200, body: groupListing }),
+  });
+  moving = true;
+  act(() => chooseGroup({ once: true, members: [self.id, laptop.id] }));
+  await preflight.sent();
+  await userEvent.click(screen.getByRole("button", { name: "Stop and close the player" }));
+  await preflight.answer({ status: 200, body: groupListing });
+  expect(sent.some((r) => r.route === "POST " + sessions)).toBe(false);
+});
+
+test("a group move frees the local stream before starting, and a lost status reply never resumes it independently", async () => {
+  let started = false;
+  const { plays, stops, sent } = await playing(undefined, {
+    [groupList]: () => ({ status: 200, body: groupListing }),
+    ["POST " + sessions]: () => {
+      started = true;
+      return { status: 201, body: groupSession };
+    },
+    ["GET " + sessions]: () =>
+      started
+        ? { status: 503, body: { code: "busy", message: "Could not check the players." } }
+        : { status: 200, body: [] },
+  });
+  act(() => chooseGroup({ once: true, members: [den.id, laptop.id] }));
+  await screen.findByText(/Could not check the players/);
+  expect(stops()).toHaveLength(1);
+  expect(
+    sent.findIndex((r) => r.route.endsWith("/report") && (r.body as { state: string }).state === "stopped"),
+  ).toBeLessThan(sent.findIndex((r) => r.route === "POST " + sessions));
+  expect(plays()).toHaveLength(1);
+  expect(paused).toBe(true);
+});
+
+test("Keep watching here cancels the prepared session and clears its bound destination", async () => {
+  let started = false;
+  const { sent } = await playing(undefined, {
+    [groupList]: () => ({ status: 200, body: groupListing }),
+    ["POST " + sessions]: () => {
+      started = true;
+      return { status: 201, body: groupSession };
+    },
+    ["GET " + sessions]: () => ({
+      status: 200,
+      body: started ? [{ ...groupSession, members: [groupSession.members[0]] }] : [],
+    }),
+    ["POST " + sessions + "/together"]: () => ({ status: 204 }),
+  });
+  act(() => chooseGroup({ once: true, members: [den.id, laptop.id] }));
+  await vi.waitFor(() => expect(currentRemote().group?.session).toBe("together"));
+  await userEvent.click(screen.getByRole("button", { name: "Keep watching here" }));
+  await vi.waitFor(() => expect(sent.find((r) => r.route.endsWith("/together"))?.body).toEqual({ action: "stop" }));
+  expect(currentRemote().group).toBeUndefined();
 });
