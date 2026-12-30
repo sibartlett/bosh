@@ -982,7 +982,7 @@ impl Casting {
         let permit = sender.reserve().await.map_err(|_| CastError::NotFound)?;
         let mut state = self.state();
         let live = state.sessions.get(&session).ok_or(CastError::NotFound)?;
-        if state.synchronized.contains_key(&live.asked)
+        if state.route(&live.device.key()).is_some()
             || !live.commands.as_ref().is_some_and(|tx| tx.same_channel(&sender))
         {
             return Err(CastError::NotFound);

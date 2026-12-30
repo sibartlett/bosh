@@ -617,6 +617,7 @@
     "alreadyAnnounced": "This connection already announced its player.",
     "tooManyPlayers": "The account has {{most}} players open already. Close one first.",
     "aBrowser": "A browser",
+    "player": "Player",
     "browserOn": "{{browser}} on {{system}}",
     "browser": {
       "chrome": "Chrome",

@@ -503,6 +503,7 @@ impl Registration<'_> {
                 let r = self.receiver;
                 let mut state = r.casting.state();
                 let live = state.sessions.get_mut(&played.session).ok_or(CastError::Stopped)?;
+                live.position_ms = plan.position_ms;
                 live.commands = Some(commands);
                 state.synchronized.remove(&self.asked.id);
                 let following = Following {

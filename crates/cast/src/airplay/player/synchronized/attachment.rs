@@ -3,11 +3,16 @@ use super::*;
 use crate::synchronized::{Event as GroupEvent, Probe};
 
 impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
-    pub(in crate::airplay::player) fn running(session: Session<S>, playing: &Playing, url: &str, asked: u64) -> Self {
+    pub(in crate::airplay::player) fn running(
+        session: Session<S>,
+        playing: &Playing,
+        url: &str,
+        requests: Requests,
+    ) -> Self {
         let mut tv = Self::at(session, url.to_owned(), playing.position_ms);
         tv.item.clone_from(&playing.item);
         tv.duration = Some(playing.duration_ms);
-        tv.sequence = asked;
+        tv.requests = requests;
         tv.rate = 1000;
         tv.changed = tv.now();
         tv.last_good = tv.changed;
@@ -16,11 +21,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         tv
     }
 
-    pub(in crate::airplay::player) fn return_to(self, playing: &mut Playing) -> (Session<S>, u64) {
+    pub(in crate::airplay::player) fn return_to(self, playing: &mut Playing) -> (Session<S>, Requests) {
         playing.item = self.item;
         playing.position_ms = self.position;
         playing.state = Some(if self.rate == 0 { State::Paused } else { State::Playing });
-        (self.session, self.sequence)
+        (self.session, self.requests)
     }
 
     pub(crate) async fn settle(&mut self, plan: &SyncPlan) -> io::Result<()> {
@@ -47,7 +52,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             duration_ms: self.duration.unwrap_or(0),
             state: None,
         };
-        tokio::spawn(self.session.drive(playing, self.url, received, events, None));
+        tokio::spawn(self.session.drive(playing, self.url, received, events, None, self.requests));
         (super::super::Player { commands }, ours)
     }
 

@@ -125,7 +125,12 @@ fn candidates(state: &AppState, c: &Connection, access: &Access) -> Result<Vec<C
                     .iter()
                     .filter(|p| !p.guest() && p.who.profile == c.who.profile)
                     .find_map(|p| name(p.target))
-                    .or_else(|| g.players.iter().any(|p| p.guest()).then(|| "Player".to_owned()))?;
+                    .or_else(|| {
+                        g.players
+                            .iter()
+                            .any(|p| p.guest())
+                            .then(|| i18n::Text::new("remote.player").render(i18n::ENGLISH))
+                    })?;
                 let others = g.players.len() - 1;
                 Some(if others == 0 { first } else { format!("{first} +{others}") })
             });
@@ -390,13 +395,13 @@ impl Joining for Coordinator {
     }
 }
 
-pub(super) async fn check_next(state: &AppState, c: &Connection, id: Uuid, work: Uuid) -> Result<(), ApiError> {
-    let rights = Access::read(state, c).await.map_err(|_| conflict())?;
-    rights.title(state, work, None).await.map_err(|_| conflict())?;
-    if !playback(state)?.can_join(player(c), id, rights.streams)
+pub(super) async fn check_next(state: &AppState, c: &Connection, id: Uuid, work: Uuid) -> Result<(), Error> {
+    let rights = Access::read(state, c).await?;
+    rights.title(state, work, None).await?;
+    if !playback(state).map_err(error)?.can_join(player(c), id, rights.streams)
         || !state.synchronized.lock().get(&id).is_some_and(|g| rights.group(c, g))
     {
-        return Err(conflict());
+        return Err(Error::NotFound);
     }
     Ok(())
 }

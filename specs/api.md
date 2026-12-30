@@ -1091,7 +1091,8 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   keeps the socket, for 5 minutes at most: unchecked that long, it
   closes with 4401 as if it had ended. Each check also pings, and a client
   silent for three checks is closed (4408), so a vanished player leaves
-  the list.
+  the list. The same code asks an attaching browser to reconnect
+  when a temporary error prevents a fresh access check.
 - **A client that stops reading** is let go: a message it doesn't take in
   within 10 seconds ends its socket, and its player leaves the list. One
   that reads slowly has that long for each.
@@ -1292,7 +1293,10 @@ holding the group. Invalidate the old connection immediately. Require
 the same sign-in, profile, tab, attachment ticket, stream and current
 access before sending a plan or release on reconnect. An unrelated
 connection cannot claim or cancel the reservation. At expiry remove
-the disconnected member and stop its joined stream. If the server
+the disconnected member and stop its joined stream. When the same
+ticket reconnects, apply a local pause or seek made by the viewer
+during the interruption to the group. A local buffer recovery never
+moves the other players. If the server
 already restored ordinary playback, deliver the matching release
 instead of a plan and leave the ordinary stream open. Keep the
 ordinary stream controls available to the original player. Sign-out,

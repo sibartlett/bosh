@@ -25430,7 +25430,7 @@
           "remote"
         ],
         "summary": "The remote control socket (upgraded from `GET`): players announce\nthemselves and report their state; remotes list the account's players\nand send them commands. Messages are JSON, each with a `type`: the\nclient's are `RemoteIn`, the server's `RemoteOut` (`x-websockets`).",
-        "description": "Only the account's own players are listed and reached; of those, a\nplayer on another profile is listed but refused (`other_profile`)\nuntil switching profile lands. A session that switches profile switches\nits sockets in place (`profile`). The socket closes with code 4401 when\nthe sign-in ends, 4408 when the client stops answering pings, 4409 when\nanother socket of its tab announced the player in its place, and 1001\nwhen the server stops.",
+        "description": "Only the account's own players are listed and reached; of those, a\nplayer on another profile is listed but refused (`other_profile`)\nuntil switching profile lands. A session that switches profile switches\nits sockets in place (`profile`). The socket closes with code 4401 when\nthe sign-in ends, 4408 for missed pings or an unavailable reconnect check, 4409 when\nanother socket of its tab announced the player in its place, and 1001\nwhen the server stops.",
         "operationId": "remote",
         "responses": {
           "101": {
@@ -57879,7 +57879,7 @@
         "1001": "The server is stopping",
         "1008": "Too many messages",
         "4401": "The sign-in ended",
-        "4408": "The client stopped answering pings",
+        "4408": "The client stopped answering pings or a reconnect check was unavailable",
         "4409": "Another socket of the same tab announced its player"
       },
       "server": {

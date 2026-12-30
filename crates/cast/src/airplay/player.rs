@@ -399,7 +399,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
                     return;
                 }
             }
-            self.drive(playing, url, received, events, Some((started, theirs))).await;
+            self.drive(playing, url, received, events, Some((started, theirs)), Requests::default()).await;
         });
         match tokio::time::timeout(LOAD_WITHIN, starting).await {
             Ok(Ok(Ok(()))) => {
@@ -453,12 +453,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
         mut commands: mpsc::Receiver<Command>,
         events: mpsc::Sender<Event>,
         startup: Option<Startup>,
+        mut requests: Requests,
     ) {
         let (mut started, taken) = startup.unzip();
         let mut pending = None;
         let mut feedback = tokio::time::interval(FEEDBACK_EVERY);
         let mut asking = tokio::time::interval(ASK_WHILE_STARTING);
-        let mut asked = 0u64;
         let ended = loop {
             tokio::select! {
                 // What the remotes asked before what the device said since.
@@ -474,9 +474,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
                             return;
                         }
                         Some(Command::Probe(probe)) => {
-                            let mut tv = synchronized::Transport::running(self,&playing,&url,asked);
+                            let mut tv = synchronized::Transport::running(self,&playing,&url,requests);
                             let result = tv.follow(probe,&mut commands,&mut pending).await;
-                            (self,asked) = tv.return_to(&mut playing);
+                            (self,requests) = tv.return_to(&mut playing);
                             feedback.reset();
                             match result {
                                 Ok(true) => Ok(()),
@@ -485,8 +485,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
                             }
                         }
                         Some(Command::Status) => {
-                            asked += 1;
-                            self.command(info_request(asked)).await
+                            self.command(requests.next()).await
                         }
                         Some(Command::Rate(r)) => self.command(rate(r)).await,
                         Some(Command::Seek(ms)) => self.replace_item(&playing.item, &url, ms).await.map(|next| {
@@ -507,6 +506,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
                     // The device closed the session: its remote, another
                     // sender, or gone.
                     let Some(Some(notice)) = notice else { break playing.closed() };
+                    requests.reply(&notice);
                     let told = read_notice(&notice);
                     tracing::debug!("an AirPlay device said {told:?}");
                     match playing.update(told) {
@@ -536,8 +536,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
                     }
                 }
                 _ = asking.tick(), if started.is_some() => {
-                    asked += 1;
-                    if self.command(info_request(asked)).await.is_err() {
+                    if self.command(requests.next()).await.is_err() {
                         break Ended::Lost;
                     }
                 }
@@ -604,6 +603,40 @@ fn insert(item: &str, url: &str, start_ms: Option<i64>) -> Value {
 
 fn rate(rate: f64) -> Value {
     dict([("type", "setRate".into()), ("rate", Value::Real(rate))])
+}
+
+// The ordinary player and the group share an ordered connection.
+// A timed-out measurement still has a place in its reply stream.
+#[derive(Default)]
+struct Requests {
+    sent: u64,
+    answered: u64,
+}
+
+impl Requests {
+    fn next(&mut self) -> Value {
+        self.sent += 1;
+        info_request(self.sent)
+    }
+
+    // None is an unrelated notice. Some(false) is an old answer.
+    fn reply(&mut self, notice: &Dictionary) -> Option<bool> {
+        let id = notice.get("messageID");
+        if notice.get("kind").and_then(Value::as_string) != Some("response")
+            && !(id.is_some() && notice.contains_key("info"))
+        {
+            return None;
+        }
+        let number = match id {
+            Some(id) => id.as_unsigned_integer().unwrap_or(0),
+            None => self.answered + 1,
+        };
+        if number <= self.answered || number > self.sent {
+            return Some(false);
+        }
+        self.answered = number;
+        Some(number == self.sent)
+    }
 }
 
 fn info_request(id: u64) -> Value {
@@ -712,6 +745,30 @@ mod tests {
             ("playbackBufferEmpty", false.into()),
         ]);
         dict([("kind", "response".into()), ("info", info)]).into_dictionary().unwrap()
+    }
+
+    #[test]
+    fn only_the_current_status_request_can_supply_a_timed_measurement() {
+        let mut requests = Requests::default();
+        let reply = info(30., 600., 1.);
+        // An ordinary status still outstanding and a timed-out probe.
+        requests.next();
+        requests.next();
+        requests.next();
+        assert_eq!(requests.reply(&reply), Some(false));
+        assert_eq!(requests.reply(&reply), Some(false));
+        // A further timeout after draining the first two.
+        requests.next();
+        assert_eq!(requests.reply(&reply), Some(false));
+        assert_eq!(requests.reply(&reply), Some(true));
+        requests.next();
+        requests.next();
+        let mut numbered = reply.clone();
+        numbered.insert("messageID".into(), Value::Integer(6.into()));
+        assert_eq!(requests.reply(&numbered), Some(true));
+        assert_eq!(requests.reply(&numbered), Some(false));
+        requests.next();
+        assert_eq!(requests.reply(&reply), Some(true));
     }
 
     #[test]

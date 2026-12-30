@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { attach, interrupt, playingHere, reconnect, release, sample } from "./attachment";
+import { attach, interrupt, localSeek, playingHere, reconnect, release, sample } from "./attachment";
 import { closePlayer, openPlayer, receivingSession } from "./store";
 import { Receiver, type Instruction } from "./synchronized";
 
@@ -110,10 +110,12 @@ test("release during a group hold settles the latest seek and resumes", async ()
 
 test.each(["pause", "seeking"])("a local %s during a socket interruption wins over a late release", async (event) => {
   const { receiver, video, play, seek } = await following();
-  receiver.update({ ...plan, revision: 2, mode: "prepare" });
+  if (event === "seeking") receiver.update({ ...plan, revision: 2, mode: "prepare" });
   expect(interrupt(receiver)).toBe(true);
   expect(reconnect()).toEqual({ type: "reconnect", ticket: "ticket", playback: "media", work: "work" });
   seek.mockClear();
+  if (event === "seeking") localSeek("media", 42000);
+  else video.pause();
   video.dispatchEvent(new Event(event));
   release({ ...plan, revision: 3, position_ms: 43000, release: true });
   expect(reconnect()).toBeUndefined();
@@ -163,4 +165,43 @@ test("the attached element reports an autoplay restriction on resume", async () 
   expect(video.muted).toBe(true);
   expect(play).toHaveBeenCalledTimes(2);
   receiver.close();
+});
+
+test.each([false, true])("only viewer seeks move peers after reconnect (viewer %s)", async (user) => {
+  const { receiver, video } = await following();
+  expect(interrupt(receiver)).toBe(true);
+  if (user) localSeek("media", 43500);
+  video.dispatchEvent(new Event("seeking"));
+  video.dispatchEvent(new Event("seeked"));
+  const restored = new Receiver({ ...plan, revision: 2 }, "device", vi.fn(), vi.fn(), (changed) => {
+    changed(1000);
+    return () => {};
+  });
+  const control = vi.spyOn(restored, "control").mockResolvedValue(undefined);
+  expect(attach(restored)).toBe(true);
+  if (user) expect(control).toHaveBeenCalledWith({ action: "seek", position_ms: 43500 });
+  else expect(control).not.toHaveBeenCalled();
+  restored.close();
+});
+
+test("the shared paused position wins if both sides paused during a socket loss", async () => {
+  const { receiver, video, seek } = await following();
+  expect(interrupt(receiver)).toBe(true);
+  video.pause();
+  video.dispatchEvent(new Event("pause"));
+  const restored = new Receiver(
+    { ...plan, mode: "pause", position_ms: 81000, revision: 2 },
+    "device",
+    vi.fn(),
+    vi.fn(),
+    (changed) => {
+      changed(1000);
+      return () => {};
+    },
+  );
+  const control = vi.spyOn(restored, "control").mockResolvedValue(undefined);
+  expect(attach(restored)).toBe(true);
+  expect(control).not.toHaveBeenCalled();
+  expect(seek).toHaveBeenLastCalledWith(81000);
+  restored.close();
 });

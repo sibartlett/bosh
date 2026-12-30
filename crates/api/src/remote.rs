@@ -83,8 +83,8 @@ pub const CLOSE_SIGNED_OUT: u16 = 4401;
 /// announced in its place: a tab that was duplicated, whose copy connects
 /// again as a tab of its own.
 pub const CLOSE_REPLACED: u16 = 4409;
-/// The close code for a client that stopped answering: it connects again
-/// when it's back.
+/// A missed ping or a temporary failure to check access on reconnect.
+/// The client retries the connection.
 pub const CLOSE_NO_ANSWER: u16 = 4408;
 /// The close code when the server stops.
 const CLOSE_GOING_AWAY: u16 = 1001;
@@ -131,7 +131,7 @@ pub(crate) fn described() -> Value {
                 "1001": "The server is stopping",
                 "1008": "Too many messages",
                 "4401": "The sign-in ended",
-                "4408": "The client stopped answering pings",
+                "4408": "The client stopped answering pings or a reconnect check was unavailable",
                 "4409": "Another socket of the same tab announced its player",
             },
         }
@@ -541,7 +541,7 @@ pub fn same_origin(headers: &HeaderMap, asked: &proxies::Client) -> bool {
 /// player on another profile is listed but refused (`other_profile`)
 /// until switching profile lands. A session that switches profile switches
 /// its sockets in place (`profile`). The socket closes with code 4401 when
-/// the sign-in ends, 4408 when the client stops answering pings, 4409 when
+/// the sign-in ends, 4408 for missed pings or an unavailable reconnect check, 4409 when
 /// another socket of its tab announced the player in its place, and 1001
 /// when the server stops.
 #[utoipa::path(

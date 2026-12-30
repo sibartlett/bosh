@@ -11,6 +11,7 @@ import { joinedAt, outputsRead, partAt, playsParts } from "../parts";
 import type { NextUp } from "../queue/data";
 import type { components } from "../schema";
 import { STOPPED_EVENT, type StoppedNote } from "../shell/events";
+import { localSeek } from "./attachment";
 import { useBesideSubtitles } from "./beside";
 import { keepCuesClear } from "./cueLift";
 import { answers, decodeFailure, saysNothing, type Failed } from "./failures";
@@ -502,8 +503,11 @@ export function Playing(props: {
       video.style.opacity = "";
       // Only native controls can seek outside our controls. hls.js
       // also moves currentTime to recover from gaps in a local buffer.
-      if (on.current.receiver && native && on.current.active && !placing && started)
-        void on.current.receiver.control({ action: "seek", position_ms: Math.round(position()) }).catch(() => {});
+      if (native && on.current.active && !placing && started) {
+        if (on.current.receiver)
+          void on.current.receiver.control({ action: "seek", position_ms: Math.round(position()) }).catch(() => {});
+        else localSeek(decision.session, position());
+      }
       placing = false;
       report(video.paused ? "paused" : "playing");
     };

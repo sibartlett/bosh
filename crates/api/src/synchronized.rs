@@ -421,8 +421,12 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
     let mut refused = HashSet::new();
     if let Some((_, work, _, _)) = &next {
         for (target, c) in &guests {
-            if joining::check_next(state, c, id, *work).await.is_err() {
-                refused.insert(*target);
+            match joining::check_next(state, c, id, *work).await {
+                Ok(()) => {}
+                Err(targets::joining::Error::NotFound) => {
+                    refused.insert(*target);
+                }
+                Err(_) => return Err(conflict()),
             }
         }
     }

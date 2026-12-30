@@ -60,8 +60,7 @@ pub(crate) struct Transport<S> {
     item: String,
     url: String,
     retired: std::collections::VecDeque<String>,
-    sequence: u64,
-    missed_reply: bool,
+    requests: Requests,
     feedback: i64,
     release: Release,
     position: i64,
@@ -92,8 +91,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             session,
             url,
             retired: Default::default(),
-            sequence: 0,
-            missed_reply: false,
+            requests: Requests::default(),
             feedback: 0,
             release: Release::default(),
             position,
@@ -247,11 +245,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             }
             return Ok(Some(self.end_sample(now)));
         }
-        let mut ambiguous = std::mem::take(&mut self.missed_reply);
-        let mut drained = false;
-        self.sequence += 1;
         let start = self.now();
-        self.session.command(info_request(self.sequence)).await?;
+        self.session.command(self.requests.next()).await?;
         // A missing measurement can be abandoned without interrupting
         // a write or leaving an unread command response in the channel.
         let deadline = tokio::time::sleep(Duration::from_secs(1));
@@ -259,7 +254,6 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         loop {
             let notice = tokio::select! {
                 () = &mut deadline => {
-                    self.missed_reply = !drained;
                     self.last = None;
                     self.moving = 0;
                     return Ok(None);
@@ -268,19 +262,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             };
             let notice = notice.flatten().ok_or_else(|| invalid("event connection closed"))?;
             let end = self.now();
-            let response = notice.get("kind").and_then(Value::as_string) == Some("response");
-            let id = notice.get("messageID");
-            // A late response to the previous request cannot establish
-            // a fresh measurement without its message number.
-            if ambiguous && response && id.is_none() {
-                ambiguous = false;
-                drained = true;
-                continue;
-            }
-            if id.is_some_and(|v| v.as_unsigned_integer() != Some(self.sequence)) {
-                continue;
-            }
-            let answer = response || (id.is_some() && notice.contains_key("info"));
+            let answer = match self.requests.reply(&notice) {
+                Some(false) => continue,
+                Some(true) => true,
+                None => false,
+            };
             if answer && end - start >= MAX_ROUND_TRIP {
                 self.last = None;
                 self.moving = 0;

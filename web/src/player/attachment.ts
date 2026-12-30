@@ -16,24 +16,24 @@ interface Source {
   lifetime: AbortController;
   changed: number;
   muted: () => void;
-  pause?: number;
-  seek?: number;
   sampled?: number;
   declined?: string;
   offset?: number;
 }
 
 let active: Source | undefined;
-let interrupted: { source: Source; receiver: Receiver; changed: number } | undefined;
+let interrupted: { source: Source; receiver: Receiver; paused: boolean; seek?: number } | undefined;
+
+// Only a seek through the controls or a native seek outside our own
+// positioning can move peers. A local buffer recovery cannot.
+export function localSeek(playback: string, position: number) {
+  if (interrupted?.source.playback === playback) interrupted.seek = Math.round(position);
+}
 
 export function playingHere(handle: Handle, playback: string, copy: string, changing = () => false, muted = () => {}) {
   const source: Source = { handle, playback, copy, changing, muted, lifetime: new AbortController(), changed: 0 };
   active = source;
-  const changed = (event: Event) => {
-    source.changed++;
-    if (event.type === "pause") source.pause = source.changed;
-    if (event.type === "seeking") source.seek = source.changed;
-  };
+  const changed = () => source.changed++;
   const events = ["pause", "play", "seeking", "waiting", "ended", "error"];
   for (const event of events) handle.video.addEventListener(event, changed);
   return () => {
@@ -98,9 +98,9 @@ export function attach(receiver: Receiver) {
     return false;
   }
   if (!followHere(undefined, receiver)) return false;
-  const before = returning ? interrupted?.changed : undefined;
-  const pause = before !== undefined && (source.pause ?? 0) > before && source.handle.video.paused;
-  const seek = before !== undefined && (source.seek ?? 0) > before ? Math.round(source.handle.position()) : undefined;
+  const before = returning ? interrupted : undefined;
+  const pause = !!before && !before.paused && source.handle.video.paused && receiver.plan.mode !== "pause";
+  const seek = before?.seek;
   interrupted = undefined;
   source.sampled = undefined;
   source.declined = undefined;
@@ -112,7 +112,7 @@ export function attach(receiver: Receiver) {
   if (pause || seek !== undefined) {
     // Apply local controls only after recovering this exact ticket.
     void (async () => {
-      if (pause && receiver.plan.mode !== "pause") await receiver.control({ action: "pause" });
+      if (pause) await receiver.control({ action: "pause" });
       if (seek !== undefined && receiver.active) await receiver.control({ action: "seek", position_ms: seek });
     })().catch(() => receiver.retryPlan());
   }
@@ -123,7 +123,7 @@ export function interrupt(receiver: Receiver) {
   const source = active;
   if (!source || receiver.plan.attached !== source.playback) return false;
   if (!followHere(receiver, undefined)) return false;
-  interrupted = { source, receiver, changed: source.changed };
+  interrupted = { source, receiver, paused: source.handle.video.paused };
   receiver.close(true);
   return true;
 }
@@ -155,7 +155,7 @@ export function release(plan: Plan, receiver?: Receiver) {
   if (interrupted?.receiver.plan.ticket === plan.ticket && interrupted) {
     const before = interrupted;
     interrupted = undefined;
-    if (before.source !== source || before.changed !== source.changed) return;
+    if (before.source !== source || before.seek !== undefined || before.paused !== source.handle.video.paused) return;
     receiver = before.receiver;
   } else {
     if (!receiver || receiver.plan.ticket !== plan.ticket || !followHere(receiver, undefined)) return;
