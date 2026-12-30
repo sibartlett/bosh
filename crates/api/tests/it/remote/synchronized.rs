@@ -113,7 +113,7 @@ async fn pair(s: &Server, who: &'static str) -> (Player, Player, String) {
     let body = json!({"members":[a.id,b.id],"work":s.films[0],"start_ms":90000});
     let (status, group) = call(s, who, "POST", SESSIONS, Some(body)).await;
     assert_eq!(status, 201, "{group}");
-    assert!(group["saved_group"].is_null());
+    assert_eq!(group.get("saved_group"), Some(&Value::Null));
     assert_eq!(group["members"][0]["confirmed"], false);
     assert_eq!(group["members"][1]["confirmed"], false);
     a.load(s).await;
@@ -410,7 +410,7 @@ async fn a_paused_swap_waits_for_the_joiner_and_keeps_the_queue() {
     let swap = || control(&s, "sam-too", &id, leave.clone());
     join_paused(&s, &id, &mut c).await;
     let list = sessions(&s, "sam-too").await;
-    assert!(list[0]["saved_group"].is_null());
+    assert_eq!(list[0].get("saved_group"), Some(&Value::Null));
     assert_eq!(list[0]["members"][0]["confirmed"], true);
     assert_eq!(list[0]["members"][2]["confirmed"], false);
     assert_eq!(swap().await, 409);
@@ -431,6 +431,46 @@ async fn a_paused_swap_waits_for_the_joiner_and_keeps_the_queue() {
     assert_eq!(list[0]["position_ms"], 90200);
     assert_eq!(list[0]["members"], json!([{"target":c.id,"status":"waiting","confirmed":true}]));
     assert_eq!(up_next(&s, &id).await, queue);
+}
+
+#[tokio::test]
+async fn only_played_streams_stay_confirmed_across_buffering_seeks_and_resume() {
+    let s = setup().await;
+    let (mut a, mut b, id) = pair(&s, "sam").await;
+    ready(&mut a, &mut b, 0).await;
+    s.clock.advance(Duration::from_secs(1));
+    a.read("playing", 1000, 90200).await;
+    assert_eq!(control(&s, "sam", &id, json!({"action":"pause"})).await, 204);
+    let mut c = Player::open(&s, "sam", 13).await;
+    join_paused(&s, &id, &mut c).await;
+    let leave = json!({"action":"leave","target":a.id,"if_confirmed":c.id});
+    let swap = || control(&s, "sam", &id, leave.clone());
+    c.read("ready", 1000, 90200).await;
+    assert_eq!(sessions(&s, "sam").await[0]["members"][2]["confirmed"], true);
+    s.clock.advance(Duration::from_secs(1));
+    c.read("buffering", 2000, 90200).await;
+    assert_eq!(swap().await, 409);
+    s.clock.advance(Duration::from_secs(1));
+    c.read("ready", 3000, 90200).await;
+    assert_eq!(sessions(&s, "sam").await[0]["members"][2]["confirmed"], true);
+    assert_eq!(control(&s, "sam", &id, json!({"action":"seek","position_ms":5000})).await, 204);
+    assert_eq!(swap().await, 409);
+    c.until("position_ms", json!(5000)).await;
+    c.read("ready", 3000, 5000).await;
+    assert_eq!(sessions(&s, "sam").await[0]["members"][2]["confirmed"], true);
+    assert_eq!(control(&s, "sam", &id, json!({"action":"resume"})).await, 204);
+    for p in [&mut a, &mut b, &mut c] {
+        p.expect("prepare").await;
+        p.read("ready", 3000, 5000).await;
+    }
+    c.until("mode", json!("play")).await;
+    let list = sessions(&s, "sam").await;
+    assert_eq!(list[0]["members"][0]["confirmed"], true);
+    assert_eq!(list[0]["members"][2]["confirmed"], false);
+    assert_eq!(swap().await, 409);
+    s.clock.advance(Duration::from_secs(1));
+    c.read("playing", 4000, 5200).await;
+    assert_eq!(swap().await, 204);
 }
 
 #[tokio::test]

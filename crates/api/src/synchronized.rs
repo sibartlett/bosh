@@ -202,7 +202,7 @@ pub(crate) async fn list(
         groups
             .values()
             .filter(|g| g.account == viewer.account)
-            .map(|g| g.info(playback, viewer.profile, at, home))
+            .map(|g| g.info(playback, &state.targets, viewer, at, home))
             .collect()
     };
     let works: Vec<_> = visible.iter().map(|s| s.work).collect();
@@ -309,7 +309,7 @@ async fn begin(
     });
     group.hold(position, false, at);
     group.tick(playback, at);
-    let info = group.info(playback, viewer.profile, at, true);
+    let info = group.info(playback, &state.targets, viewer, at, true);
     groups.insert(id, group);
     run(&state, id);
     Ok(info)
@@ -405,11 +405,7 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
         }
     }
     let g = groups.get_mut(&id).filter(|g| g.epoch == epoch).ok_or_else(conflict)?;
-    if let Control::Leave { target, if_confirmed: Some(retained) } = action {
-        if !g.can_swap(playback, target, retained, !lost_home) {
-            return Err(conflict());
-        }
-    } else if lost_home && !matches!(action, Control::Leave {target, ..} if g.browser(target)) {
+    if lost_home && !matches!(action, Control::Leave { .. }) {
         return Err(ApiError::not_found());
     }
     let position = g.position(at);
@@ -426,9 +422,18 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
             g.membership(playback);
             g.hold(position, g.paused(), at);
         }
-        Control::Leave { target, .. } => {
-            if let Some(p) = g.players.iter().find(|p| p.target == target) {
-                p.leave(playback);
+        Control::Leave { target, if_confirmed } => {
+            if let Some(retained) = if_confirmed {
+                if !g.leave_if_confirmed(playback, &state.targets, viewer, !lost_home, target, retained) {
+                    return Err(conflict());
+                }
+            } else {
+                if lost_home && !g.browser(target) {
+                    return Err(ApiError::not_found());
+                }
+                if let Some(p) = g.players.iter().find(|p| p.target == target) {
+                    p.leave(playback);
+                }
             }
             if !g.remove(playback, target, at, false) {
                 return Err(ApiError::not_found());

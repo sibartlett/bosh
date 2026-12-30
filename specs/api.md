@@ -1198,7 +1198,10 @@ this list include the following fields.
   `playing` sample. An idle device joining a paused session can confirm
   with `ready`. A device replacing an earlier play still needs to play.
   A peer's sample never counts. Changing streams resets confirmation,
-  even with the same ticket. Pausing alone keeps it.
+  even with the same ticket. Pausing keeps a playing confirmation.
+  A paused join loses its `ready` confirmation on buffering or a new
+  plan revision. It can confirm again with `ready` while paused or
+  `playing` after resume. A TV still showing another cast is unconfirmed.
 
 The first player's profile gets `queue_version` once the queue is
 available and uses the session id on the usual
@@ -1222,6 +1225,7 @@ or nothing to skip to answers 409. A player on another profile joins
 from its own profile. Another account's session answers 404. A profile
 that can't see the work can only pause, resume or stop by id.
 
+A session holds at most ten devices, including any joining for a swap.
 For a swap, send `leave` with `target` and an optional `if_confirmed`
 target id. The server checks both members together before removing
 `target`. They must still be distinct and visible in this session,

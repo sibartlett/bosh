@@ -6,13 +6,20 @@ use playback::{PlayState, Playback, Who};
 use targets::{SyncLink, SyncMode, SyncPlan, SyncReading, SyncState, SyncStatus};
 use uuid::Uuid;
 
-use super::{MemberInfo, SavedGroupSnapshot, SessionInfo};
+use super::{MemberInfo, SavedGroupSnapshot, SessionInfo, Viewer};
 
 const WAIT: i64 = 10_000;
 const FRESH: i64 = 2_000;
 const QUIET: i64 = 90_000;
 const PAUSED: i64 = 15 * 60_000;
 const NORMAL: i32 = 1000;
+
+#[derive(PartialEq)]
+enum Confirmation {
+    Pending,
+    PausedJoin,
+    Played,
+}
 
 pub(super) struct Player {
     pub target: Uuid,
@@ -30,7 +37,7 @@ pub(super) struct Player {
     confirmed: bool,
     /// A paused idle join also counts for a swap, but never for TV
     /// handoff or a remote's required shared start.
-    member_confirmed: bool,
+    membership: Confirmation,
     /// This player's old stream stays available while another group
     /// prepares its replacement. Only the incoming group sends plans
     /// on a shared link. Each TV connection has its own link.
@@ -82,7 +89,7 @@ impl Player {
             confirmed_start: false,
             media: None,
             confirmed: false,
-            member_confirmed: false,
+            membership: Confirmation::Pending,
             replacing: None,
             another_tab: false,
             fallback_on_other_tab: None,
@@ -98,7 +105,16 @@ impl Player {
         }
     }
 
+    // A paused join is ready for one plan. Only actual playback
+    // confirms the stream across revisions or a stall.
+    fn clear_paused_join(&mut self) {
+        if self.membership == Confirmation::PausedJoin {
+            self.membership = Confirmation::Pending;
+        }
+    }
+
     fn instruct(&mut self, mode: SyncMode, position: i64, at: i64, now: i64) {
+        self.clear_paused_join();
         self.plan.revision += 1;
         self.plan.mode = mode;
         self.plan.position_ms = position;
@@ -120,7 +136,7 @@ impl Player {
         if media != self.media {
             self.media = media;
             self.confirmed = false;
-            self.member_confirmed = false;
+            self.membership = Confirmation::Pending;
             self.ready = false;
             self.confirmed_start = false;
             self.playing = false;
@@ -144,10 +160,19 @@ impl Player {
         self.replacing.is_none() && (home || self.tv.is_none())
     }
 
-    fn confirmed_member(&self, playback: &Playback) -> bool {
-        self.member_confirmed
-            && !self.link.plans.is_closed()
-            && playback.reserved_session(self.ticket) == Some(self.media)
+    fn confirmed_media(&self, targets: &targets::Targets, viewer: Viewer) -> Option<Uuid> {
+        if self.membership == Confirmation::Pending || self.link.plans.is_closed() {
+            return None;
+        }
+        // A shared TV can report ready behind another account's cast.
+        // Check the route before taking the playback lock.
+        if self.tv.is_some() {
+            let who = targets::Who { account: viewer.account, profile: viewer.profile };
+            if targets.session_of(&who, self.target) != Some(self.plan.session) {
+                return None;
+            }
+        }
+        self.media
     }
 
     fn publish(&self) {
@@ -343,12 +368,24 @@ impl Group {
         self.players.push(Player::new(target, who, choice, self.id, self.work, now, ticket));
     }
 
-    pub fn can_swap(&self, playback: &Playback, target: Uuid, retained: Uuid, home: bool) -> bool {
+    pub fn leave_if_confirmed(
+        &self,
+        playback: &Playback,
+        targets: &targets::Targets,
+        viewer: Viewer,
+        home: bool,
+        target: Uuid,
+        retained: Uuid,
+    ) -> bool {
         // Removing a required player would abort the whole remote start.
-        target != retained
-            && !self.required.contains(&target)
-            && self.players.iter().any(|p| p.target == target && p.visible(home))
-            && self.players.iter().any(|p| p.target == retained && p.visible(home) && p.confirmed_member(playback))
+        if target == retained || self.required.contains(&target) {
+            return false;
+        }
+        let visible = |id| self.players.iter().find(|p| p.target == id && p.visible(home));
+        let (Some(departing), Some(staying)) = (visible(target), visible(retained)) else { return false };
+        staying
+            .confirmed_media(targets, viewer)
+            .is_some_and(|media| playback.disconnect_if_current(departing.ticket, staying.ticket, media))
     }
 
     pub fn browser(&self, target: Uuid) -> bool {
@@ -456,7 +493,9 @@ impl Group {
                 }
             } else if playback.started_player(p.ticket, r.playback) {
                 p.confirmed = true;
-                p.member_confirmed |= r.state == SyncState::Playing;
+                if r.state == SyncState::Playing {
+                    p.membership = Confirmation::Played;
+                }
                 p.confirmed_start = true;
             } else {
                 return false;
@@ -464,8 +503,11 @@ impl Group {
         }
         match r.state {
             SyncState::Ready => {
-                if self.mode == SyncMode::Pause && !p.member_confirmed {
-                    p.member_confirmed = playback.ready_paused_player(p.ticket, r.playback);
+                if self.mode == SyncMode::Pause
+                    && p.membership == Confirmation::Pending
+                    && playback.ready_paused_player(p.ticket, r.playback)
+                {
+                    p.membership = Confirmation::PausedJoin;
                 }
                 p.delay = i64::from(r.delay_ms.unwrap_or(0)).saturating_add(100).clamp(500, 5000);
                 if p.plan.mode == SyncMode::Prepare && self.mode == SyncMode::Play {
@@ -479,6 +521,7 @@ impl Group {
             }
             SyncState::Playing => p.correct(r, expected, projected, now),
             SyncState::Buffering => {
+                p.clear_paused_join();
                 p.ready = false;
                 if p.plan.mode == SyncMode::Play && p.recovering && peers_playing && !self.required.contains(&p.target)
                 {
@@ -620,7 +663,14 @@ impl Group {
         true
     }
 
-    pub fn info(&self, playback: &Playback, profile: Uuid, now: i64, home: bool) -> SessionInfo {
+    pub fn info(
+        &self,
+        playback: &Playback,
+        targets: &targets::Targets,
+        viewer: Viewer,
+        now: i64,
+        home: bool,
+    ) -> SessionInfo {
         SessionInfo {
             id: self.id,
             saved_group: self.saved.clone(),
@@ -635,10 +685,14 @@ impl Group {
                 .map(|p| MemberInfo {
                     target: p.target,
                     status: p.plan.status,
-                    confirmed: p.confirmed_member(playback),
+                    confirmed: p
+                        .confirmed_media(targets, viewer)
+                        .is_some_and(|media| playback.reserved_session(p.ticket) == Some(Some(media))),
                 })
                 .collect(),
-            queue_version: (profile == self.owner.profile).then(|| playback.group_queue_version(self.id)).flatten(),
+            queue_version: (viewer.profile == self.owner.profile)
+                .then(|| playback.group_queue_version(self.id))
+                .flatten(),
         }
     }
 }
