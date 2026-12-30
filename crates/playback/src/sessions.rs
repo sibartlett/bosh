@@ -81,6 +81,7 @@ mod starting;
 mod streams;
 mod subtitles_beside;
 mod together;
+mod transfer;
 mod types;
 mod upkeep;
 mod viewing;
@@ -170,7 +171,7 @@ pub(crate) struct State {
     /// Orders reservations against independent starts, even on one clock tick.
     reservation: u64,
     /// A whole selection moving together can carry its queue and stream.
-    pub(crate) transfers: HashMap<Uuid, Uuid>,
+    pub(crate) transfers: Vec<transfer::Transfer>,
     /// Stream keys to their sessions.
     keys: HashMap<String, Uuid>,
     /// Each profile's play requests in the last second.

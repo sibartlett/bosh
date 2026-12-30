@@ -204,6 +204,9 @@ pub(crate) async fn start(
     let Json(body) = body.map_err(malformed)?;
     let playback = playback(&state)?;
     let selection = selected(&state, viewer, &body)?;
+    if selection.iter().map(|(_, link)| link.device).collect::<HashSet<_>>().len() != selection.len() {
+        return Err(invalid());
+    }
     let first = selection.first().ok_or_else(invalid)?;
     let owner = Who { profile: viewer.profile, device: first.1.device };
     let id = state.context.new_id();
@@ -245,41 +248,24 @@ pub(crate) async fn start(
     // players in a previous session. A different profile must leave first.
     if groups.values().any(|g| {
         g.account == viewer.account
-            && g.players.iter().any(|p| body.members.contains(&p.target) && p.who.profile != viewer.profile)
+            && g.players.iter().any(|p| {
+                selection.iter().any(|(target, player)| {
+                    (*target == p.target && p.who.profile != viewer.profile)
+                        || (p.who.profile == viewer.profile
+                            && player.device == p.who.device
+                            && !player.plans.same_channel(&p.link.plans))
+                })
+            })
     }) {
         return Err(conflict());
     }
-    // Supersede an unplayed attempt before staging the next one.
-    // Keep the original player until its own replacement succeeds.
-    let retries: Vec<_> = groups
-        .values()
-        .filter(|g| g.account == viewer.account)
-        .flat_map(|g| {
-            g.players.iter().filter(|p| body.members.contains(&p.target)).filter_map(|p| Some((p.replacing?, p.target)))
-        })
-        .collect();
-    for (attempt, target) in retries {
-        if let Some(g) = groups.get_mut(&attempt) {
-            g.remove(playback, target, at, false);
-        }
-        tick(&mut groups, playback, attempt, at);
-    }
-    let source = groups
-        .values()
-        .find(|g| {
-            g.account == viewer.account
-                && g.owner.profile == viewer.profile
-                && g.players.iter().any(|p| p.who == owner)
-                && g.players.iter().all(|p| body.members.contains(&p.target))
-        })
-        .map(|g| g.id);
     let mut group = Group::new(id, viewer.account, owner, body.work, play.duration, play.position, at);
     let position = play.position;
     group.reference = Some((play.copy, play.resume));
     for (target, link) in selection {
         group.add(playback, viewer.profile, target, link, at);
     }
-    playback.prepare_group_queue(play, source);
+    playback.prepare_group_queue(play);
     groups.retain(|_, g| {
         if g.account != viewer.account {
             return true;
@@ -364,10 +350,16 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
     if !tick(&mut groups, playback, id, at) {
         return Err(ApiError::not_found());
     }
-    if let Control::Join { target } = action
-        && groups.values().any(|g| g.account == viewer.account && g.players.iter().any(|p| p.target == target))
-    {
-        return Err(conflict());
+    if let Control::Join { target } = action {
+        let player = link(state, viewer, target)?;
+        if groups.values().any(|g| {
+            g.account == viewer.account
+                && g.players
+                    .iter()
+                    .any(|p| p.target == target || (p.who.profile == viewer.profile && p.who.device == player.device))
+        }) {
+            return Err(conflict());
+        }
     }
     let g = groups.get_mut(&id).filter(|g| g.epoch == epoch).ok_or_else(conflict)?;
     let position = g.position(at);
@@ -393,7 +385,7 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
         Control::Stop | Control::Next => {
             if let Some((play, work, entry, version)) = next {
                 let (duration, start, reference) = (play.duration, play.position, (play.copy, play.resume));
-                if !playback.start_group_queue(play, Some((entry, version, automatic))) {
+                if !playback.advance_group_queue(play, entry, version, automatic) {
                     return Err(conflict());
                 }
                 let out: Vec<_> =

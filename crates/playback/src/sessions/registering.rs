@@ -180,7 +180,7 @@ impl Playback {
                         {
                             return Err(NotHeld::Refused(PlayError::Gone));
                         }
-                        state.slots.retain(|_, slot| slot.who != who || slot.session.is_some());
+                        state.cancel_unloaded(who);
                     }
                     let mut ended = Vec::new();
                     if let Some(source) = release {
@@ -219,7 +219,8 @@ impl Playback {
                         // The one it carries on may have ended just now to
                         // make room for it: carried on all the same.
                         .filter(|old| {
-                            (old.ended.is_none() || (old.gave_way && Some(old.id) == request.carries))
+                            !state.transfers_history(old, &session)
+                                && (old.ended.is_none() || (old.gave_way && Some(old.id) == request.carries))
                                 && session.together.is_none_or(|b| b.peer(&state, who.profile, old.id).is_none())
                                 && !old.follower
                                 && old.together.is_none_or(|b| b.peer(&state, old.profile, old.id).is_none())

@@ -492,3 +492,41 @@ async fn parts_one_of_which_ends_in_sound_alone_are_all_copied_into_fmp4() {
         assert_eq!(formats, [transcoder_api::SegmentFormat::Fmp4; 2], "{part}");
     }
 }
+
+#[tokio::test]
+async fn a_same_title_move_redirected_after_one_player_starts_keeps_the_original_history_row() {
+    let s = setup(None).await;
+    let p = &s.playback;
+    let request = s.request(plays_it_all());
+    let (a, b) = (sam_on(TV), sam_on(PHONE));
+    let mut original = None;
+    for step in 0..3 {
+        let group = Uuid::from_u128(80 + step);
+        let position = 90_000 + i64::try_from(step).unwrap() * 2000;
+        let play =
+            p.group_play(group, a, request.work, request.limits.access.clone(), Some(position), None).await.unwrap();
+        let first = p.reserve_player(group, a, request.work, position);
+        let second = p.reserve_player(group, b, request.work, position);
+        p.prepare_group_queue(play);
+        let one = p.play_together(a, request.clone(), first).await.unwrap();
+        let two = p.play_together(b, request.clone(), second).await.unwrap();
+        s.later(2);
+        assert!(p.started_player(first, Some(one.session)));
+        if step != 1 {
+            assert!(p.started_player(second, Some(two.session)));
+        }
+        p.settle_group_moves();
+        for ticket in [first, second] {
+            p.player_position(ticket, Some(position), PlayState::Playing);
+        }
+        s.report(a, &one, position, PlayState::Playing).await.unwrap();
+        p.tick().await;
+        let rows = history_rows(&s).await;
+        assert_eq!(rows.len(), 1, "after selection {step}: {rows:?}");
+        assert_eq!(*original.get_or_insert(rows[0].0), rows[0].0);
+        assert_eq!(rows[0].2, position - 90_000, "overlapping streams counted twice");
+    }
+    p.end_all().await;
+    assert_eq!(s.history().await, (1, 0));
+    assert_eq!(s.resume_point(SAM).await, Some(94_000));
+}

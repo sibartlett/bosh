@@ -35,9 +35,6 @@ pub(super) struct Player {
     aligned: bool,
     direction: i64,
     playing: bool,
-    /// Once the device has taken over, a subsequent pause doesn't
-    /// cancel its claim on the queue while other players transfer.
-    committed: bool,
     last_progress: Option<(i64, PlayState)>,
 }
 
@@ -71,7 +68,6 @@ impl Player {
             aligned: false,
             direction: 0,
             playing: false,
-            committed: false,
             last_progress: None,
         }
     }
@@ -123,7 +119,11 @@ impl Player {
     }
 
     pub fn stop(mut self, playback: &Playback, now: i64, unavailable: bool) {
-        playback.release_player(self.ticket);
+        if self.link.plans.is_closed() {
+            playback.disconnect_player(self.ticket);
+        } else {
+            playback.release_player(self.ticket);
+        }
         self.instruct(if unavailable { SyncMode::Unavailable } else { SyncMode::Stop }, 0, now, now);
         self.plan.ticket = None;
         self.plan.work = None;
@@ -271,12 +271,13 @@ impl Group {
 
     pub fn stage(&mut self, playback: &Playback, incoming: &Group, now: i64) {
         for next in &incoming.players {
-            let Some(old) = self.players.iter_mut().find(|p| p.target == next.target) else { continue };
+            let Some(old) = self.players.iter_mut().find(|p| p.who == next.who) else { continue };
+            let target = old.target;
             if playback.reserved_session(old.ticket).flatten().is_some() {
                 old.replacing = Some(incoming.id);
                 self.epoch += 1;
             } else {
-                self.remove(playback, next.target, now, false);
+                self.remove(playback, target, now, false);
             }
         }
     }
@@ -314,7 +315,8 @@ impl Group {
                 && (now - p.plan.at_ms <= FRESH || (p.playing && now - p.heard <= 2 * FRESH))
         });
         let p = &mut self.players[index];
-        if !p.current(playback)
+        if p.replacing.is_some()
+            || !p.current(playback)
             || r.revision != p.plan.revision
             || now - p.heard >= QUIET
             || p.ticket != r.ticket
@@ -348,7 +350,6 @@ impl Group {
         if p.playing && !playback.started_player(p.ticket, r.playback) {
             return false;
         }
-        p.committed |= p.playing;
         match r.state {
             SyncState::Ready => {
                 p.delay = i64::from(r.delay_ms.unwrap_or(0)).saturating_add(100).clamp(500, 5000);
@@ -449,10 +450,7 @@ impl Group {
             .map(|p| (p.who.profile, self.position(p.last.unwrap_or(now))))
             .collect();
         if playback.group_queue_version(self.id).is_none() {
-            let owner = self.players.iter().find(|p| p.who == self.owner);
-            if owner.is_none_or(|p| p.committed) {
-                playback.group_started(self.id, self.players.iter().map(|p| p.who.profile).collect(), owner.is_some());
-            }
+            playback.settle_group_moves();
         }
         for p in &mut self.players {
             if !p.fresh(now) {

@@ -72,7 +72,7 @@ impl Playback {
             let mut state = self.state();
             // A channel taking the device also supersedes a group play
             // that has yet to acquire its media session.
-            state.slots.retain(|_, s| s.session.is_some() || s.who.profile != profile || s.who.device != device);
+            state.cancel_unloaded(super::Who { profile, device });
             let playing: Vec<Uuid> = state
                 .sessions
                 .values()
@@ -199,6 +199,7 @@ pub(super) fn end(state: &mut State, id: Uuid, now: Duration) -> Option<Ended> {
         }
         binding.ended(state, id);
     }
+    state.writer_ended(id, now);
     let session = state.sessions.get_mut(&id)?;
     session.record.dirty = true;
     let session = &state.sessions[&id];

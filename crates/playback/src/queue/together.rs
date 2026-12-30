@@ -15,10 +15,31 @@ pub struct GroupPlay {
 
 impl super::Queues {
     pub(super) fn prepare_group(&mut self, mut take: Takeover, source: Uuid, now: std::time::Duration) {
-        // Moving the same title near its start still continues that play.
         take.anew &= self.of(source).and_then(|q| q.now.as_ref()).is_none_or(|entry| entry.work != take.work);
         take.from_sessions.push(source);
         self.take_over_once_it_plays(take, now);
+    }
+
+    pub(crate) fn shared_by(&self, group: Uuid, profile: Uuid) -> bool {
+        self.of(group).is_some_and(|q| q.shared && q.profile == profile)
+    }
+
+    fn share(&mut self, group: Uuid, profiles: Vec<Uuid>) {
+        if let Some(queue) = self.of_mut(group) {
+            queue.shared = true;
+            queue.before.clear();
+            queue.group = profiles.into_iter().filter(|p| *p != queue.profile).collect();
+            queue.group.sort_unstable();
+            queue.group.dedup();
+        }
+    }
+
+    fn release_group(&mut self, group: Uuid, now: std::time::Duration) {
+        if let Some(queue) = self.of_mut(group) {
+            queue.shared = false;
+            queue.group.clear();
+        }
+        self.left(group, now);
     }
 }
 
@@ -27,12 +48,7 @@ impl Playback {
     /// group's queue is the one its first player had, and a title is added
     /// only if every one of `others`, the group's other profiles, sees it.
     pub fn set_queue_group(&self, session: Uuid, others: Vec<Uuid>) {
-        if let Some(queue) = self.queues().queues.of_mut(session) {
-            let profile = queue.profile;
-            queue.group = others.into_iter().filter(|p| *p != profile).collect();
-            queue.group.sort_unstable();
-            queue.group.dedup();
-        }
+        self.queues().queues.share(session, others);
     }
 
     /// Read the first player's title and source before committing a
@@ -88,78 +104,71 @@ impl Playback {
         Ok(GroupPlay { takeover, position, duration, resume: start.is_none(), copy: copy.id })
     }
 
-    pub fn prepare_group_queue(&self, play: GroupPlay, source: Option<Uuid>) {
+    pub fn prepare_group_queue(&self, play: GroupPlay) {
+        let take = play.takeover;
+        let group = take.session;
+        let owner = Who { profile: take.profile, device: take.device };
+        let now = self.now_elapsed();
+        let mut state = self.queues();
+        let source = state.begin_move(group, owner, now);
+        self.supersede(&mut state, group);
         if let Some(source) = source {
-            let mut state = self.queues();
-            state.transfers.insert(play.takeover.session, source);
-            state.queues.prepare_group(play.takeover, source, self.now_elapsed());
+            state.queues.prepare_group(take, source, now);
         } else {
-            self.start_group_queue(play, None);
+            state.queues.take_over(take, now, || self.new_id());
+            state.queues.share(group, vec![]);
         }
     }
 
-    /// Take the first player's queue, or consume exactly the entry that
-    /// was checked. Concurrent skips and edits cannot consume another.
-    pub fn start_group_queue(&self, play: GroupPlay, next: Option<(Uuid, u64, bool)>) -> bool {
+    /// Consume exactly the entry that was checked. Concurrent skips and
+    /// edits cannot consume another.
+    pub fn advance_group_queue(&self, play: GroupPlay, entry: Uuid, version: u64, automatic: bool) -> bool {
         let mut take = play.takeover;
         let group = take.session;
-        if next.is_none()
-            && let Some(previous) = self.live_session(take.profile, take.device)
-        {
-            take.anew &= !self.carries_work(previous, take.work);
-            take.from_sessions.push(previous);
-        }
         let mut state = self.queues();
-        if let Some((entry, version, automatic)) = next {
-            let Some(queue) = state.queues.of(group) else { return false };
-            let first = queue.visible(&queue.next).next().or_else(|| queue.source.as_ref()?.shown.first());
-            if queue.version != version || first.is_none_or(|e| e.id != entry || e.work != take.work) {
-                return false;
-            }
-            take.from_sessions.push(group);
-            take.entry = Some(entry);
-            take.autoplayed = automatic;
+        let Some(queue) = state.queues.of(group) else { return false };
+        let first = queue.visible(&queue.next).next().or_else(|| queue.source.as_ref()?.shown.first());
+        if queue.version != version || first.is_none_or(|e| e.id != entry || e.work != take.work) {
+            return false;
         }
-        if next.is_none() && !take.from_sessions.is_empty() {
-            // Keep the live queue intact until a replacement actually plays.
-            state.queues.take_over_once_it_plays(take, self.now_elapsed());
-            return true;
-        }
+        take.from_sessions.push(group);
+        take.entry = Some(entry);
+        take.autoplayed = automatic;
         state.queues.take_over(take, self.now_elapsed(), || self.new_id());
-        if let Some(queue) = state.queues.of_mut(group) {
-            queue.shared = true;
-            queue.before.clear();
-        }
+        let profiles = state.profiles(group);
+        state.queues.share(group, profiles);
         true
     }
 
-    pub fn group_started(&self, group: Uuid, profiles: Vec<Uuid>, take_previous: bool) {
+    pub fn settle_group_moves(&self) {
         let mut state = self.queues();
-        if take_previous && let Some(source) = state.transfer(group) {
-            if state.group_active(source) {
-                return;
+        while let Some(transfer) = state.resolved() {
+            let winner = transfer.winner(&state);
+            if let Some(group) = winner {
+                transfer.continue_history(&mut state, group, self.now_elapsed());
+                if let Some(queue) = state.queues.of_mut(transfer.source) {
+                    queue.shared = false;
+                }
             }
-            // The last departing player has committed its handoff. The
-            // old coordinator may not have observed that departure yet.
-            if let Some(queue) = state.queues.of_mut(source) {
-                queue.shared = false;
+            // Resolve the winner first, before any other destination
+            // can pick up a queue the device left.
+            for group in
+                winner.into_iter().chain(transfer.destinations().iter().copied().filter(|g| Some(*g) != winner))
+            {
+                if Some(group) != winner
+                    && let Some((take, _)) = state.queues.waiting.iter_mut().find(|(t, _)| t.session == group)
+                {
+                    take.from_sessions.clear();
+                    take.waited_for = None;
+                }
+                if state.group_active(group) && state.queues.plays(group, || self.new_id()) {
+                    let profiles = state.profiles(group);
+                    state.queues.share(group, profiles);
+                }
             }
-        }
-        state.transfers.remove(&group);
-        if !take_previous && let Some((take, _)) = state.queues.waiting.iter_mut().find(|(t, _)| t.session == group) {
-            // The owner failed to join. Other devices can continue with
-            // a queue of their own, leaving the live one untouched.
-            take.from_sessions.clear();
-            take.waited_for = None;
-        }
-        if state.queues.plays(group, || self.new_id())
-            && let Some(queue) = state.queues.of_mut(group)
-        {
-            queue.shared = true;
-            queue.before.clear();
-            queue.group = profiles.into_iter().filter(|p| *p != queue.profile).collect();
-            queue.group.sort_unstable();
-            queue.group.dedup();
+            if !state.group_active(transfer.source) && state.queues.of(transfer.source).is_some_and(|q| q.shared) {
+                state.queues.release_group(transfer.source, self.now_elapsed());
+            }
         }
     }
 
@@ -194,11 +203,12 @@ impl Playback {
 
     pub fn end_group_queue(&self, group: Uuid) {
         let mut state = self.queues();
-        if let Some(queue) = state.queues.of_mut(group) {
-            queue.shared = false;
-            queue.group.clear();
+        // Pin the queue during a release at capacity. It cannot be
+        // picked up by another play on the device while the move waits.
+        if !state.transfers.iter().any(|t| t.source == group) {
+            state.queues.release_group(group, self.now_elapsed());
         }
-        state.transfers.remove(&group);
-        state.queues.left(group, self.now_elapsed());
+        drop(state);
+        self.settle_group_moves();
     }
 }

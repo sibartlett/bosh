@@ -17,7 +17,8 @@ pub(super) struct Binding {
 
 pub(super) struct Slot {
     pub order: u64,
-    group: Uuid,
+    pub group: Uuid,
+    pub attempt: bool,
     pub who: Who,
     work: Uuid,
     pub session: Option<Uuid>,
@@ -29,23 +30,6 @@ pub(super) struct Slot {
     loaded: Option<(i64, Option<i64>, Option<Vec<Uuid>>)>,
     pub position: i64,
     pub state: PlayState,
-}
-
-impl State {
-    pub(crate) fn group_active(&self, group: Uuid) -> bool {
-        self.slots.values().any(|s| s.group == group)
-    }
-
-    /// Every remaining source player must still be moving to this group.
-    /// If someone stayed behind the old stream and queue remain theirs.
-    pub(crate) fn transfer(&self, group: Uuid) -> Option<Uuid> {
-        let source = *self.transfers.get(&group)?;
-        self.slots
-            .values()
-            .filter(|s| s.group == source)
-            .all(|old| self.slots.values().any(|s| s.group == group && s.who == old.who && s.order > old.order))
-            .then_some(source)
-    }
 }
 
 impl Slot {
@@ -84,8 +68,10 @@ impl Binding {
     }
 
     pub fn ended(self, state: &mut State, id: Uuid) {
-        if state.slots.get(&self.ticket).is_some_and(|s| s.session == Some(id)) {
-            state.slots.remove(&self.ticket);
+        if state.slots.get(&self.ticket).is_some_and(|s| s.session == Some(id))
+            && let Some(slot) = state.slots.remove(&self.ticket)
+        {
+            state.departed(slot.group, slot.who);
         }
         let Some(old) = state.sessions.get(&id).filter(|s| !s.follower) else { return };
         let Some(peer) = self.peer(state, old.profile, id) else { return };
@@ -106,10 +92,6 @@ impl Binding {
 }
 
 impl Playback {
-    pub(crate) fn carries_work(&self, id: Uuid, work: Uuid) -> bool {
-        self.state().sessions.get(&id).is_some_and(|s| s.work == work && s.ended.is_none())
-    }
-
     pub(crate) async fn flush_group(&self, group: Uuid, profile: Uuid) {
         let writer = self
             .state()
@@ -150,10 +132,13 @@ impl Playback {
         let mut state = self.state();
         state.reservation += 1;
         let order = state.reservation;
+        let attempt = state.slots.values().any(|s| s.who == who)
+            || state.sessions.values().any(|s| s.ended.is_none() && s.profile == who.profile && s.device == who.device);
         state.slots.insert(
             ticket,
             Slot {
                 order,
+                attempt,
                 group,
                 who,
                 work,
@@ -188,11 +173,18 @@ impl Playback {
     /// Only the device's own first playing sample commits its handoff.
     pub fn started_player(&self, ticket: Uuid, media: Option<Uuid>) -> bool {
         let mut state = self.state();
+        let Some(slot) = state.slots.get(&ticket) else { return false };
+        if state.slots.values().any(|s| s.who == slot.who && s.order > slot.order) {
+            return false;
+        }
         let Some(slot) = state.slots.get_mut(&ticket) else { return false };
         let Some(id) = media.filter(|id| Some(*id) == slot.session) else { return false };
         if std::mem::replace(&mut slot.started, true) {
             return true;
         }
+        slot.attempt = false;
+        let (group, who) = (slot.group, slot.who);
+        state.moved(group, who);
         let ended = super::ending::end_previous(&mut state, id, self.now());
         for previous in ended {
             let this = self.clone();
@@ -285,10 +277,30 @@ impl Playback {
         Some(next)
     }
 
-    pub fn release_player(&self, ticket: Uuid) {
+    /// A closed socket cannot resume the old plan. Remove both ends
+    /// before deciding whether its queue has a player to return to.
+    pub fn disconnect_player(&self, ticket: Uuid) {
         let mut state = self.state();
+        let Some(slot) = state.slots.get(&ticket) else { return };
+        let tickets: Vec<_> = state
+            .slots
+            .iter()
+            .filter(|(_, s)| s.who == slot.who && s.order <= slot.order)
+            .map(|(&ticket, _)| ticket)
+            .collect();
+        for ticket in tickets {
+            self.release_slot(&mut state, ticket);
+        }
+    }
+
+    pub fn release_player(&self, ticket: Uuid) {
+        self.release_slot(&mut self.state(), ticket);
+    }
+
+    pub(super) fn release_slot(&self, state: &mut State, ticket: Uuid) {
         if let Some(slot) = state.slots.remove(&ticket) {
-            self.release_media(&mut state, &slot);
+            state.departed(slot.group, slot.who);
+            self.release_media(state, &slot);
         }
     }
 

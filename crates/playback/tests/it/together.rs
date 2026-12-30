@@ -33,7 +33,7 @@ async fn a_newer_reservation_wins_during_startup_and_a_channel_revokes_it() {
     let play = s.playback.play(who, request.clone());
     tokio::pin!(play);
     // Let playback record the intent and begin reading the catalog.
-    assert!(futures_util::poll!(&mut play).is_pending());
+    assert!(std::future::poll_fn(|cx| std::task::Poll::Ready(play.as_mut().poll(cx).is_pending())).await);
     let ticket = s.playback.reserve_player(Uuid::from_u128(71), who, request.work, 0);
     assert!(matches!(play.await, Err(PlayError::Gone)));
     assert_eq!(s.playback.reserved_session(ticket), Some(None));
@@ -50,7 +50,7 @@ async fn only_an_explicit_replacement_can_take_over_after_first_play() {
     let first = s.playback.play_together(who, request.clone(), ticket).await.unwrap();
     let retry = s.playback.play_together(who, request.clone(), ticket);
     tokio::pin!(retry);
-    assert!(futures_util::poll!(&mut retry).is_pending());
+    assert!(std::future::poll_fn(|cx| std::task::Poll::Ready(retry.as_mut().poll(cx).is_pending())).await);
     assert!(s.playback.started_player(ticket, Some(first.session)));
     assert!(matches!(retry.await, Err(PlayError::Gone)));
     assert_eq!(s.playback.reserved_session(ticket), Some(Some(first.session)));
@@ -79,4 +79,41 @@ async fn an_independent_remote_list_is_staged_on_the_device_while_it_is_grouped(
     let queue = s.playback.queue(single.session).await.unwrap();
     assert_eq!(queue.next.len(), 1);
     assert_eq!(queue.next[0].work, works[0]);
+}
+
+#[tokio::test]
+async fn a_disconnect_on_either_end_of_a_move_releases_both_plans_before_the_queue_moves() {
+    for destination_first in [false, true] {
+        let s = setup(Some(Fake::new(TOKEN))).await;
+        let p = &s.playback;
+        let request = s.request(browser());
+        let a = sam_on(Uuid::from_u128(41));
+        let b = sam_on(Uuid::from_u128(42));
+        let source = Uuid::from_u128(74);
+        let destination = Uuid::from_u128(75);
+        let mut tickets = vec![];
+        for group in [source, destination] {
+            let access = request.limits.access.clone();
+            let play = p.group_play(group, a, request.work, access, None, None).await.unwrap();
+            let first = p.reserve_player(group, a, request.work, 0);
+            let second = p.reserve_player(group, b, request.work, 0);
+            p.prepare_group_queue(play);
+            let one = p.play_together(a, request.clone(), first).await.unwrap();
+            let two = p.play_together(b, request.clone(), second).await.unwrap();
+            assert!(p.started_player(second, Some(two.session)));
+            if group == source {
+                assert!(p.started_player(first, Some(one.session)));
+                let changer = playback::Changer::Own { device: "Remote".into() };
+                p.queue_add(source, &changer, &[request.work], playback::At::Last).await.unwrap();
+            }
+            tickets.push(first);
+        }
+        p.disconnect_player(tickets[usize::from(destination_first)]);
+        p.settle_group_moves();
+        p.disconnect_player(tickets[usize::from(!destination_first)]);
+        p.end_group_queue(source);
+        assert!(tickets.iter().all(|&ticket| p.reserved_session(ticket).is_none()));
+        assert!(p.group_queue_version(source).is_none());
+        assert_eq!(p.queue(destination).await.unwrap().next.len(), 1);
+    }
 }
