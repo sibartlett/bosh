@@ -1,7 +1,7 @@
 //! A saved selection has a permanent Jellyfin address, never a socket,
 //! playback ticket or volume of its own. Resolve it afresh on each call.
 
-use playback::groups::{Current, Player, Players, Refusal, Transport};
+use playback::groups::{Current, Player, Players, Refusal};
 
 use super::*;
 
@@ -71,11 +71,7 @@ pub(super) async fn append(
         };
         let user_name = user_name_of(jellyfin, names, who.account, who.profile).await?;
         let playback = &jellyfin.inner.playback;
-        let queue = player
-            .current
-            .filter(|c| playback.queue_owner(c.session) == Some(who.profile))
-            .map(|c| playback.queue_items(c.session))
-            .unwrap_or_default();
+        let queue = player.current.map(|c| playback.queue_items(c.session, who.profile)).unwrap_or_default();
         let seen = Seen { device_id, user: Some(who.profile), user_name, language, now, queue };
         let mut session = session_info(jellyfin, listed, None, seen);
         session.play_state.subtitle_stream_index = None;
@@ -88,7 +84,7 @@ pub(super) async fn resolve<'a>(
     jellyfin: &'a Jellyfin,
     caller: &Caller,
     id: Uuid,
-) -> JfResult<(&'a dyn Players, Player)> {
+) -> JfResult<(&'a dyn Players<Command>, Player)> {
     let players = jellyfin.inner.groups.get().ok_or(JfError::NotFound)?;
     let token = &caller.token;
     let player = players
@@ -118,12 +114,10 @@ pub(super) async fn play(
             }
             // Copies and tracks are selected by each player. Lists go
             // through the live shared queue after the first Play.
-            if works.len() != 1
-                || ["MediaSourceId", "AudioStreamIndex", "SubtitleStreamIndex"].iter().any(|k| q.get(k).is_some())
-            {
+            let &[work] = works else { return Err(JfError::BadRequest("jellyfin.notSupported")) };
+            if ["MediaSourceId", "AudioStreamIndex", "SubtitleStreamIndex"].iter().any(|k| q.get(k).is_some()) {
                 return Err(JfError::BadRequest("jellyfin.notSupported"));
             }
-            let work = works.first().copied().ok_or(JfError::BadRequest("jellyfin.noItem"))?;
             let start = q.number("StartPositionTicks").map(|t| (t / TICKS_PER_MS).max(0));
             players.play(token.account, token.profile, player.group, work, start).await.map_err(refused)?;
         }
@@ -151,15 +145,7 @@ pub(super) async fn control(
 ) -> JfResult<StatusCode> {
     let (players, player) = resolve(jellyfin, caller, id).await?;
     let current = player.current.ok_or(JfError::NotFound)?;
-    let command = match transport::playstate_command(&state(&current), command, seek)? {
-        Command::Pause => Transport::Pause,
-        Command::Resume => Transport::Resume,
-        Command::Seek { position_ms } => Transport::Seek(position_ms),
-        Command::Next => Transport::Next,
-        Command::Previous => Transport::Seek(0),
-        Command::Stop => Transport::Stop,
-        _ => return Err(JfError::BadRequest("jellyfin.notSupported")),
-    };
+    let command = transport::playstate_command(&state(&current), command, seek)?;
     players.control(caller.token.account, caller.token.profile, current, command).await.map_err(refused)?;
     Ok(StatusCode::NO_CONTENT)
 }

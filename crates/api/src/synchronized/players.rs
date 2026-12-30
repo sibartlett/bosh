@@ -4,16 +4,15 @@
 use std::sync::Weak;
 
 use futures_util::future::BoxFuture;
-use playback::groups::{self, Current, Player, Players, Refusal, Transport};
+use playback::groups::{self, Current, Player, Players, Refusal};
 
 use super::*;
 use crate::groups::Devices;
-use crate::language::Lang;
 
 struct Coordinator(Weak<crate::Inner>);
 
 impl crate::Api {
-    pub fn group_players(&self) -> Arc<dyn Players> {
+    pub fn group_players(&self) -> Arc<dyn Players<Command>> {
         // The API also holds the compatibility router.
         Arc::new(Coordinator(Arc::downgrade(&self.state.0)))
     }
@@ -34,7 +33,7 @@ fn refused(error: ApiError) -> Refusal {
     }
 }
 
-impl Players for Coordinator {
+impl Players<Command> for Coordinator {
     fn list(&self, account: Uuid, profile: Uuid) -> BoxFuture<'_, Result<Vec<Player>, Refusal>> {
         Box::pin(async move {
             let state = self.state()?;
@@ -49,7 +48,7 @@ impl Players for Coordinator {
         group: groups::Group,
         work: Uuid,
         start_ms: Option<i64>,
-    ) -> BoxFuture<'_, Result<Uuid, Refusal>> {
+    ) -> BoxFuture<'_, Result<(), Refusal>> {
         Box::pin(async move {
             let viewer = Viewer { account, profile, admin: false };
             let body = StartSynchronizedSession {
@@ -60,7 +59,7 @@ impl Players for Coordinator {
                 group: Some(group.id),
                 version: Some(group.version),
             };
-            begin(self.state()?, viewer, body, true).await.map(|info| info.id).map_err(refused)
+            begin(self.state()?, viewer, body, true).await.map(|_| ()).map_err(refused)
         })
     }
 
@@ -69,17 +68,11 @@ impl Players for Coordinator {
         account: Uuid,
         profile: Uuid,
         current: Current,
-        command: Transport,
+        command: Command,
     ) -> BoxFuture<'_, Result<(), Refusal>> {
         Box::pin(async move {
             let viewer = Viewer { account, profile, admin: false };
-            let action = match command {
-                Transport::Pause => Control::Pause,
-                Transport::Resume => Control::Resume,
-                Transport::Seek(position_ms) => Control::Seek { position_ms },
-                Transport::Next => Control::Next,
-                Transport::Stop => Control::Stop,
-            };
+            let action = transport(&command).ok_or(Refusal::Unavailable)?;
             act(&self.state()?, viewer, current.session, action, Origin::Remote(current.epoch)).await.map_err(refused)
         })
     }
@@ -90,7 +83,7 @@ async fn players(state: &AppState, viewer: Viewer) -> Result<Vec<Player>, ApiErr
     if saved.is_empty() {
         return Ok(vec![]);
     }
-    let devices = Devices::read(state, viewer, Lang("en")).await?;
+    let devices = Devices::read(state, viewer, None).await?;
     let playback = playback(state)?;
     let mut running: HashMap<Uuid, (bool, Current)> = HashMap::new();
     {
@@ -121,7 +114,8 @@ async fn players(state: &AppState, viewer: Viewer) -> Result<Vec<Player>, ApiErr
             running.insert(id, (allowed, current));
         }
     }
-    let works: Vec<_> = running.values().filter(|(allowed, _)| *allowed).map(|(_, c)| c.work).collect();
+    let works: Vec<_> =
+        saved.iter().filter_map(|g| running.get(&g.id)).filter(|(allowed, _)| *allowed).map(|(_, c)| c.work).collect();
     let titles = if works.is_empty() {
         vec![]
     } else {

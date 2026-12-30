@@ -149,14 +149,6 @@ pub struct Current {
     pub paused: bool,
 }
 
-pub enum Transport {
-    Pause,
-    Resume,
-    Seek(i64),
-    Next,
-    Stop,
-}
-
 pub enum Refusal {
     NotFound,
     Forbidden,
@@ -166,7 +158,7 @@ pub enum Refusal {
 
 /// The server's coordinator, shared by protocols without giving either
 /// access to the other's authentication or HTTP routes.
-pub trait Players: Send + Sync {
+pub trait Players<Command>: Send + Sync {
     fn list(&self, account: Uuid, profile: Uuid) -> futures_util::future::BoxFuture<'_, Result<Vec<Player>, Refusal>>;
 
     fn play(
@@ -176,13 +168,13 @@ pub trait Players: Send + Sync {
         group: Group,
         work: Uuid,
         start_ms: Option<i64>,
-    ) -> futures_util::future::BoxFuture<'_, Result<Uuid, Refusal>>;
+    ) -> futures_util::future::BoxFuture<'_, Result<(), Refusal>>;
 
     fn control(
         &self,
         account: Uuid,
         profile: Uuid,
         current: Current,
-        command: Transport,
+        command: Command,
     ) -> futures_util::future::BoxFuture<'_, Result<(), Refusal>>;
 }

@@ -464,6 +464,12 @@ impl Group {
         false
     }
 
+    pub fn abort(&mut self, playback: &Playback, now: i64) {
+        for p in self.players.drain(..) {
+            p.stop(playback, now, false);
+        }
+    }
+
     /// Called both on input and by the timer, so a slow member cannot
     /// prevent a scheduled start, expiry or the removal of an ended play.
     pub fn tick(&mut self, playback: &Playback, now: i64) -> bool {
@@ -484,21 +490,20 @@ impl Group {
         for target in gone {
             self.remove(playback, target, now, false);
         }
+        let preparing = self.mode == SyncMode::Prepare;
+        let waited = preparing && now - self.at >= WAIT;
+        let all_ready = preparing && self.players.iter().all(|p| p.ready);
         if !self.required.is_empty()
             && (self.required.iter().any(|id| !self.players.iter().any(|p| p.target == *id && p.replacing.is_none()))
-                || (self.mode == SyncMode::Prepare && now - self.at >= WAIT && self.players.iter().any(|p| !p.ready)))
+                || (waited && !all_ready))
         {
-            for p in self.players.drain(..) {
-                p.stop(playback, now, false);
-            }
+            self.abort(playback, now);
         }
         if self.players.is_empty() {
             playback.end_group_queue(self.id);
             return false;
         }
-        if self.mode == SyncMode::Prepare
-            && (self.players.iter().all(|p| p.ready) || (now - self.at >= WAIT && self.players.iter().any(|p| p.ready)))
-        {
+        if all_ready || (waited && self.players.iter().any(|p| p.ready)) {
             // The first ready player sets the timeline once. Its actual
             // selected edition wins over the catalog's provisional copy.
             if let Some((_, resume)) = self.reference.take()

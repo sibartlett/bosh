@@ -474,9 +474,7 @@ pub(crate) async fn reading(state: &AppState, viewer: Viewer, link: &SyncLink, m
         let mut groups = state.synchronized.lock();
         let at = now(state);
         if let Some(g) = groups.get_mut(&id).filter(|g| g.epoch == epoch) {
-            for p in g.players.drain(..) {
-                p.stop(playback, at, false);
-            }
+            g.abort(playback, at);
             tick(&mut groups, playback, id, at);
         }
         return;

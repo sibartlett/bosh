@@ -1635,8 +1635,7 @@ pub(crate) async fn session_list(
         let queue = jellyfin
             .targets()
             .session_of(&who, listed.id)
-            .filter(|session| playback.queue_owner(*session) == Some(who.profile))
-            .map(|session| playback.queue_items(session))
+            .map(|session| playback.queue_items(session, who.profile))
             .unwrap_or_default();
         let seen = Seen { device_id: session_device, user, user_name, language, now: &now, queue };
         sessions.push(session_info(jellyfin, listed, app.as_deref(), seen));

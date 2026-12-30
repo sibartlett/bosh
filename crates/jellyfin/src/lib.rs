@@ -171,7 +171,7 @@ struct Inner {
     /// What remotes play on and control: the server's own
     /// ([`Jellyfin::with_targets`]), else this API's alone.
     targets: OnceLock<targets::Targets>,
-    groups: OnceLock<Arc<dyn playback::groups::Players>>,
+    groups: OnceLock<Arc<dyn playback::groups::Players<targets::Command>>>,
     /// The apps heard from: what each can do, its socket, and its place
     /// among the targets.
     apps: Mutex<sessions::Apps>,
@@ -274,7 +274,7 @@ impl Jellyfin {
     }
 
     /// Expose saved destinations through Jellyfin sessions only.
-    pub fn with_group_players(self, groups: Arc<dyn playback::groups::Players>) -> Self {
+    pub fn with_group_players(self, groups: Arc<dyn playback::groups::Players<targets::Command>>) -> Self {
         let _ = self.inner.groups.set(groups);
         self
     }

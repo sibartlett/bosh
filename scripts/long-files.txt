@@ -4,12 +4,12 @@
 # lower its number, and remove its line once it's back within the limit.
 2265 crates/disks/src/lib.rs
 2398 crates/jellyfin/src/live_tv.rs
-2463 crates/jellyfin/src/sessions.rs
+2406 crates/jellyfin/src/sessions.rs
 3140 crates/jellyfin/tests/it/swiftfin.rs
 4480 crates/moving-in/tests/it/plex.rs
 2528 crates/playback/src/decide.rs
 2362 crates/playback/src/downloads.rs
-2409 crates/playback/src/queue.rs
+2407 crates/playback/src/queue.rs
 3290 crates/playback/tests/it/play.rs
 2473 crates/transcoder-api/src/lib.rs
 2368 web/src/live/guide/guide.css

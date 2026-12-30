@@ -130,10 +130,12 @@ impl Devices {
     }
 
     pub(crate) fn ready(&self, group: &Group) -> bool {
-        group.members.iter().all(|m| self.visible(m) && self.by_id.get(&m.id).is_some_and(|d| d.synchronized))
+        group.members.iter().all(|m| {
+            self.visible(m) && self.by_id.get(&m.id).is_some_and(|d| d.apple_tv == m.apple_tv && d.synchronized)
+        })
     }
 
-    pub(crate) async fn read(state: &AppState, viewer: Viewer, language: Lang) -> Result<Self, ApiError> {
+    pub(crate) async fn read(state: &AppState, viewer: Viewer, language: Option<Lang>) -> Result<Self, ApiError> {
         let account = viewer.account;
         let known = household_tvs(state, account).await?;
         let sees_tvs = known.is_some();
@@ -141,7 +143,9 @@ impl Devices {
         let mut chosen = HashMap::new();
         // An unnamed browser keeps its remote label when offline. Its own
         // name for downloads may differ. Only a chosen name overrides it.
-        if let Some(downloads) = state.downloads.get() {
+        if language.is_some()
+            && let Some(downloads) = state.downloads.get()
+        {
             for ((device, app), name) in downloads.chosen_names(account).await.map_err(failed)? {
                 if !app {
                     chosen.insert(browser_id(account, device), name);
@@ -165,7 +169,7 @@ impl Devices {
                 id,
                 GroupDevice {
                     id,
-                    name: description.worded(language.0),
+                    name: language.map(|lang| description.worded(lang.0)).unwrap_or_default(),
                     apple_tv: description.kind == TargetKind::Airplay,
                     available,
                     synchronized: available
@@ -265,7 +269,7 @@ pub(crate) async fn list(
     let viewer = viewer(&state, &headers).await?;
     let groups = groups::list(&state.db, viewer.account).await.map_err(failed)?;
     let can_edit = !state.seer.limits_seeing(viewer.profile).await.map_err(failed)?;
-    let devices = Devices::read(&state, viewer, language).await?;
+    let devices = Devices::read(&state, viewer, Some(language)).await?;
     let groups = groups.into_iter().map(|g| devices.show(g)).collect();
     let mut devices: Vec<_> =
         devices.by_id.values().filter(|d| d.available).map(|d| devices.named(d.clone())).collect();
@@ -346,7 +350,7 @@ async fn save(
         }
         group.name = name.to_owned();
     }
-    let devices = Devices::read(state, viewer, language).await?;
+    let devices = Devices::read(state, viewer, Some(language)).await?;
     devices.change(&mut group, &edit.add, &edit.remove)?;
     groups::save(&mut tx, viewer.account, &mut group).await.map_err(group_error)?;
     tx.commit().await.map_err(failed)?;
