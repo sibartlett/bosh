@@ -263,6 +263,34 @@ async fn losing_access_and_disconnecting_close_only_the_reserved_stream() {
 }
 
 #[tokio::test]
+async fn an_expired_join_clears_the_pending_playlist_before_leaving() {
+    let mut r = Room::new().await;
+    let queued = r.join().await;
+    r.s.clock.advance(Duration::from_secs(11));
+    let _ = r.s.web(Method::GET, RUNNING, None).await;
+    let next = until(&mut r.socket, |m| matches!(m["Data"]["Type"].as_str(), Some("PlayQueue" | "GroupLeft"))).await;
+    assert_eq!(next["Data"]["Type"], "PlayQueue");
+    assert_eq!(next["Data"]["GroupId"], r.offer);
+    let cleared = &next["Data"]["Data"];
+    assert_eq!(cleared["Reason"], "Queue");
+    assert_eq!(cleared["Playlist"], json!([]));
+    assert_eq!(cleared["PlayingItemIndex"], -1);
+    assert!(cleared["LastUpdate"].as_str().unwrap() > queued["LastUpdate"].as_str().unwrap());
+    update(&mut r.socket, "GroupLeft").await;
+}
+
+#[tokio::test]
+async fn an_immediate_rejoin_supersedes_the_empty_queue_even_in_the_same_millisecond() {
+    let mut r = Room::new().await;
+    r.join().await;
+    r.post("Leave", json!({}), 204).await;
+    let cleared = update(&mut r.socket, "PlayQueue").await;
+    update(&mut r.socket, "GroupLeft").await;
+    let again = r.join().await;
+    assert!(again["LastUpdate"].as_str().unwrap() > cleared["LastUpdate"].as_str().unwrap());
+}
+
+#[tokio::test]
 async fn bad_first_clock_is_retried_once_and_a_missing_confirmation_expires() {
     let mut r = Room::new().await;
     let queue = r.join().await;

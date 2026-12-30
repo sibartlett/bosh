@@ -69,7 +69,6 @@ struct Binding {
     name: String,
     participant: String,
     sent: Option<Sent>,
-    last_update: i64,
     resume: bool,
 }
 
@@ -79,6 +78,7 @@ pub(super) struct Player {
     raw: Weak<str>,
     outbox: Outbox,
     binding: Mutex<Option<Binding>>,
+    last_update: Mutex<i64>,
     gate: tokio::sync::Mutex<()>,
     retry_pending: Arc<std::sync::atomic::AtomicBool>,
 }
@@ -128,6 +128,7 @@ impl Players {
             raw,
             outbox,
             binding: Mutex::default(),
+            last_update: Mutex::default(),
             gate: Default::default(),
             retry_pending: Default::default(),
         });
@@ -241,7 +242,7 @@ impl Player {
             self.joining.leave(c, member);
             return Err(JfError::Conflict);
         }
-        *self.binding() = Some(Binding { member, name, participant, sent: None, last_update: 0, resume: false });
+        *self.binding() = Some(Binding { member, name, participant, sent: None, resume: false });
         self.wake();
         Ok(())
     }

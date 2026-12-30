@@ -65,8 +65,13 @@ Use the [Jellyfin sign-in rules](jellyfin.md#signing-in). Answer a
 missing or inaccessible group with 404. A visible session that changed
 or filled during join answers 409. On the requesting socket also send
 `GroupDoesNotExist` for a 404 or `JoinGroupDenied` for a 409. A failed
-join after acceptance sends `GroupLeft` and closes only the reserved stream. A
-nonmember cannot control a group by knowing its id. Bind commands
+join after acceptance sends `GroupLeft` and closes only the reserved stream.
+Before `GroupLeft`, clear a published playlist on that socket with
+an empty `Queue` update and `PlayingItemIndex: -1`. Keep `LastUpdate`
+increasing across a leave and rejoin. Jellyfin Web can finish looking
+up a title after it receives Stop. Without the newer queue it can then
+start the video as a separate play and write another History entry.
+A nonmember cannot control a group by knowing its id. Bind commands
 without a group id to the sender's current membership. Revoke the
 binding on leave, socket loss, profile change or sign-out. Discard
 late events, including stopped reports from an earlier play. A
