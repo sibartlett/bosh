@@ -380,6 +380,7 @@ async fn job_file(State(fake): State<Fake>, headers: HeaderMap, Path((id, file))
     }
     fake.readers.lock().unwrap().push(headers[transcoder_api::READER_HEADER].to_str().unwrap().to_owned());
     match file.as_str() {
+        "failed.ts" => error(StatusCode::INTERNAL_SERVER_ERROR, "ffmpeg_failed"),
         "master.m3u8" => ([("content-type", "application/vnd.apple.mpegurl")], "#EXTM3U\nindex.m3u8\n").into_response(),
         "index.m3u8" => (
             [("content-type", "application/vnd.apple.mpegurl")],

@@ -248,3 +248,47 @@ async fn a_seek_back_into_an_expired_part_remakes_it_once_for_both_readers() {
     p.end_all().await;
     assert!(fake.running.lock().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn a_restarted_transcoder_rejects_the_old_start_and_keeps_the_new_one() {
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    let old = Fake { hold_create: Some(gate.clone()), max_jobs: 1, ..Fake::new(TOKEN) };
+    let s = setup(Some(old.clone())).await;
+    let p = &s.playback;
+    let [a, b] = [TV, PHONE].map(|d| p.reserve_player(GROUP, sam_on(d), s.work, 0));
+    let mut start = Box::pin(p.play_synchronized(sam_on(TV), s.request(browser()), a));
+    tokio::select! {
+        _ = &mut start => panic!("old job is blocked"),
+        _ = async { while p.conversions_now() == (0, 0) { tokio::task::yield_now().await; } } => {}
+    }
+    let new = Fake { max_jobs: 1, ..Fake::new(TOKEN) };
+    let addr = new.clone().serve().await;
+    let url = Url::parse(&format!("http://{addr}/")).unwrap();
+    s.transcoders.set(Some(Transcoder::connect(url, TOKEN).await.unwrap()));
+    let current = p.play_synchronized(sam_on(PHONE), s.request(browser()), b).await.unwrap();
+    gate.add_permits(1);
+    assert!(matches!(start.await, Err(PlayError::Gone)));
+    let retry = p.play_synchronized(sam_on(TV), s.request(browser()), a).await.unwrap();
+    assert_eq!(new.jobs.lock().unwrap().len(), 1);
+    for player in [&current, &retry] {
+        assert_eq!(s.body(player, "7.ts").await.unwrap(), "segment 7.ts");
+    }
+}
+
+#[tokio::test]
+async fn a_failed_fetch_allows_a_fresh_job_without_cutting_off_a_peer() {
+    let fake = Fake::new(TOKEN);
+    let s = setup(Some(fake.clone())).await;
+    let p = &s.playback;
+    capacity(p, 2).await;
+    let [a, b] = [TV, PHONE].map(|d| p.reserve_player(GROUP, sam_on(d), s.work, 0));
+    let first = p.play_synchronized(sam_on(TV), s.request(browser()), a).await.unwrap();
+    let second = p.play_synchronized(sam_on(PHONE), s.request(browser()), b).await.unwrap();
+    assert!(matches!(p.stream(&first.key, "failed.ts").await, Err(StreamError::Unavailable(_))));
+    let retry = p.play_synchronized(sam_on(TV), s.request(browser()), a).await.unwrap();
+    assert_eq!(fake.jobs.lock().unwrap().len(), 2);
+    assert_eq!(s.body(&second, "7.ts").await.unwrap(), "segment 7.ts");
+    assert_eq!(s.body(&retry, "9.ts").await.unwrap(), "segment 9.ts");
+    p.end_all().await;
+    assert!(fake.running.lock().unwrap().is_empty());
+}

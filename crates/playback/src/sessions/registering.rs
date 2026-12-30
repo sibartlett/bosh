@@ -131,7 +131,10 @@ impl Playback {
             )
             .and_then(|release| {
                 if let Some(c) = &session.conversion {
-                    if c.lost() {
+                    if c.lost()
+                        || matches!(&session.stream, Stream::Hls { transcoder, .. }
+                        if self.inner.transcoders.current().is_none_or(|now| !now.same_as(transcoder)))
+                    {
                         return Err(PlayError::Gone);
                     }
                     if c.video() && !settings.convert_video {

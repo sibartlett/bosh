@@ -69,6 +69,11 @@ impl Playback {
         let files = copy.parts.iter().map(|p| (p.file, p.size)).collect::<Vec<_>>();
         let limits = self.conversion_limits();
         let mut state = self.state();
+        // An older start may finish locating its input after a restart.
+        // It must never invalidate work on the new transcoder.
+        if self.inner.transcoders.current().is_none_or(|now| !now.same_as(&transcoder)) {
+            return Err(PlayError::Gone);
+        }
         state.conversions.retain(|e| {
             e.conversion.upgrade().is_some_and(|c| {
                 // A managed restart loses every job at the old endpoint.
