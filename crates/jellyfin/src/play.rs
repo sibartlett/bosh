@@ -650,6 +650,13 @@ pub(crate) async fn copy_named(
     {
         return Ok(Some(given.copy));
     }
+    if joined::special(id) {
+        let play = jellyfin.plays().named(id, token.id, Some(work)).cloned();
+        if let Some(play) = play {
+            joined::check(jellyfin, &play).await?;
+            return Ok(Some(play.copy));
+        }
+    }
     let access = jellyfin.limits_of(token).await?.access;
     let Some(found) = jellyfin.inner.catalog.work_to_play(&access, work).await? else { return Ok(None) };
     Ok(source_copy(jellyfin, token.id, &found, id).map(|copy| copy.id))
@@ -796,10 +803,6 @@ async fn playback_info(
     let copy = found.copies.iter().find(|c| c.id == played.copy).ok_or(JfError::NotFound)?;
     // The tracks that play are the source's defaults, set below.
     let mut source = media_source(&jellyfin, &caller, &found, copy, &[], &playback::subtitles::Wanted::Off);
-    if play.joined.is_some() {
-        // This id is not a bearer credential. Only the signed-in player can use it.
-        source.id.clone_from(&play.id);
-    }
     source.supports_transcoding = supports_transcoding && caller.limits.playing.conversion;
     source.supports_direct_stream &= caller.limits.playing.conversion;
     if !play.direct {
@@ -818,6 +821,11 @@ async fn playback_info(
     }
     let showable = showable(&jellyfin, caller.limits.playing.conversion);
     deliver_subtitles(&mut source, work, &play, &played, &profile, showable);
+    if play.joined.is_some() {
+        // Keep the catalog credential in subtitle URLs. The stream id
+        // that Web reports requires the player's sign-in.
+        source.id.clone_from(&play.id);
+    }
     Ok(Json(PlaybackInfoResponse { media_sources: vec![source], play_session_id: Some(play.id), error_code: None })
         .into_response())
 }

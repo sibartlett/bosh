@@ -507,9 +507,16 @@ async fn web_reports_the_joined_source_without_a_play_session_id() {
     let queue = r.join().await;
     let old = r.load().await;
     let path = format!("/Items/{}/PlaybackInfo", r.s.work);
-    let info = json(r.s.call(Some(&r.token), Method::POST, &path, Some(json!({}))).await).await;
+    let retry = json!({"MediaSourceId":old});
+    let info = json(r.s.call(Some(&r.token), Method::POST, &path, Some(retry.clone())).await).await;
     let source = &info["MediaSources"][0]["Id"];
+    assert_ne!(*source, old);
+    assert_eq!(*source, info["PlaySessionId"]);
+    assert_eq!(r.s.call(Some(&r.token), Method::POST, &path, Some(retry)).await.status(), 404);
     let stream = |id: &Value| format!("/Videos/{}/stream.mp4?MediaSourceId={}", r.s.work, id.as_str().unwrap());
+    assert_eq!(r.s.call(None, Method::GET, &stream(source), None).await.status(), 401);
+    let (other, _, _) = r.s.sign_in("sam").await;
+    assert_eq!(r.s.call(Some(&other), Method::GET, &stream(source), None).await.status(), 404);
     assert_eq!(r.s.call(Some(&r.token), Method::GET, &stream(source), None).await.status(), 200);
     r.post("Ready", r.sample(&queue, 66_000, false), 204).await;
     command(&mut r.socket, "Unpause").await;
