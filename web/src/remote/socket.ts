@@ -19,6 +19,7 @@ import { useSyncExternalStore } from "react";
 import { hearWhoItIs, noteIfMovedOn, profileNow, SWITCHED } from "../askedAs";
 import { locale, t } from "../i18n";
 import { deviceId, newUuid } from "../profile";
+import type { Selection } from "./groups";
 import type { components } from "../schema";
 
 export type Target = components["schemas"]["TargetInfo"];
@@ -88,6 +89,11 @@ export interface Remote {
   elsewhere: Target | null;
   /** Where Play goes: a target, or null for this browser. */
   chosen: Chosen | null;
+  /** Confirmed for on-demand video only. Never restored from storage. */
+  group?: Selection;
+  /** Only an explicit choice moves a playing title. Saving an edit never does. */
+  groupPick?: number;
+  own?: Target;
   /**
    * This browser's own queue, in short, as the server lists its player
    * (specs/playback.md#the-queue): its version moves with each change,
@@ -153,6 +159,7 @@ function relist(next: Target[]) {
     listed: true,
     targets: listed.filter((t) => t.id !== remote.self),
     elsewhere: playingElsewhere(),
+    own: listed.find((t) => t.id === remote.self),
     mine: listed.find((t) => t.id === remote.self)?.queue ?? null,
   });
 }
@@ -397,6 +404,7 @@ function receive(message: ServerMessage) {
       break;
     }
     case "profile": {
+      update({ group: undefined, own: undefined, targets: [], elsewhere: null, mine: null });
       disconnectPlayer();
       socketProfile = message.profile;
       // The new profile's targets follow. Until it's known whether this
@@ -501,7 +509,16 @@ function open() {
     disconnectPlayer();
     socket = null;
     listed = [];
-    update({ online: false, listed: false, self: null, targets: [], elsewhere: null, mine: null });
+    update({
+      online: false,
+      listed: false,
+      self: null,
+      targets: [],
+      elsewhere: null,
+      mine: null,
+      own: undefined,
+      group: undefined,
+    });
     dropPending(t("remote:lostConnection"));
     clearTimeout(held);
     held = undefined;
@@ -544,7 +561,16 @@ export function startRemote(given: Handlers): () => void {
     ws?.close(1000);
     listed = [];
     dropPending(t("remote:lostConnection"));
-    update({ online: false, listed: false, self: null, targets: [], elsewhere: null, mine: null });
+    update({
+      online: false,
+      listed: false,
+      self: null,
+      targets: [],
+      elsewhere: null,
+      mine: null,
+      own: undefined,
+      group: undefined,
+    });
   };
 }
 
@@ -563,6 +589,7 @@ function focused() {
  * it checks the sign-in, which this asks it to do now.
  */
 export function profileSwitched() {
+  if (remote.group) update({ group: undefined });
   // A switch we learned through the socket already cleared the old
   // player. Keep plans sent for its new profile during the /me refresh.
   if (socketProfile === profileNow()) {
@@ -667,7 +694,16 @@ export function chooseTarget(target: Target | null, channel = false) {
   } catch {
     // Kept for this page only.
   }
-  update({ chosen });
+  update({ chosen, group: undefined });
+}
+
+export function chooseGroup(group?: Selection) {
+  if (group && remote.chosen) chooseTarget(null);
+  update({ group, groupPick: (remote.groupPick ?? 0) + 1 });
+}
+
+export function refreshChoice(group: Selection) {
+  update({ group });
 }
 
 /**

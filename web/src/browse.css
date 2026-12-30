@@ -447,6 +447,23 @@
   box-shadow: 0 0 0 7px var(--color-night);
 }
 /* ---- Play ---- */
+.play-group,
+.split-play,
+.cast-line {
+  min-width: 0;
+  max-width: 100%;
+}
+.split-play .action:first-child,
+.cast-line span,
+.work-note {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.split-play .play-where,
+.cast-line .link-button {
+  flex: none;
+}
 .play-group {
   display: inline-grid;
   align-self: flex-start;

@@ -118,6 +118,8 @@ function signedIn(more: Record<string, Route> = {}) {
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: me }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/playback/groups": () => ({ status: 200, body: { can_edit: false, devices: [], groups: [] } }),
+    "GET /api/v1/playback/synchronized-sessions": () => ({ status: 200, body: [] }),
     "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
     "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
     "POST /api/v1/play": () => ({ status: 200, body: { ...decision, session: `s${++n}` } }),
@@ -1591,4 +1593,255 @@ test("an ordinary player's explicit mute follows a group handoff and Next withou
   const next = await streaming(incoming);
   expect(next.muted).toBe(true);
   expect(next.volume).toBe(0.09);
+});
+
+const groupsPath = "/api/v1/playback/groups";
+const sessionsPath = "/api/v1/playback/synchronized-sessions";
+const hereDevice = { id: "t-self", name: "Desk", apple_tv: false, available: true, synchronized: true };
+const room = { ...hereDevice, id: "room", name: "Study" };
+const television = { ...room, id: "tv", apple_tv: true, name: "Den" };
+const legacy = { id: "old", name: "Old player", available: true, apple_tv: false };
+const movieNight = { id: "group", name: "Movie night", version: 7, hidden: 0, members: [room, television] };
+const currentSession = {
+  id: "shared",
+  work: "w1",
+  at_ms: 10,
+  position_ms: 600,
+  mode: "play",
+  members: [
+    { target: "room", status: "in_sync" },
+    { target: "tv", status: "in_sync" },
+  ],
+  saved_group: { id: "group", name: "Movie night" },
+};
+
+async function groupMenu(listing: components["schemas"]["DeviceGroups"], more: Record<string, Route> = {}) {
+  const sockets = remoteSockets();
+  const sent = signedIn({
+    ["GET " + groupsPath]: () => ({ status: 200, body: listing }),
+    ...more,
+  });
+  const user = userEvent.setup();
+  const { client } = start("/works/w1");
+  const socket = await connected(sockets, [
+    { ...laptop, id: "room", name: "Study", state: { playing: "idle" } },
+    { ...laptop, id: "tv", name: "Den", kind: "airplay", state: { playing: "idle" } },
+  ]);
+  const press = async (name: string | RegExp) => user.click(await screen.findByRole("button", { name }));
+  await press(/^Casting and remote/);
+  await settled(client);
+  const check = async (name: RegExp) => user.click(await screen.findByRole("checkbox", { name }));
+  return { press, check, user, sent, socket, client };
+}
+
+test("a limited profile can choose timed players in order, including this browser, without saving or sending Play", async () => {
+  let sentStart = false;
+  const { press, check, user, sent, socket } = await groupMenu(
+    { can_edit: false, devices: [hereDevice, room, television, legacy], groups: [movieNight] },
+    {
+      ["POST " + sessionsPath]: () => ({ status: 201, body: currentSession }),
+      ["GET " + sessionsPath]: () => ({
+        status: 200,
+        body: sentStart
+          ? [
+              {
+                ...currentSession,
+                saved_group: null,
+                members: [
+                  { target: "tv", status: "in_sync" },
+                  { target: "t-self", status: "in_sync" },
+                ],
+              },
+            ]
+          : [],
+      }),
+    },
+  );
+  expect(screen.queryByRole("button", { name: "Edit Movie night" })).toBeNull();
+  await press("Select multiple devices");
+  expect(await screen.findByRole("button", { name: "Back to Casting" })).toBe(document.activeElement);
+  expect(screen.queryByText("Old player")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Save group" })).toBeNull();
+  await check(/Den/);
+  await check(/This browser/);
+  await press("Use 2 devices");
+  await user.keyboard("{Escape}");
+  sentStart = true;
+  await press("Play on 2 devices");
+  await vi.waitFor(() =>
+    expect(sent.find((s) => s.route === "POST " + sessionsPath)?.body).toEqual({
+      members: ["tv", "t-self"],
+      work: "w1",
+      start_ms: 0,
+    }),
+  );
+  expect(sent.some((s) => s.route === "POST /api/v1/play")).toBe(false);
+  expect(commands(socket)).toHaveLength(0);
+  expect(await screen.findByRole("button", { name: "Pause on 2 devices" })).toBeTruthy();
+});
+
+test("Back restores the draft and the opener. A taken name stays beside its field. Saving alone does not play", async () => {
+  const listing = { can_edit: true, devices: [hereDevice, room, television], groups: [movieNight] };
+  const { press, check, user, sent } = await groupMenu(listing, {
+    ["POST " + groupsPath]: () => {
+      const saved = { ...movieNight, id: "new-id", name: "Weekends", members: [room, hereDevice] };
+      listing.groups.push(saved);
+      return { status: 201, body: saved };
+    },
+  });
+  await press("Select multiple devices");
+  await check(/Study/);
+  await check(/This browser/);
+  await press("Save group");
+  const field = await screen.findByRole("textbox", { name: "Group name" });
+  expect(document.activeElement).toBe(field);
+  await user.type(field, " MOVIE night ");
+  expect(screen.getByText(/That name is taken/)).toBeTruthy();
+  await user.keyboard("{Escape}");
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Save group" }));
+  await press("Save group");
+  const again = screen.getByRole("textbox", { name: "Group name" });
+  await user.clear(again);
+  await user.type(again, "Weekends{Enter}");
+  const saved = await screen.findByRole("button", { name: /^Weekends/ });
+  await vi.waitFor(() => expect(document.activeElement).toBe(saved));
+  expect(sent.find((s) => s.route === "POST " + groupsPath)?.body).toEqual({
+    name: "Weekends",
+    members: ["room", "t-self"],
+  });
+  expect(sent.some((s) => s.route === "POST " + sessionsPath)).toBe(false);
+});
+
+test("a partial group confirms one available member, keeps its version and never includes a returning player", async () => {
+  const group = { ...movieNight, members: [room, { ...television, available: false }] };
+  const { press, user, sent } = await groupMenu(
+    { can_edit: false, devices: [room, hereDevice], groups: [group] },
+    {
+      ["POST " + sessionsPath]: () => ({ status: 409, body: { code: "conflict", message: "Changed" } }),
+    },
+  );
+  await press(/^Movie night/);
+  expect(await screen.findByText("Offline")).toBeTruthy();
+  await press("Use 1 device");
+  expect(await screen.findByText(/Just this time · 1 device/)).toBeTruthy();
+  await user.keyboard("{Escape}");
+  group.members = [room, television];
+  await press("Play on Movie night");
+  expect(await screen.findByText(/This group changed/)).toBeTruthy();
+  expect(sent.find((s) => s.route === "POST " + sessionsPath)?.body).toEqual({
+    work: "w1",
+    members: ["room"],
+    group: "group",
+    version: 7,
+    start_ms: 0,
+  });
+  expect(sent.some((s) => s.route === "POST /api/v1/play")).toBe(false);
+});
+
+test("editing keeps hidden members, permits offline removal, and confirms deletion by name and version", async () => {
+  const group = { ...movieNight, hidden: 1, members: [room, { ...television, available: false }] };
+  const listing = { can_edit: true, devices: [room, hereDevice], groups: [group] };
+  const { press, check, user, sent } = await groupMenu(listing, {
+    ["PATCH " + groupsPath + "/group"]: () => {
+      const edited = { ...group, members: [room], version: 8 };
+      listing.groups = [edited];
+      return { status: 200, body: edited };
+    },
+    ["DELETE " + groupsPath + "/group"]: () => {
+      listing.groups = [];
+      return { status: 204 };
+    },
+  });
+  await press("Edit Movie night");
+  expect(await screen.findByText(/hidden and stays/)).toBeTruthy();
+  await check(/Den/);
+  await press("Save changes");
+  await press("Edit Movie night");
+  expect(sent.find((s) => s.route.startsWith("PATCH " + groupsPath))?.body).toEqual({
+    version: 7,
+    name: "Movie night",
+    add: [],
+    remove: ["tv"],
+  });
+  await press("Delete group");
+  expect(screen.getByText(/Delete “Movie night”/)).toBeTruthy();
+  await user.keyboard("{Escape}");
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Delete group" }));
+  await press("Delete group");
+  await press("Delete group");
+  await vi.waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Select multiple devices" })),
+  );
+  expect(sent.find((s) => s.route.startsWith("DELETE " + groupsPath))?.url.search).toBe("?version=8");
+});
+
+test("another tab sees the name at startup even after a rename. No queue titles or TV mute without support", async () => {
+  const { press, sent, user, socket } = await groupMenu(
+    { can_edit: false, devices: [room, television, hereDevice], groups: [{ ...movieNight, name: "Weekends" }] },
+    {
+      ["GET " + sessionsPath]: () => ({ status: 200, body: [currentSession] }),
+      ["POST " + sessionsPath + "/shared"]: () => ({ status: 204 }),
+    },
+  );
+  socket.say({
+    type: "target",
+    target: { ...laptop, id: "room", name: "Study", state: { ...laptop.state, volume: { level: 14, muted: false } } },
+  });
+  expect(await screen.findByRole("button", { name: "Pause Heat on Movie night" })).toBeTruthy();
+  await press(/2 devices · In sync/);
+  expect(await screen.findByText(/Sound on TV/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Mute Den" })).toBeNull();
+  await press("Mute Study");
+  await press("Apply changes");
+  await vi.waitFor(() =>
+    expect(commands(socket).at(-1)).toMatchObject({ target: "room", command: { type: "volume", muted: true } }),
+  );
+  socket.say({ type: "done", id: commands(socket).at(-1)!.id });
+  await screen.findByText("Now playing");
+  expect(sent.some((s) => s.route.endsWith("/queue"))).toBe(false);
+  await user.keyboard("{Escape}");
+});
+
+test("replace a playing device only after the new member joins, leaving the saved group alone", async () => {
+  const route = "POST " + sessionsPath + "/shared";
+  let members = currentSession.members;
+  const { press, check, sent } = await groupMenu(
+    { can_edit: false, devices: [room, television, hereDevice], groups: [movieNight] },
+    {
+      ["GET " + sessionsPath]: () => ({ status: 200, body: [{ ...currentSession, members }] }),
+      [route]: (body) => {
+        const { action, target } = body as { action: string; target: string };
+        members =
+          action === "join"
+            ? [...members, { target, status: "catching_up" }]
+            : members.filter((m) => m.target !== target);
+        return { status: 204 };
+      },
+    },
+  );
+  await press(/2 devices · In sync/);
+  await check(/Den/);
+  await check(/This browser/);
+  await press("Apply changes");
+  expect(await screen.findByRole("button", { name: /2 devices · Catching up/ })).toBeTruthy();
+  expect(sent.filter((r) => r.route === route).map((r) => r.body)).toEqual([
+    { action: "join", target: "t-self" },
+    { action: "leave", target: "tv" },
+  ]);
+  expect(sent.some((r) => r.route.startsWith("PATCH " + groupsPath))).toBe(false);
+});
+
+test("losing edit permission while naming a group discards its controls and offers Back", async () => {
+  const listing = { can_edit: true, devices: [room, hereDevice], groups: [movieNight] };
+  const { press, client, sent } = await groupMenu(listing);
+  await press("Edit Movie night");
+  await screen.findByRole("textbox", { name: "Group name" });
+  listing.can_edit = false;
+  await act(() => client.invalidateQueries({ queryKey: ["playback-groups"] }));
+  await screen.findByText(/This group changed/);
+  expect(screen.queryByRole("textbox")).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Back to Casting" }));
+  await press("Back to Casting");
+  expect(screen.queryByRole("button", { name: "Edit Movie night" })).toBeNull();
+  expect(sent.some((r) => r.route.startsWith("PATCH " + groupsPath))).toBe(false);
 });

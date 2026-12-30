@@ -30,7 +30,20 @@ import { CastPin } from "./remote/CastPin";
 import { asSaid, sentence, worded, type Sentence } from "./i18n";
 import { nothingToStop } from "./live/cast";
 import { CastLines, usePlaysThere, type PlaysThere } from "./playsThere";
-import { away, awayName, playsOn, Refused, sendCommand, stoppedFirst, useRemote, type Target } from "./remote/socket";
+import {
+  complete,
+  destinationSession,
+  sessionCommand,
+  deviceCount,
+  selected,
+  selectionName,
+  useGroups,
+  useSessions,
+  type Destination,
+  type Selection,
+} from "./remote/groups";
+import { takingUp } from "./askedAs";
+import { away, awayName, playsOn, Refused, sendCommand, stoppedFirst, useRemote } from "./remote/socket";
 import { useFocusNearby } from "./focusNearby";
 import { ForgetFiles, useUnplayable } from "./forgetFiles";
 import { Button, Icon, Menu, Notice } from "./ui";
@@ -132,7 +145,7 @@ export function usePlayWhere(props: {
   // The player chosen, while it isn't open: Play waits for it, not here.
   const missing = awayName(remote);
   const why = away(remote);
-  const where = on?.name ?? missing;
+  const where = remote.group ? selectionName(remote.group) : (on?.name ?? missing);
   // A download kept here plays here when Bosh can't be reached or away from home; casting always streams.
   const kept = useKeptHere(props.work);
   const reachable = useReachable();
@@ -142,22 +155,25 @@ export function usePlayWhere(props: {
   // where Play goes.
   // Worded as it's drawn, so a change of language redraws it.
   const [said, say] = useState<Said>({ to: "", words: null });
-  const to = on?.id ?? missing ?? "";
+  const to = remote.group ? selectionName(remote.group) : (on?.id ?? missing ?? "");
   const setSaid = (words: Sentence | null, seen?: Said["seen"]) => say({ to, words, seen });
   // Where it plays now, the device Play goes to among them.
   const plays = usePlaysThere(props.work);
-  const there = plays.find(({ target }) => target.id === on?.id) ?? null;
+  const { sessions } = useSessions();
+  const destination = remote.group || on ? destinationSession(sessions, remote) : undefined;
+  const there = plays.find(({ target }) => target.id === (destination?.id ?? on?.id)) ?? null;
   // Once it no longer plays there, that it does isn't said.
   const isThere = !!there;
   useEffect(() => {
     if (isThere) return () => say((was) => (was.seen === "elsewhere" ? { to: "", words: null } : was));
   }, [isThere]);
   /** Has a device that plays it pause, go on or stop; `done` is said once it has, or why it hasn't. */
-  const tell = (target: Target, type: "pause" | "resume" | "stop", done: Sentence) => {
+  const tell = (target: Destination, type: "pause" | "resume" | "stop", done: Sentence) => {
     setSaid(null);
     const said = () => setSaid(done, "never");
-    sendCommand(target.id, { type }).then(said, (failed: Error) =>
-      type === "stop" && nothingToStop(failed) ? said() : setSaid(asSaid(failed.message)),
+    (target.session ? sessionCommand(client, target.id, type) : sendCommand(target.id, { type })).then(
+      said,
+      (failed: Error) => (type === "stop" && nothingToStop(failed) ? said() : setSaid(asSaid(failed.message))),
     );
   };
   /** Pauses it on the device Play goes to, or has it go on there. */
@@ -169,7 +185,7 @@ export function usePlayWhere(props: {
       sentence((t) => (paused ? t("player:play.playingOn", words) : t("player:play.pausedOn", words))),
     );
   };
-  const stop = (target: Target) =>
+  const stop = (target: Destination) =>
     tell(
       target,
       "stop",
@@ -188,8 +204,8 @@ export function usePlayWhere(props: {
    * doesn't (the stream then here); `work` is what plays, where that's
    * known only once Play is pressed (a show's next episode).
    */
-  const start = (start_ms?: number, here = false, way: PlaysFrom = from, work = props.work) => {
-    if (way === "downloaded" && kept) {
+  const start = (start_ms?: number, here = false, way: PlaysFrom = from, work = props.work, shortcut?: Selection) => {
+    if (!shortcut && way === "downloaded" && kept) {
       setSaid(null);
       const at = start_ms ?? downloads?.resumeMs;
       // With no place on the page, whether one kept here is passed by is as the last check-in said.
@@ -220,6 +236,29 @@ export function usePlayWhere(props: {
     }
     const choice = props.choice ?? {};
     const follows = props.show === undefined ? {} : { from: { kind: "show" as const, id: props.show } };
+    const group = shortcut ?? (!here ? remote.group : undefined);
+    if (group) {
+      const name = selectionName(group);
+      const title = props.title;
+      const round = takingUp();
+      setSaid(sentence((t) => t("player:play.startingOn", { title, name })));
+      void import("./remote/startGroup")
+        .then((m) => {
+          if (round !== takingUp()) return;
+          return m.startGroup(client, group, { work, start_ms, ...follows });
+        })
+        .then(
+          (live) =>
+            live &&
+            round === takingUp() &&
+            setSaid(
+              sentence((t) => t("player:play.playingOn", { title, name })),
+              "elsewhere",
+            ),
+          (failed: Error) => round === takingUp() && setSaid(asSaid(failed.message)),
+        );
+      return;
+    }
     if (why && !here) {
       // As the remote was: worded again from it as it's drawn.
       const was = remote;
@@ -348,6 +387,7 @@ export function PlayButton(props: {
     lines: true,
     downloads: { away, resumeMs: props.resume?.position_ms, inTurn: props.inTurn },
   });
+  const groups = useGroups(props.available, open).data?.groups.filter(complete) ?? [];
   const downloaded = from === "downloaded";
   // Playable: a copy on the server, or the download Play plays; the ▾ also offers a download kept here.
   const plays = props.available || downloaded;
@@ -377,7 +417,7 @@ export function PlayButton(props: {
   const label = downloaded
     ? t("play.verbDownloaded", { verb })
     : where
-      ? t("play.verbOn", { verb: does ?? verb, where })
+      ? t("play.verbOn", { verb: does ?? verb, where: pauses?.target.name ?? where })
       : verb;
   const below = use(BelowActions);
   const why = !plays && (
@@ -399,7 +439,7 @@ export function PlayButton(props: {
   );
   return (
     <div className={props.onArt ? "play-group on-art" : "play-group"}>
-      <span className="split-play" data-alternatives={where || kept ? "" : undefined}>
+      <span className="split-play" data-alternatives={where || kept || groups.length ? "" : undefined}>
         <button
           ref={main}
           type="button"
@@ -450,7 +490,7 @@ export function PlayButton(props: {
             }}
           >
             <Icon name="restart" />
-            <span>
+            <span className="min-w-0 wrap-anywhere">
               {t("play.fromStart")}
               <small>
                 {downloaded ? t("play.downloadedHere") : where ? t("play.onWhere", { where }) : t("play.hereInBrowser")}
@@ -458,6 +498,23 @@ export function PlayButton(props: {
             </span>
           </button>
         )}
+        {groups.map((group) => (
+          <button
+            type="button"
+            key={group.id}
+            onClick={() => {
+              setOpen(false);
+              more.current?.focus();
+              start(resume ? undefined : 0, false, "stream", props.work, selected(group));
+            }}
+          >
+            <Icon name="screens" />
+            <span className="min-w-0 wrap-anywhere">
+              {t("play.verbOn", { verb, where: group.name })}
+              <small>{deviceCount(group.members.length)}</small>
+            </span>
+          </button>
+        ))}
         {/* Stream only while Bosh can be reached, and a copy there plays. */}
         {kept && (!downloaded || (reachable && props.available)) && (
           <OtherWay

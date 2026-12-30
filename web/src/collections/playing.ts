@@ -16,6 +16,7 @@ import { noAnswer, type WorkInfo } from "../api";
 import { readPressed } from "../queries";
 import { t } from "../i18n";
 import type { Opened } from "../player/store";
+import { takingUp } from "../askedAs";
 import { away, currentRemote, playsOn, sendCommand, stoppedFirst } from "../remote/socket";
 import { showQuery } from "../shows/progress";
 
@@ -84,6 +85,21 @@ export function usePlayList() {
    */
   const start = async (id: string, title: string, opened: Pick<Opened, "start_ms" | "from" | "then">) => {
     const remote = currentRemote();
+    if (remote.group) {
+      const round = takingUp();
+      const { startGroup } = await import("../remote/startGroup");
+      if (round !== takingUp()) return;
+      const session = await startGroup(client, remote.group, {
+        work: id,
+        start_ms: opened.start_ms,
+        from: opened.from,
+      });
+      if (session && opened.then && round === takingUp()) {
+        const { change } = await import("../queue/data");
+        if (round === takingUp() && session.queue_version != null) await change.follow(session.id, opened.then);
+      }
+      return;
+    }
     const why = away(remote);
     if (why) throw new Error(why);
     const target = playsOn(remote);
