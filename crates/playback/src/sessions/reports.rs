@@ -63,6 +63,7 @@ impl Playback {
             if session.ended.is_some() {
                 return Err(PlayError::Gone);
             }
+            let queue = session.together.map_or(id, |b| b.group);
             let since = now.saturating_sub(session.last_report);
             let position = match session.duration {
                 Some(duration) => report.position_ms.clamp(0, duration),
@@ -106,7 +107,7 @@ impl Playback {
                 // What's next is named on reports kept, at most one a
                 // second, as working it out reads the catalog.
                 if report.touched {
-                    state.queues.touched(id);
+                    state.queues.touched(queue);
                 }
                 break 'report (false, Vec::new(), None, None, answer, false);
             }
@@ -167,7 +168,7 @@ impl Playback {
             let first_play = report.state == PlayState::Playing && !std::mem::replace(&mut session.played, true);
             let mut ended: Vec<Ended> = Vec::new();
             if touched {
-                state.queues.touched(id);
+                state.queues.touched(queue);
             }
             if report.state == PlayState::Stopped {
                 ended.extend(end(&mut state, id, now));

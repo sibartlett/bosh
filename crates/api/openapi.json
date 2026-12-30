@@ -21841,6 +21841,16 @@
               }
             }
           },
+          "410": {
+            "description": "The synchronized reservation ended during startup",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`not_playable`: no copy plays on this device; `details.reasons` says why",
             "content": {

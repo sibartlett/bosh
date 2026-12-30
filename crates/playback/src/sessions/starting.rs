@@ -362,6 +362,7 @@ impl Playback {
         let now = self.now();
         let session = Session {
             together: None,
+            reserved_before_start: 0,
             follower: false,
             id: self.inner.context.new_id(),
             key: self.new_key(),

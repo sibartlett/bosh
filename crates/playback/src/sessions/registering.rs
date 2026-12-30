@@ -173,6 +173,13 @@ impl Playback {
                     } else {
                         // An independent play also supersedes a preparation
                         // still waiting for the device's first request.
+                        if state
+                            .slots
+                            .values()
+                            .any(|slot| slot.who == who && slot.order > session.reserved_before_start)
+                        {
+                            return Err(NotHeld::Refused(PlayError::Gone));
+                        }
                         state.slots.retain(|_, slot| slot.who != who || slot.session.is_some());
                     }
                     let named = [replaces, request.queued.queue_from, request.carries];
@@ -286,6 +293,9 @@ impl Playback {
                             played.queue_kept = state.queues.take_over(takeover, now, || self.new_id());
                         }
                     }
+                    let keep = request.keep_previous
+                        && (session.together.is_none()
+                            || super::counts::fits_alongside(&state, session.method, conversions));
                     let mut ended = Vec::new();
                     for old in replaced {
                         // The one it replaces, on this device, plays on while
@@ -293,7 +303,9 @@ impl Playback {
                         // its Automatic is this one's now.
                         match state.sessions.get_mut(&old) {
                             Some(kept)
-                                if request.keep_previous && Some(old) == replaces && kept.device == who.device =>
+                                if keep
+                                    && (Some(old) == replaces || session.together.is_some())
+                                    && kept.device == who.device =>
                             {
                                 let until = kept.kept.map_or(now + KEPT_FOR, |(_, until)| until);
                                 // Its Automatic stays, unused, for a request

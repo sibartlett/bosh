@@ -363,6 +363,9 @@ async fn silence_expires_without_playing_the_wait_into_history() {
     b.read("playing", 2000, 91200).await;
     s.clock.advance(Duration::from_secs(30));
     assert_eq!(sessions(&s, "sam").await[0]["members"][0]["status"], "waiting");
+    let who = targets::Who { account: SAM.account, profile: SAM.profile };
+    s.api.targets().send(&who, b.id.parse().unwrap(), targets::Command::Pause).await.unwrap();
+    assert_eq!(sessions(&s, "sam").await[0]["mode"], "pause");
     s.clock.advance(Duration::from_secs(60));
     assert_eq!(sessions(&s, "sam").await, json!([]));
     a.expect("stop").await;
@@ -389,6 +392,7 @@ async fn silence_expires_without_playing_the_wait_into_history() {
 async fn a_replacement_keeps_the_ticket_but_invalidates_the_previous_readings() {
     let s = setup().await;
     let (mut a, mut b, _) = pair(&s, "sam").await;
+    a.read("ready", 0, 0).await;
     let mut retry = a.body();
     retry["replaces"] = a.playback.clone();
     let (status, new) = call(&s, "sam", "POST", "/api/v1/play", Some(retry.clone())).await;
@@ -397,10 +401,86 @@ async fn a_replacement_keeps_the_ticket_but_invalidates_the_previous_readings() 
     assert_eq!(call(&s, "sam", "POST", "/api/v1/play", Some(retry)).await.0, 404);
     a.read("failed", 0, 0).await;
     assert_eq!(sessions(&s, "sam").await[0]["members"].as_array().unwrap().len(), 2);
+    b.read("ready", 0, 0).await;
+    assert_eq!(sessions(&s, "sam").await[0]["mode"], "prepare");
     a.playback = new["session"].clone();
-    ready(&mut a, &mut b, 0).await;
+    a.read("ready", 0, 0).await;
+    a.until("mode", json!("play")).await;
     s.clock.advance(Duration::from_secs(1));
     a.read("failed", 1000, 0).await;
     assert_eq!(sessions(&s, "sam").await[0]["members"].as_array().unwrap().len(), 1);
     assert_eq!(sessions(&s, "sam").await[0]["mode"], "play");
+}
+
+#[tokio::test]
+async fn a_failed_late_seek_does_not_stall_the_others_again() {
+    let s = setup().await;
+    let (mut a, mut b, _) = pair(&s, "sam").await;
+    a.read("ready", 0, 0).await;
+    s.clock.advance(Duration::from_secs(10));
+    assert_eq!(sessions(&s, "sam").await[0]["mode"], "play");
+    a.until("mode", json!("play")).await;
+    s.clock.advance(Duration::from_secs(1));
+    a.read("playing", 11000, 90200).await;
+    b.read("ready", 11000, 90000).await;
+    b.until("mode", json!("play")).await;
+    b.read("buffering", 11000, 90000).await;
+    b.until("mode", json!("prepare")).await;
+    assert_eq!(sessions(&s, "sam").await[0]["mode"], "play");
+}
+
+#[tokio::test]
+async fn next_resumes_the_queue_owners_film_and_remotes_address_the_queue() {
+    let s = setup().await;
+    let previous = json!({"work":s.films[1],"device":Uuid::from_u128(88),"profile":crate::queue::browser()});
+    let (_, played) = call(&s, "sam", "POST", "/api/v1/play", Some(previous)).await;
+    let path = format!("/api/v1/playback/{}/report", played["session"].as_str().unwrap());
+    let stop = json!({"state":"stopped","position_ms":98500});
+    assert_eq!(call(&s, "sam", "POST", &path, Some(stop)).await.0, 200);
+    let (mut a, b, id) = pair(&s, "sam").await;
+    let who = targets::Who { account: SAM.account, profile: SAM.profile };
+    assert_eq!(s.api.targets().session_of(&who, b.id.parse().unwrap()), Some(id.parse().unwrap()));
+    let queue = format!("/api/v1/playback/{id}/queue");
+    let add = json!({"works":[s.films[1]],"at":"last"});
+    assert_eq!(call(&s, "sam", "POST", &queue, Some(add)).await.0, 200);
+    assert_eq!(control(&s, "sam", &id, json!({"action":"next"})).await, 204);
+    a.until("work", json!(s.films[1])).await;
+    assert_eq!(a.plan["position_ms"], 98500);
+}
+
+#[tokio::test]
+async fn failed_handoff_keeps_an_independent_stream_and_its_queue() {
+    let s = setup().await;
+    let previous = json!({"work":s.films[1],"device":Uuid::from_u128(11),"profile":crate::queue::browser()});
+    let (_, played) = call(&s, "sam", "POST", "/api/v1/play", Some(previous)).await;
+    let old = played["session"].as_str().unwrap();
+    let queue = format!("/api/v1/playback/{old}/queue");
+    let add = json!({"works":[s.films[2]],"at":"last"});
+    assert_eq!(call(&s, "sam", "POST", &queue, Some(add)).await.0, 200);
+    let (mut a, mut b, _) = pair(&s, "sam").await;
+    a.read("failed", 0, 0).await;
+    b.read("failed", 0, 0).await;
+    assert_eq!(sessions(&s, "sam").await, json!([]));
+    let report = format!("/api/v1/playback/{old}/report");
+    assert_eq!(call(&s, "sam", "POST", &report, Some(json!({"state":"playing","position_ms":2000}))).await.0, 200);
+    let (_, q) = call(&s, "sam", "GET", &queue, None).await;
+    assert_eq!(q["now"]["work"], json!(s.films[1]));
+    assert_eq!(q["next"][0]["work"], json!(s.films[2]));
+}
+
+#[tokio::test]
+async fn a_lost_play_response_can_be_retried_and_a_small_clock_lead_is_clamped() {
+    let s = setup().await;
+    let (mut a, mut b, _) = pair(&s, "sam").await;
+    let (status, played) = call(&s, "sam", "POST", "/api/v1/play", Some(a.body())).await;
+    assert_eq!(status, 200, "{played}");
+    assert_ne!(played["session"], a.playback);
+    a.playback = played["session"].clone();
+    a.read("ready", 50, 90000).await;
+    b.read("ready", 0, 90000).await;
+    a.until("mode", json!("play")).await;
+    assert_eq!(a.plan["at_ms"], 800);
+    s.clock.advance(Duration::from_secs(1));
+    a.read("playing", 1050, 90200).await;
+    a.until("status", json!("catching_up")).await;
 }

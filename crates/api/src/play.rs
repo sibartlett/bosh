@@ -780,6 +780,7 @@ impl Decision {
         (status = 400, description = "The body isn't a play request", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "No such work, or one the profile doesn't see", body = ApiError),
+        (status = 410, description = "The synchronized reservation ended during startup", body = ApiError),
         (status = 422, description = "`not_playable`: no copy plays on this device; `details.reasons` says why", body = ApiError),
         (status = 429, description = "`limit_reached`: a stream or conversion limit (`no_conversion`: the profile's limits allow none, and no copy plays as it is); `details.limit` names it and `details.sessions` the profile's own sessions holding it. Or `too_many_requests`", body = ApiError),
         (status = 503, description = "Every copy is offline, or a stream is needed and the transcoder isn't running", body = ApiError),
@@ -1418,7 +1419,7 @@ fn gone() -> Response {
 }
 
 /// "This can't play now", and why.
-fn can_t_play_now(why: Unplayable) -> Text {
+pub(crate) fn can_t_play_now(why: Unplayable) -> Text {
     Text::new("play.unavailable").with_words("why", Text::new(why.words()))
 }
 

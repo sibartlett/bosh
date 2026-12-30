@@ -70,6 +70,9 @@ impl Playback {
         let ended: Vec<Ended> = {
             let now = self.now();
             let mut state = self.state();
+            // A channel taking the device also supersedes a group play
+            // that has yet to acquire its media session.
+            state.slots.retain(|_, s| s.session.is_some() || s.who.profile != profile || s.who.device != device);
             let playing: Vec<Uuid> = state
                 .sessions
                 .values()
@@ -178,6 +181,13 @@ pub(super) fn end(state: &mut State, id: Uuid, now: Duration) -> Option<Ended> {
     let session = state.sessions.get_mut(&id).filter(|s| s.ended.is_none())?;
     session.ended = Some(now);
     if let Some(binding) = session.together {
+        if !session.played {
+            // A failed synchronized handoff gives the previous play back
+            // to its device, including its ordinary expiry rules.
+            for previous in state.sessions.values_mut().filter(|s| s.kept.is_some_and(|(by, _)| by == id)) {
+                previous.kept = None;
+            }
+        }
         binding.ended(state, id);
     }
     let session = state.sessions.get_mut(&id)?;

@@ -90,6 +90,16 @@ fn now(state: &AppState) -> i64 {
 fn conflict() -> ApiError {
     ApiError::new(ErrorCode::Conflict, "groups.sessionChanged")
 }
+fn play_error(error: playback::PlayError) -> ApiError {
+    match error {
+        playback::PlayError::NotFound => ApiError::not_found(),
+        playback::PlayError::Unavailable(reason) => {
+            ApiError::new(ErrorCode::Unavailable, crate::play::can_t_play_now(reason))
+        }
+        other => failed(other),
+    }
+}
+
 fn invalid() -> ApiError {
     ApiError::invalid("members", "groups.invalidMembers")
 }
@@ -174,7 +184,7 @@ pub(crate) async fn list(
     };
     let works: Vec<_> = visible.iter().map(|s| s.work).collect();
     let seen = state.catalog.sees_all(&access, &works).await.map_err(failed)?;
-    visible.retain(|s| seen.contains(&s.work));
+    visible.retain(|s| !s.members.is_empty() && seen.contains(&s.work));
     visible.sort_by_key(|g| g.id);
     Ok(Json(visible))
 }
@@ -207,7 +217,7 @@ pub(crate) async fn start(
             body.from.map(Into::into),
         )
         .await
-        .map_err(|_| ApiError::not_found())?;
+        .map_err(play_error)?;
     match (body.group, body.version) {
         (None, None) => {}
         (Some(group), Some(version)) => {
@@ -232,25 +242,26 @@ pub(crate) async fn start(
     // players in a previous session. A different profile must leave first.
     if groups.values().any(|g| {
         g.account == viewer.account
-            && g.players.iter().any(|p| body.members.contains(&p.target) && p.who.profile != viewer.profile)
+            && g.players
+                .iter()
+                .any(|p| body.members.contains(&p.target) && (p.who.profile != viewer.profile || p.replacing.is_some()))
     }) {
         return Err(conflict());
+    }
+    let mut group = Group::new(id, viewer.account, owner, body.work, play.duration, play.position, at);
+    let position = play.position;
+    group.reference = Some((play.copy, play.resume));
+    playback.start_group_queue(play, None);
+    for (target, link) in selection {
+        group.add(playback, viewer.profile, target, link, at);
     }
     groups.retain(|_, g| {
         if g.account != viewer.account {
             return true;
         }
-        for target in &body.members {
-            g.remove(playback, *target, at, false);
-        }
+        g.stage(playback, &group, at);
         g.tick(playback, at)
     });
-    let mut group = Group::new(id, viewer.account, owner, body.work, play.duration, play.position, at);
-    let position = play.position;
-    playback.start_group_queue(play, None);
-    for (target, link) in selection {
-        group.add(playback, viewer.profile, target, link, at);
-    }
     group.hold(position, false, at);
     group.tick(playback, at);
     let info = group.info(playback, viewer.profile, at);
@@ -273,11 +284,17 @@ pub(crate) async fn control(
 ) -> Result<StatusCode, ApiError> {
     let viewer = viewer(&state, &headers).await?;
     let Path(id) = path.map_err(|_| ApiError::not_found())?;
-    act(&state, viewer, id, body.map_err(malformed)?.0, None).await?;
+    act(&state, viewer, id, body.map_err(malformed)?.0, Origin::Control).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, ended: Option<u64>) -> Result<(), ApiError> {
+enum Origin {
+    Control,
+    Remote(u64),
+    Ended(u64),
+}
+
+async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin: Origin) -> Result<(), ApiError> {
     let playback = playback(state)?;
     let (epoch, work, owner, profiles) = {
         let mut groups = state.together.lock();
@@ -287,7 +304,8 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, ended:
         let g = groups.get(&id).filter(|g| g.account == viewer.account).ok_or_else(ApiError::not_found)?;
         (g.epoch, g.work, g.owner, g.players.iter().map(|p| p.who.profile).collect::<HashSet<_>>())
     };
-    if ended.is_some_and(|e| e != epoch) {
+    let automatic = matches!(origin, Origin::Ended(_));
+    if matches!(origin, Origin::Remote(e) | Origin::Ended(e) if e != epoch) {
         return Err(conflict());
     }
     if !matches!(action, Control::Stop | Control::Pause | Control::Resume)
@@ -300,7 +318,7 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, ended:
     if matches!(action, Control::Next) {
         let version = playback.group_queue_version(id).ok_or_else(conflict)?;
         let following = playback.whats_next(id).await;
-        if let Some(n) = following.filter(|n| ended.is_none() || n.autoplay) {
+        if let Some(n) = following.filter(|n| !automatic || n.autoplay) {
             let owner_access = access(state, owner.profile).await?;
             for profile in profiles {
                 let rights =
@@ -309,12 +327,10 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, ended:
                     unavailable.insert(profile);
                 }
             }
-            let play = playback
-                .group_play(id, owner, n.entry.work, owner_access, Some(0), None)
-                .await
-                .map_err(|_| conflict())?;
+            let play =
+                playback.group_play(id, owner, n.entry.work, owner_access, None, None).await.map_err(play_error)?;
             next = Some((play, n.entry.work, n.entry.id, version));
-        } else if ended.is_none() {
+        } else if !automatic {
             return Err(conflict());
         }
     }
@@ -334,7 +350,7 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, ended:
         Control::Pause if !g.paused() => g.hold(position, true, at),
         Control::Resume if g.paused() => g.hold(position, false, at),
         Control::Pause | Control::Resume => {}
-        Control::Seek { position_ms } => g.hold(position_ms.max(0), g.paused(), at),
+        Control::Seek { position_ms } => g.seek(playback, position_ms.max(0), at),
         Control::Join { target } => {
             if g.players.len() >= 10 {
                 return Err(invalid());
@@ -351,8 +367,8 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, ended:
         }
         Control::Stop | Control::Next => {
             if let Some((play, work, entry, version)) = next {
-                let duration = play.duration;
-                if !playback.start_group_queue(play, Some((entry, version, ended.is_some()))) {
+                let (duration, start, reference) = (play.duration, play.position, (play.copy, play.resume));
+                if !playback.start_group_queue(play, Some((entry, version, automatic))) {
                     return Err(conflict());
                 }
                 let out: Vec<_> =
@@ -360,7 +376,8 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, ended:
                 for target in out {
                     g.remove(playback, target, at, true);
                 }
-                g.change_title(playback, work, duration, at);
+                g.reference = Some(reference);
+                g.change_title(playback, work, duration, start, at);
             } else {
                 for p in g.players.drain(..) {
                     p.stop(playback, at, false);
@@ -368,20 +385,26 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, ended:
             }
         }
     }
-    if ended.is_none() {
+    if !automatic {
         playback.queue_touched_session(id);
     }
     tick(&mut groups, playback, id, at);
     Ok(())
 }
 
-pub(crate) async fn reading(state: &AppState, viewer: Viewer, link: &SyncLink, reading: SyncReading) {
+pub(crate) async fn reading(state: &AppState, viewer: Viewer, link: &SyncLink, mut reading: SyncReading) {
     let Some(playback) = state.playback.get() else { return };
     let id = reading.session;
     let epoch = {
         let mut groups = state.together.lock();
         let at = now(state);
         let Some(g) = groups.get_mut(&id).filter(|g| g.account == viewer.account) else { return };
+        // Asymmetric round trips can put the estimated clock slightly
+        // ahead. Never project a reading into the future.
+        if reading.at_ms > at.saturating_add(100) {
+            return;
+        }
+        reading.at_ms = reading.at_ms.min(at);
         let ended = g.read(playback, link, &reading, at);
         let epoch = g.epoch;
         tick(&mut groups, playback, id, at);
@@ -390,17 +413,29 @@ pub(crate) async fn reading(state: &AppState, viewer: Viewer, link: &SyncLink, r
         }
         epoch
     };
-    let _ = act(state, viewer, id, Control::Next, Some(epoch)).await;
+    if act(state, viewer, id, Control::Next, Origin::Ended(epoch)).await.is_err() {
+        // A failed lookup, an unreachable next title or a concurrent
+        // queue edit mustn't leave the clock playing past the end.
+        let mut groups = state.together.lock();
+        let at = now(state);
+        if let Some(g) = groups.get_mut(&id).filter(|g| g.epoch == epoch) {
+            for p in g.players.drain(..) {
+                p.stop(playback, at, false);
+            }
+            tick(&mut groups, playback, id, at);
+        }
+    }
 }
 
 /// Transport commands from an existing remote operate on the whole group.
 /// Volume and tracks remain local. An ordinary Play is a device handoff.
-pub(crate) async fn remote(
-    state: &AppState,
-    viewer: Viewer,
+pub(crate) fn remote(
+    state: AppState,
+    from: targets::Who,
     target: Uuid,
     command: &Command,
-) -> Option<Result<(), ApiError>> {
+) -> Option<impl Future<Output = Result<(), targets::TargetError>> + Send + 'static> {
+    let viewer = Viewer { account: from.account, profile: from.profile, admin: false };
     let action = match command {
         Command::Pause => Control::Pause,
         Command::Resume => Control::Resume,
@@ -410,14 +445,20 @@ pub(crate) async fn remote(
         Command::Stop => Control::Stop,
         _ => return None,
     };
-    let id = state
-        .together
-        .lock()
-        .values()
-        .find(|g| {
-            g.account == viewer.account
-                && g.players.iter().any(|p| p.target == target && p.who.profile == viewer.profile)
-        })?
-        .id;
-    Some(act(state, viewer, id, action, None).await)
+    let playback = state.playback.get()?;
+    let (id, epoch) = {
+        let mut groups = state.together.lock();
+        let at = now(&state);
+        let id = groups.values().find(|g| g.account == from.account && g.has(from.profile, target))?.id;
+        tick(&mut groups, playback, id, at);
+        let g = groups.get(&id).filter(|g| g.has(from.profile, target))?;
+        (id, g.epoch)
+    };
+    Some(async move {
+        act(&state, viewer, id, action, Origin::Remote(epoch)).await.map_err(|e| match e.code {
+            ErrorCode::NotFound => targets::TargetError::NotFound,
+            ErrorCode::Conflict => targets::TargetError::Busy,
+            _ => targets::TargetError::Refused,
+        })
+    })
 }

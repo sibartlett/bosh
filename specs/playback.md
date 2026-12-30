@@ -1671,8 +1671,12 @@ it or **Edit** to rename it, change its devices or delete it.
   and status ([api.md](api.md#remote-control)).
 
 The server uses the longest reported startup delay plus 100 ms, with
-a lead of 500 ms to 5 seconds. It accepts position readings up to two
-seconds old. For household timing it also corrects smaller gaps after
+a lead of 500 ms to 5 seconds. The first ready player in selection
+order sets the duration and file for the group from its actual copy.
+If that changes the resume point, the players prepare again. A late
+player catches up on its own until it reports playback. The server
+accepts position readings up to two seconds old and allows a clock
+estimate up to 100 ms ahead. For household timing it also corrects smaller gaps after
 two readings on the same side of the clock, aiming for each device
 within 10 ms. It requires fresh readings at normal speed throughout
 three seconds before reporting the group in sync. A silent player

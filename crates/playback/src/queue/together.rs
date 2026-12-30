@@ -1,13 +1,15 @@
 //! A shared queue stays with the group id through a skip, a track
 //! change, and the departure of its first device.
 
-use super::{Access, EntryKind, Playback, QueueError, QueueKind, SourceRef, Takeover};
-use crate::Who;
+use super::{Access, EntryKind, Playback, QueueKind, SourceRef, Takeover};
+use crate::{PlayError, Unplayable, Who};
 use uuid::Uuid;
 
 pub struct GroupPlay {
     takeover: Takeover,
     pub position: i64,
+    pub resume: bool,
+    pub copy: Uuid,
     pub duration: Option<i64>,
 }
 
@@ -34,16 +36,22 @@ impl Playback {
         access: Access,
         start: Option<i64>,
         source: Option<SourceRef>,
-    ) -> Result<GroupPlay, QueueError> {
-        let work = self.inner_catalog().work_to_play(&access, work).await?.ok_or(QueueError::NotFound)?;
-        let copy = work.copies.iter().find(|c| c.reachable()).ok_or(QueueError::NotFound)?;
+    ) -> Result<GroupPlay, PlayError> {
+        let work = self.inner_catalog().work_to_play(&access, work).await?.ok_or(PlayError::NotFound)?;
+        let copy = work.copies.iter().find(|c| c.reachable()).ok_or(PlayError::Unavailable(Unplayable::Offline))?;
         if !matches!(work.kind.as_str(), "movie" | "episode" | "extra" | "video") {
-            return Err(QueueError::NotQueueable);
+            return Err(PlayError::NotFound);
         }
         let duration = copy.duration.filter(|d| *d > 0);
-        let position = self.start_at(who, &work, copy, duration, start).await.map_err(|_| QueueError::NotFound)?;
+        let start = if start.is_none() && work.kind == "episode" && self.group_queue_version(group).is_some() {
+            self.flush_group(group, who.profile).await;
+            self.inner_catalog().begins_in_turn(&access, who.profile, work.id).await?.then_some(0)
+        } else {
+            start
+        };
+        let position = self.start_at(who, &work, copy, duration, start).await?;
         let from = match source {
-            Some(source) => Some(self.source_title(who.profile, &access, source).await.ok_or(QueueError::NotFound)?),
+            Some(source) => Some(self.source_title(who.profile, &access, source).await.ok_or(PlayError::NotFound)?),
             None if work.kind == "episode" => self.own_show(who.profile, &access, work.id).await,
             None => None,
         };
@@ -64,11 +72,11 @@ impl Playback {
             app: false,
             extra: work.kind == "extra",
             at_ms: self.wall_ms(),
-            anew: position == 0,
+            anew: position < catalog::RESUME_AFTER_MS,
             from_sessions: vec![],
             waited_for: None,
         };
-        Ok(GroupPlay { takeover, position, duration })
+        Ok(GroupPlay { takeover, position, duration, resume: start.is_none(), copy: copy.id })
     }
 
     /// Take the first player's queue, or consume exactly the entry that
@@ -76,8 +84,11 @@ impl Playback {
     pub fn start_group_queue(&self, play: GroupPlay, next: Option<(Uuid, u64, bool)>) -> bool {
         let mut take = play.takeover;
         let group = take.session;
-        if next.is_none() {
-            take.from_sessions.extend(self.live_session(take.profile, take.device));
+        if next.is_none()
+            && let Some(previous) = self.live_session(take.profile, take.device)
+        {
+            take.anew &= !self.carries_work(previous, take.work);
+            take.from_sessions.push(previous);
         }
         let mut state = self.queues();
         if let Some((entry, version, automatic)) = next {
@@ -90,12 +101,49 @@ impl Playback {
             take.entry = Some(entry);
             take.autoplayed = automatic;
         }
+        if next.is_none() && !take.from_sessions.is_empty() {
+            // Keep the live queue intact until a replacement actually plays.
+            state.queues.take_over_once_it_plays(take, self.now_elapsed());
+            return true;
+        }
         state.queues.take_over(take, self.now_elapsed(), || self.new_id());
         if let Some(queue) = state.queues.of_mut(group) {
             queue.shared = true;
             queue.before.clear();
         }
         true
+    }
+
+    pub fn group_started(&self, group: Uuid, profiles: Vec<Uuid>) {
+        let mut state = self.queues();
+        if state.queues.plays(group, || self.new_id())
+            && let Some(queue) = state.queues.of_mut(group)
+        {
+            queue.shared = true;
+            queue.before.clear();
+            queue.group = profiles.into_iter().filter(|p| *p != queue.profile).collect();
+            queue.group.sort_unstable();
+            queue.group.dedup();
+        }
+    }
+
+    /// The first ready player's actual copy can differ from the provisional
+    /// one. Update both the shared file and any pending handoff.
+    pub fn group_copy(&self, group: Uuid, duration: Option<i64>, with: Vec<Uuid>) {
+        let mut state = self.queues();
+        if let Some(queue) = state.queues.of_mut(group) {
+            if let Some(now) = queue.now.as_mut() {
+                now.duration_ms = duration;
+                if let Some(source) = queue.source.as_mut().filter(|s| s.last.is_some_and(|(id, _)| id == now.work)) {
+                    source.last_with.clone_from(&with);
+                }
+            }
+            queue.passes_over(with);
+            queue.changed();
+        } else if let Some((take, _)) = state.queues.waiting.iter_mut().find(|(t, _)| t.session == group) {
+            take.duration_ms = duration;
+            take.with = with;
+        }
     }
 
     pub fn group_queue_version(&self, group: Uuid) -> Option<u64> {

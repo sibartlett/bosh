@@ -15,10 +15,14 @@ pub(super) struct Binding {
 }
 
 pub(super) struct Slot {
+    pub order: u64,
     group: Uuid,
     pub who: Who,
     work: Uuid,
     pub session: Option<Uuid>,
+    resume: bool,
+    provisional: Option<Uuid>,
+    loaded: Option<(i64, Option<i64>, Option<Vec<Uuid>>)>,
     pub position: i64,
     pub state: PlayState,
 }
@@ -36,6 +40,7 @@ impl Binding {
             return false;
         }
         slot.session = Some(id);
+        slot.loaded = None;
         true
     }
 
@@ -75,16 +80,70 @@ impl Binding {
 }
 
 impl Playback {
+    pub(crate) fn carries_work(&self, id: Uuid, work: Uuid) -> bool {
+        self.state().sessions.get(&id).is_some_and(|s| s.work == work && s.ended.is_none())
+    }
+
+    pub(crate) async fn flush_group(&self, group: Uuid, profile: Uuid) {
+        let writer = self
+            .state()
+            .sessions
+            .values()
+            .find(|s| {
+                s.profile == profile && !s.follower && s.ended.is_none() && s.together.is_some_and(|b| b.group == group)
+            })
+            .map(|s| s.id);
+        if let Some(id) = writer {
+            self.write(id).await;
+        }
+    }
+
+    /// Only the queue owner's remotes may receive the shared queue id.
+    pub fn remote_queue(&self, profile: Uuid, device: Uuid) -> Option<Uuid> {
+        let id = self.live_session(profile, device)?;
+        let group = self.state().sessions.get(&id)?.together.map(|b| b.group);
+        match group {
+            Some(group) => (self.queue_owner(group) == Some(profile)).then_some(group),
+            None => Some(id),
+        }
+    }
+
     /// A private, random ticket for a single member. A new title needs a
     /// fresh ticket, including when the same work plays twice.
     pub fn reserve_player(&self, group: Uuid, who: Who, work: Uuid, position: i64) -> Uuid {
         let mut bytes = [0; 16];
         self.context().random().fill(&mut bytes);
         let ticket = Uuid::from_bytes(bytes);
-        self.state()
-            .slots
-            .insert(ticket, Slot { group, who, work, session: None, position, state: PlayState::Buffering });
+        let mut state = self.state();
+        state.reservation += 1;
+        let order = state.reservation;
+        state.slots.insert(
+            ticket,
+            Slot {
+                order,
+                group,
+                who,
+                work,
+                session: None,
+                position,
+                resume: false,
+                provisional: None,
+                loaded: None,
+                state: PlayState::Buffering,
+            },
+        );
         ticket
+    }
+
+    pub fn prepare_copy(&self, ticket: Uuid, copy: Uuid, resume: bool) {
+        if let Some(slot) = self.state().slots.get_mut(&ticket) {
+            slot.provisional = Some(copy);
+            slot.resume = resume;
+        }
+    }
+
+    pub fn loaded_copy(&self, ticket: Uuid) -> Option<(i64, Option<i64>, Option<Vec<Uuid>>)> {
+        self.state().slots.get_mut(&ticket)?.loaded.take()
     }
 
     /// None if revoked, Some(None) while loading.
@@ -94,19 +153,38 @@ impl Playback {
 
     pub async fn play_together(&self, who: Who, mut request: PlayRequest, ticket: Uuid) -> Result<Played, PlayError> {
         self.count_play(who.profile)?;
-        let group = {
+        let (group, provisional) = {
             let state = self.state();
+            // The first response may have been lost. A caller with the
+            // same device and ticket can replace its own unplayed stream.
+            if request.replaces.is_none() {
+                request.replaces = state
+                    .slots
+                    .get(&ticket)
+                    .and_then(|s| s.session)
+                    .filter(|id| state.sessions.get(id).is_some_and(|s| !s.played));
+            }
             let slot = state
                 .slots
                 .get(&ticket)
                 .filter(|s| s.matches(who, request.work, request.replaces))
                 .ok_or(PlayError::NotFound)?;
-            request.start_ms = Some(slot.position);
-            slot.group
+            request.start_ms = (!slot.resume || request.replaces.is_some()).then_some(slot.position);
+            (slot.group, slot.provisional)
         };
-        request.keep_previous = false;
+        request.keep_previous = request.replaces.is_none();
         request.queued = Default::default();
-        self.play_counted(who, request, false, &LimitsWait::default(), Some(Binding { ticket, group })).await
+        let played =
+            self.play_counted(who, request, false, &LimitsWait::default(), Some(Binding { ticket, group }), 0).await?;
+        let with = if provisional.is_some_and(|copy| copy != played.copy) {
+            Some(self.in_file_of(played.copy).await)
+        } else {
+            None
+        };
+        if let Some(slot) = self.state().slots.get_mut(&ticket).filter(|s| s.session == Some(played.session)) {
+            slot.loaded = Some((played.start_ms, played.duration_ms, with));
+        }
+        Ok(played)
     }
 
     /// Publish the clock under the session lock. Reports queued behind
@@ -114,6 +192,9 @@ impl Playback {
     pub fn player_position(&self, ticket: Uuid, position: Option<i64>, playing: PlayState) {
         let mut state = self.state();
         let Some(slot) = state.slots.get_mut(&ticket) else { return };
+        if position.is_some() {
+            slot.resume = false;
+        }
         let position = position.unwrap_or(slot.position);
         slot.position = position;
         slot.state = playing;

@@ -1140,23 +1140,27 @@ for the timing and access rules.
    the player can schedule playback, change rate and seek. Sample
    `GET /api/v1/time` several times. Map its `at_ms` to the midpoint
    of the shortest round trip on the player's monotonic clock. Repeat
-   after waking. Socket `clock` messages have a different origin.
+   periodically and after waking. Socket `clock` messages have a different origin.
 2. `POST /api/v1/together/sessions` with `work`, optional `start_ms` and
    `from` as for Play, and `members` in order. Give 2 to 10 distinct
    remote target ids. For a saved selection, include `group` and its
    `version` and send the exact confirmed members, even a single one.
    A stale version answers 409. A target that can't join answers 422
    with `details.target` before anyone starts. A title outside the
-   profile's access answers 404. A 201 means the session was created.
-   Each device still has to load its own stream.
+   profile's access answers 404. Offline copies answer 503. A 201 means
+   the session was created. Each device still has to load its own stream.
 3. The selected tab gets `{"type":"sync","plan":…}`. Treat each plan as
    the complete current instruction. A new `ticket` means a new play.
    Ask `POST /api/v1/play` for its `work` with the announced device,
    that device's profile and choices, and the ticket as `together`.
    Keep the ticket private. Use it again with `replaces` for a retry,
    quality step or track change. The server supplies the start position.
-   Keep media paused while preparing. A failed play never falls back
-   to a separate play.
+   If the first response was lost, retry that ticket without `replaces`
+   before playback starts. A 410 means the reservation ended during
+   startup. Prepare the new stream paused and keep a previous play until
+   the replacement plays. Stop only the stream the plan names. If a
+   handoff fails, a previous plan can return with its original ticket.
+   A failed play never falls back to a separate play.
 4. For each new `revision`, cancel the previous schedule. On `prepare`
    or `pause`, hold at `position_ms`. On `play`, start there at server
    time `at_ms`, accounting for receiver delay. If late, advance by
@@ -1172,18 +1176,21 @@ for the timing and access rules.
    playing, `buffering` on a stall, `ended` at the end or `failed` if
    playback failed (omit `playback` if none started). Keep reporting
    about once a second, including while paused or waiting. Old plans,
-   duplicate or older timestamps, future readings and samples over
-   two seconds old are ignored. Keep sending ordinary playback reports
+   duplicate or older timestamps and samples over two seconds old are
+   ignored. A sample up to 100 ms ahead counts as arriving now. A larger
+   lead is ignored. Keep sending ordinary playback reports
    for Automatic. Only the shared clock supplies progress.
 
 `GET /api/v1/together/sessions` lists the account's sessions whose
 current work the caller can see. Each gives its `id`, `work`, position,
 mode, anchor time, members and their status. The first player's profile
-gets `queue_version` and uses the session id on the usual
+gets `queue_version` once the queue is available (after playback
+starts when taking over a live queue) and uses the session id on the usual
 `/api/v1/playback/{session}/queue` routes. Other profiles receive no
 queue titles. Adding a title checks every participating profile.
 The server consumes one entry on Next or on an end report with autoplay.
-It stops at the end if autoplay doesn't apply.
+It stops at the end if autoplay doesn't apply or the next title can't
+start. An explicit Next with an offline title answers 503.
 
 `POST /api/v1/together/sessions/{id}` takes an `action` of `pause`,
 `resume`, `seek` (with `position_ms`), `next`, `join` or `leave`

@@ -24,3 +24,19 @@ async fn each_conversion_needs_a_job_even_when_the_players_count_as_one_stream()
     s.playback.release_player(first);
     assert!(s.playback.play_together(b, request, second).await.is_ok());
 }
+
+#[tokio::test]
+async fn a_newer_reservation_wins_during_startup_and_a_channel_revokes_it() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let request = s.request(browser());
+    let who = sam_on(Uuid::from_u128(33));
+    let play = s.playback.play(who, request.clone());
+    tokio::pin!(play);
+    // Let playback record the intent and begin reading the catalog.
+    assert!(futures_util::poll!(&mut play).is_pending());
+    let ticket = s.playback.reserve_player(Uuid::from_u128(71), who, request.work, 0);
+    assert!(matches!(play.await, Err(PlayError::Gone)));
+    assert_eq!(s.playback.reserved_session(ticket), Some(None));
+    s.playback.end_device(who.profile, who.device).await;
+    assert!(matches!(s.playback.play_together(who, request, ticket).await, Err(PlayError::NotFound)));
+}

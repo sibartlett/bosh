@@ -212,13 +212,13 @@ async fn changer(
         let device = crate::history::asking_device_name(state, headers, viewer.account).await;
         return Ok((viewer, Changer::Own { device }));
     }
-    if viewer.admin && playback.group_queue_version(session).is_some() {
-        return Err(not_found());
-    }
     if viewer.admin && own {
         return Err(Box::new(queue_error(QueueError::NotAllowed)));
     }
     if viewer.admin {
+        // A shared queue isn't an Activity session. As with a missing
+        // session, require confirmation before disclosing that fact.
+        let owner = owner.filter(|_| playback.group_queue_version(session).is_none());
         return admin(state, headers, viewer, owner)
             .await
             .map(|viewer| (viewer, Changer::Admin { profile: viewer.profile }));

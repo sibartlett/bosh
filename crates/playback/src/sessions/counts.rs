@@ -221,6 +221,13 @@ pub(super) fn streams_limit(
     Ok(())
 }
 
+/// A new stream replacing a play may keep it only if both fit.
+pub(super) fn fits_alongside(state: &State, method: Method, limits: Option<(usize, usize)>) -> bool {
+    let Some((streams, videos)) = limits.filter(|_| method.is_stream()) else { return true };
+    let (running, video) = count_conversions(converting(state));
+    running < streams && (!method.converts_video() || video < videos)
+}
+
 /// Whether another stream of `method` fits the server's conversions,
 /// `(streams, video conversions)`; a direct play counts against neither.
 pub(super) fn conversions_limit(

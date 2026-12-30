@@ -802,10 +802,18 @@ impl Remote {
         if let Some(work) = plan.work
             && plan.ticket != self.ticket
         {
-            if !matches!(self.state.auth.check(&self.headers, false).await, Ok(Some(v)) if v == self.viewer)
+            let who = self.who;
+            if let close @ Next::Close(..) = self.still_signed_in(false).await {
+                return close;
+            }
+            // Never reveal a title on an unchecked session. A profile
+            // switch replaces the receiver. Retry transient errors on
+            // the next successful socket check.
+            if self.who != who
+                || self.unchecked.pending()
                 || crate::profile_limits::seen(&self.state, &self.viewer, work).await.is_err()
             {
-                return Next::Close(CLOSE_SIGNED_OUT, "Playback is no longer available.");
+                return Next::Carry;
             }
             if self.plans.has_changed().unwrap_or(true) {
                 return Next::Carry;
@@ -869,6 +877,9 @@ impl Remote {
     async fn checked(&mut self, socket: &mut WebSocket) -> Next {
         if let close @ Next::Close(..) = self.still_signed_in(false).await {
             return close;
+        }
+        if !self.unchecked.pending() && self.plans.borrow().as_ref().is_some_and(|p| p.ticket != self.ticket) {
+            self.plans.mark_changed();
         }
         self.silent += 1;
         if self.silent >= SILENT_CHECKS || !send_within(socket, Message::Ping(Default::default())).await {
@@ -1076,14 +1087,7 @@ impl Remote {
                 // A player answers, a device may take its time: the socket
                 // carries on meanwhile.
                 let (targets, who, language) = (self.state.targets.clone(), self.who, self.language);
-                let (state, viewer) = (self.state.clone(), self.viewer);
                 answers.spawn(async move {
-                    if let Some(result) = crate::together::remote(&state, viewer, target, &command).await {
-                        return match result {
-                            Ok(()) => RemoteOut::Done { id },
-                            Err(err) => RemoteOut::error(language, id, err.code, err.message),
-                        };
-                    }
                     match targets.send(&who, target, command).await {
                         Ok(()) => RemoteOut::Done { id },
                         Err(err) => RemoteOut::refused(language, id, &err),
@@ -1199,7 +1203,7 @@ impl Remote {
             next: AtomicU64::new(1),
             context: self.state.context.clone(),
             answer_within: self.state.answer_within(),
-            playback: self.state.playback.get().cloned(),
+            api: player::Coordinator(Arc::downgrade(&self.state.0)),
             browser: browser_id(self.who.account, hello.device),
             device: targets::AccountDevice { account: self.who.account, id: hello.device, app: false },
             focused: AtomicU64::new(0),

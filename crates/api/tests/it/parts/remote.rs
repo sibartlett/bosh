@@ -179,7 +179,7 @@ fn bare_player() -> (Arc<SocketPlayer>, mpsc::Receiver<(u64, Command)>, Arc<cont
         next: AtomicU64::new(1),
         context,
         answer_within: ANSWER_WITHIN,
-        playback: None,
+        api: Default::default(),
         browser: Uuid::from_u128(9),
         device: targets::AccountDevice { account: who.account, id: Uuid::from_u128(9), app: false },
         focused: AtomicU64::new(0),

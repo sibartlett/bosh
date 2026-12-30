@@ -80,7 +80,8 @@ impl Playback {
     /// its session, ending the device's previous one.
     pub async fn play(&self, who: Who, request: PlayRequest) -> Result<Played, PlayError> {
         self.count_play(who.profile)?;
-        self.play_counted(who, request, false, &LimitsWait::default(), None).await
+        let reserved = self.state().reservation;
+        self.play_counted(who, request, false, &LimitsWait::default(), None, reserved).await
     }
 
     /// [`Playback::play`], counted; `fell_back` when a copy it named was
@@ -93,6 +94,7 @@ impl Playback {
         fell_back: bool,
         waits: &LimitsWait,
         binding: Option<super::together::Binding>,
+        reserved: u64,
     ) -> Result<Played, PlayError> {
         let profile = request.profile.clone().bounded();
         let mut work =
@@ -210,6 +212,7 @@ impl Playback {
             match self.start(who, &work, &candidate, request.start_ms).await {
                 Ok((mut started, adaptive, output)) => {
                     started.together = binding;
+                    started.reserved_before_start = reserved;
                     let (quality, mut reasons) = self.quality_of(&mut started, &candidate, &asking, &profile, adaptive);
                     if candidate.decision.subtitles.is_some() && started.subtitles.is_none() {
                         reasons.push(Reason::SubtitlesLeftOut);
@@ -234,7 +237,7 @@ impl Playback {
                             if request.copy.is_some() && !request.direct_only {
                                 let mut again = request.clone();
                                 again.copy = None;
-                                return Box::pin(self.play_counted(who, again, true, waits, binding)).await;
+                                return Box::pin(self.play_counted(who, again, true, waits, binding, reserved)).await;
                             }
                             reached = Some(others);
                             continue;

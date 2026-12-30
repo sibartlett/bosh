@@ -167,6 +167,8 @@ struct Inner {
 pub(crate) struct State {
     sessions: HashMap<Uuid, Session>,
     slots: HashMap<Uuid, together::Slot>,
+    /// Orders reservations against independent starts, even on one clock tick.
+    reservation: u64,
     /// Stream keys to their sessions.
     keys: HashMap<String, Uuid>,
     /// Each profile's play requests in the last second.
@@ -211,6 +213,7 @@ impl Sending {
 struct Session {
     /// A ticket binds one device to one title in a synchronized session.
     together: Option<together::Binding>,
+    reserved_before_start: u64,
     /// Only one session per participating profile writes progress and History.
     follower: bool,
     id: Uuid,
