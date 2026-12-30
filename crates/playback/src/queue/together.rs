@@ -13,6 +13,15 @@ pub struct GroupPlay {
     pub duration: Option<i64>,
 }
 
+impl super::Queues {
+    pub(super) fn prepare_group(&mut self, mut take: Takeover, source: Uuid, now: std::time::Duration) {
+        // Moving the same title near its start still continues that play.
+        take.anew &= self.of(source).and_then(|q| q.now.as_ref()).is_none_or(|entry| entry.work != take.work);
+        take.from_sessions.push(source);
+        self.take_over_once_it_plays(take, now);
+    }
+}
+
 impl Playback {
     /// Makes `session`'s queue a synchronized session's: the
     /// group's queue is the one its first player had, and a title is added
@@ -82,10 +91,8 @@ impl Playback {
     pub fn prepare_group_queue(&self, play: GroupPlay, source: Option<Uuid>) {
         if let Some(source) = source {
             let mut state = self.queues();
-            let mut take = play.takeover;
-            state.transfers.insert(take.session, source);
-            take.from_sessions.push(source);
-            state.queues.take_over_once_it_plays(take, self.now_elapsed());
+            state.transfers.insert(play.takeover.session, source);
+            state.queues.prepare_group(play.takeover, source, self.now_elapsed());
         } else {
             self.start_group_queue(play, None);
         }

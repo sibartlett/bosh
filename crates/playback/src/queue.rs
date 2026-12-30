@@ -1643,7 +1643,7 @@ impl Playback {
         works: &[Uuid],
         access: Access,
     ) -> Result<(Uuid, QueueUndo), QueueError> {
-        if let Some(session) = self.live_session_of(profile, device) {
+        if let Some(session) = self.independent_session(profile, device) {
             let changer = Changer::Own { device: device_name.to_owned() };
             return self.queue_replace_shuffled(session, &changer, works).await;
         }
@@ -1673,7 +1673,7 @@ impl Playback {
         access: Access,
         at: At,
     ) -> Result<QueueUndo, QueueError> {
-        if let Some(session) = self.live_session_of(profile, device) {
+        if let Some(session) = self.independent_session(profile, device) {
             let changer = Changer::Own { device: device_name.to_owned() };
             return self.queue_beside(session, &changer, works, at).await;
         }
@@ -2066,11 +2066,11 @@ mod tests {
         let since = |queues: &Queues, session: u128| {
             queues.of(Uuid::from_u128(session)).unwrap().source.as_ref().map(|s| s.last_since)
         };
-        // A track change carries the play on, as a move to a cast does.
+        // Moving the group near the start carries the play on.
         let mut carried = takeover(11, 1, 100);
-        carried.from_sessions = vec![Uuid::from_u128(10)];
-        carried.at_ms = 2000;
-        queues.take_over(carried, now, ids());
+        (carried.at_ms, carried.anew) = (2000, true);
+        queues.prepare_group(carried, Uuid::from_u128(10), now);
+        assert!(queues.plays(Uuid::from_u128(11), ids()));
         assert_eq!(since(&queues, 11), Some(1000));
         // Play again: it began anew.
         let mut again = takeover(12, 1, 100);

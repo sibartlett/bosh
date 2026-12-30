@@ -12,6 +12,7 @@ use super::{PlayError, PlayRequest, PlayState, Playback, Played, Report, State, 
 pub(super) struct Binding {
     pub ticket: Uuid,
     pub group: Uuid,
+    implicit_retry: bool,
 }
 
 pub(super) struct Slot {
@@ -60,7 +61,7 @@ impl Binding {
             return false;
         }
         let Some(slot) = state.slots.get_mut(&self.ticket) else { return false };
-        if !slot.matches(who, work, replaces) || slot.group != self.group {
+        if !slot.matches(who, work, replaces) || slot.group != self.group || (self.implicit_retry && slot.started) {
             return false;
         }
         slot.session = Some(id);
@@ -121,6 +122,13 @@ impl Playback {
         if let Some(id) = writer {
             self.write(id).await;
         }
+    }
+
+    /// A device-specific list follows an independent play. Synchronized
+    /// media ids never hold queues, so stage the list on the device.
+    pub(crate) fn independent_session(&self, profile: Uuid, device: Uuid) -> Option<Uuid> {
+        let id = self.live_session(profile, device)?;
+        self.state().sessions.get(&id)?.together.is_none().then_some(id)
     }
 
     /// Only the queue owner's remotes may receive the shared queue id.
@@ -200,11 +208,12 @@ impl Playback {
 
     pub async fn play_together(&self, who: Who, mut request: PlayRequest, ticket: Uuid) -> Result<Played, PlayError> {
         self.count_play(who.profile)?;
+        let implicit = request.replaces.is_none();
         let (group, provisional) = {
             let state = self.state();
             // The first response may have been lost. A caller with the
             // same device and ticket can replace its own unplayed stream.
-            if request.replaces.is_none() {
+            if implicit {
                 request.replaces = state.slots.get(&ticket).filter(|s| !s.started).and_then(|s| s.session);
             }
             let slot = state
@@ -217,8 +226,8 @@ impl Playback {
         };
         request.keep_previous = true;
         request.queued = Default::default();
-        let played =
-            self.play_counted(who, request, false, &LimitsWait::default(), Some(Binding { ticket, group }), 0).await?;
+        let binding = Binding { ticket, group, implicit_retry: implicit && request.replaces.is_some() };
+        let played = self.play_counted(who, request, false, &LimitsWait::default(), Some(binding), 0).await?;
         let with = if provisional.is_some_and(|copy| copy != played.copy) {
             Some(self.in_file_of(played.copy).await)
         } else {

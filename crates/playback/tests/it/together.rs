@@ -40,3 +40,43 @@ async fn a_newer_reservation_wins_during_startup_and_a_channel_revokes_it() {
     s.playback.end_device(who.profile, who.device).await;
     assert!(matches!(s.playback.play_together(who, request, ticket).await, Err(PlayError::NotFound)));
 }
+
+#[tokio::test]
+async fn only_an_explicit_replacement_can_take_over_after_first_play() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let mut request = s.request(browser());
+    let who = sam_on(Uuid::from_u128(39));
+    let ticket = s.playback.reserve_player(Uuid::from_u128(72), who, request.work, 0);
+    let first = s.playback.play_together(who, request.clone(), ticket).await.unwrap();
+    let retry = s.playback.play_together(who, request.clone(), ticket);
+    tokio::pin!(retry);
+    assert!(futures_util::poll!(&mut retry).is_pending());
+    assert!(s.playback.started_player(ticket, Some(first.session)));
+    assert!(matches!(retry.await, Err(PlayError::Gone)));
+    assert_eq!(s.playback.reserved_session(ticket), Some(Some(first.session)));
+    request.replaces = Some(first.session);
+    assert!(s.playback.play_together(who, request, ticket).await.is_ok());
+}
+
+#[tokio::test]
+async fn an_independent_remote_list_is_staged_on_the_device_while_it_is_grouped() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let request = s.request(browser());
+    let who = sam_on(Uuid::from_u128(40));
+    let ticket = s.playback.reserve_player(Uuid::from_u128(73), who, request.work, 0);
+    s.playback.play_together(who, request.clone(), ticket).await.unwrap();
+    let access = request.limits.access.clone();
+    let works = [request.work, request.work];
+    let (_, change) =
+        s.playback.queue_shuffled_for_device(who.profile, who.device, "Remote", &works, access.clone()).await.unwrap();
+    s.playback.queue_undo(change);
+    let _ = s
+        .playback
+        .queue_for_device(who.profile, who.device, "Remote", &works[..1], access, playback::At::Next)
+        .await
+        .unwrap();
+    let single = s.playback.play(who, request).await.unwrap();
+    let queue = s.playback.queue(single.session).await.unwrap();
+    assert_eq!(queue.next.len(), 1);
+    assert_eq!(queue.next[0].work, works[0]);
+}
