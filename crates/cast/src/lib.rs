@@ -606,6 +606,24 @@ impl Casting {
             .collect())
     }
 
+    /// Apple TV target ids and whether each is paired or open. Use the
+    /// menu's registrations so a busy TV stays even after discovery expires.
+    /// None when casting is off or devices can't reach the server.
+    pub async fn group_tvs(&self) -> Result<Option<HashMap<Uuid, bool>>, CastError> {
+        if !self.casting().await? || !self.inner.listening.reachable() {
+            return Ok(None);
+        }
+        let paired = store::usable_pairings(&self.inner.db, &self.inner.sealer).await?;
+        let state = self.state();
+        let mut tvs = HashMap::new();
+        for (key, (found, _)) in &state.registered {
+            if found.protocol == Protocol::AirPlay && profiles::apple_tv(found.model.as_deref()) {
+                tvs.insert(target_id(key), paired.contains(&found.id) || state.open.contains(key));
+            }
+        }
+        Ok(Some(tvs))
+    }
+
     async fn look_if_due(&self) {
         if !self.state().kept.due(self.now()) {
             return;

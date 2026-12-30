@@ -63,6 +63,7 @@ mod events;
 mod follows;
 mod formats;
 pub mod gate;
+mod groups;
 mod history;
 mod household;
 mod invitations;
@@ -1096,6 +1097,8 @@ fn apps_and_devices() -> OpenApiRouter<AppState> {
         .routes(routes!(downloads::sizes))
         .routes(routes!(downloads::cancel))
         .routes(routes!(downloads::ask_again))
+        .routes(routes!(groups::list, groups::create))
+        .routes(routes!(groups::edit, groups::delete))
         .routes(routes!(downloads::devices))
         .routes(routes!(downloads::device, downloads::set_device, downloads::change_device, downloads::remove_device))
         .routes(routes!(downloads::check_in))

@@ -870,8 +870,12 @@ async fn pins_tried_at_once_count_toward_the_limit_together() {
 }
 
 #[tokio::test]
-async fn an_airplay_cast_takes_no_volume() {
+async fn a_playing_apple_tv_takes_no_volume_and_stays_in_group_choices() {
     let s = setup().await;
+    let tv = airplay("127.0.0.1:7000".parse().unwrap());
+    s.sees(vec![tv.clone()]);
+    s.casting.devices().await.unwrap();
+    s.casting.state().open.insert(tv.key());
     let (commands, mut received) = tokio::sync::mpsc::channel(4);
     let session = Uuid::from_u128(40);
     s.casting.state().sessions.insert(
@@ -880,7 +884,7 @@ async fn an_airplay_cast_takes_no_volume() {
             caster: SAM,
             asked: 0,
             named: None,
-            device: airplay("127.0.0.1:7000".parse().unwrap()),
+            device: tv.clone(),
             work: s.work,
             title: "Heat".into(),
             duration_ms: None,
@@ -898,6 +902,13 @@ async fn an_airplay_cast_takes_no_volume() {
     assert!(matches!(s.casting.control(session, Control::Volume(30)).await, Err(CastError::KeepsVolume)));
     s.casting.control(session, Control::Pause).await.unwrap();
     assert_eq!(received.recv().await, Some(Control::Pause));
+    s.clock.advance(Duration::from_secs(6 * 60));
+    s.casting.sync_targets().await;
+    let id = crate::target_id(&tv.key());
+    assert_eq!(s.casting.group_tvs().await.unwrap().unwrap().get(&id), Some(&true));
+    s.casting.state().sessions.remove(&session);
+    s.casting.sync_targets().await;
+    assert!(s.casting.group_tvs().await.unwrap().unwrap().is_empty());
 }
 
 /// A device's count stays whatever else is tried, even while the device

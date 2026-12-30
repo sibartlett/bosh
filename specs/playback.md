@@ -60,6 +60,7 @@ at the credits ([Progress and markers](#progress-and-markers)).
 [Downloads](#downloads) include original files through the Jellyfin-compatible API
 and converted copies for offline playback. [Moonfin](jellyfin.md#smaller-copies-in-moonfin)
 receives a copy as it converts. The web client collects verified chunks during conversion or the finished file later.
+The server keeps each account's [saved device groups](#saved-device-groups).
 
 Not yet: stored device profiles and failing
 decoders, the edition last chosen, a language order for subtitles,
@@ -1530,7 +1531,8 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
 
 ## Synchronized playback
 
-Planned: none of this section is built.
+The server saves and lists device groups. The client and synchronized
+sessions are planned.
 
 Several devices of one account play one title at the same moment: a
 laptop and a TV in different rooms, a phone beside a screen, or two
@@ -1550,13 +1552,24 @@ can join.
 
 ### Saved device groups
 
-In **Casting**, choose **Select multiple** and pick 2 to 10 devices.
+The [group API](api.md#saved-device-groups) saves 2 to 10 devices under
+a name unique to the account, ignoring case and surrounding spaces.
+The trimmed name has 1 to 40 characters and no control characters.
+Each account can save up to 500 groups.
+The server offers reachable Bosh browsers that accept Play and Apple
+TVs in the cast menu with a usable pairing or open access. It keeps
+a TV while a cast starts or plays, even after the last discovery
+expires. It never contacts a device to list or save groups. A browser
+on another profile is visible but unavailable while the remote can't
+reach it. Losing permission to see TVs hides their names and ids. A TV
+that needs pairing again stays in the group as unavailable. Availability
+says nothing about timing support or whether a title will play.
+
+**Planned in the client.** In **Casting**, choose **Select multiple** and pick 2 to 10 devices.
 Use them for one session or choose **Save group** and give the group a
 name. Saving alone starts nothing. Each account keeps its own named
 groups on the server. Under **Device groups**, choose a group to use
-it or **Edit** to rename it, change its devices or delete it. Names must
-differ within the account, ignoring case and surrounding spaces.
-An empty name or one over 40 characters is refused.
+it or **Edit** to rename it, change its devices or delete it.
 
 - A saved group holds device identities. A browser's tabs count once,
   including the browser that creates the group. On another computer the
@@ -1648,7 +1661,7 @@ An empty name or one over 40 characters is refused.
   until back within 100 ms. At 2 seconds or more it seeks.
 - **Ends** when its last player leaves, or after 15 minutes paused with
   no one playing. A player whose session ends leaves the group.
-- **API**: the planned `/api/v1/together/…` keeps saved groups separate
+- **API**: `/api/v1/together/…` keeps saved groups separate
   from starting, joining and leaving sessions. Only a running session
   appears in SyncPlay. The remote socket carries its commands, timing
   and status ([api.md](api.md#remote-control)).

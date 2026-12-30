@@ -314,6 +314,24 @@ impl Seer {
         }))
     }
 
+    /// Whether viewing limits prevent changes shared by the household.
+    /// Even a limit with no effect on today's catalog counts.
+    pub async fn limits_seeing(&self, profile: Uuid) -> Result<bool, LimitsError> {
+        let Some(who) = self.household.who(profile).await.map_err(LimitsError::Household)? else {
+            return Ok(true);
+        };
+        if who.admin {
+            return Ok(false);
+        }
+        if self.limits.of(profile).await?.limits_seeing() {
+            return Ok(true);
+        }
+        match who.ceiling() {
+            Some(main) => Ok(self.limits.of(main).await?.limits_seeing()),
+            None => Ok(false),
+        }
+    }
+
     /// What applies to `profile` now; nothing for an administrator's
     /// (`admin`, as the request's sign-in says, or as the household does).
     pub async fn effective(&self, profile: Uuid, admin: bool) -> Result<Effective, LimitsError> {

@@ -25,6 +25,8 @@ use uuid::Uuid;
 
 use crate::Served;
 
+mod groups;
+
 /// Signs in by the `x-test-as` header's name, while the name is signed in;
 /// checks can't tell while `unsure`. Counts the times the sign-in was used
 /// (`viewer`), as against only checked.
@@ -96,16 +98,22 @@ async fn server() -> Server {
 /// A server whose sockets check their sign-in and ping every `every`: a
 /// client that reads nothing for three of them is taken as gone.
 async fn server_checking(every: Duration) -> Server {
-    server_made(every, false).await
+    server_made(every, Devices::None).await
 }
 
 /// A server that keeps the account's devices (playback.md#an-accounts-devices),
 /// Sam's and Alex's accounts and profiles stored, Sam's main.
 async fn server_with_devices() -> Server {
-    server_made(Duration::from_secs(1), true).await
+    server_made(Duration::from_secs(1), Devices::Browsers).await
 }
 
-async fn server_made(every: Duration, devices: bool) -> Server {
+enum Devices {
+    None,
+    Browsers,
+    BrowsersAndTvs,
+}
+
+async fn server_made(every: Duration, devices: Devices) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = crate::database(dir.path()).await;
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
@@ -137,7 +145,7 @@ async fn server_made(every: Duration, devices: bool) -> Server {
     )
     .with_session_check(every);
     let mut kept = None;
-    if devices {
+    if !matches!(devices, Devices::None) {
         for (viewer, name, main) in [(SAM, "Sam", 1), (SAMS_CHILD, "Robin", 0), (ALEX, "Alex", 1)] {
             let mut tx = db.write().await.unwrap();
             sqlx::query("INSERT INTO accounts (id, name, created) VALUES (?1, ?2, 0) ON CONFLICT DO NOTHING")
@@ -158,7 +166,16 @@ async fn server_made(every: Duration, devices: bool) -> Server {
             .unwrap();
             tx.commit().await.unwrap();
         }
-        let playback = playback::Playback::new(context, db.clone(), catalog, connections, playback::Transcoders::new());
+        let playback = playback::Playback::new(
+            context.clone(),
+            db.clone(),
+            catalog.clone(),
+            connections,
+            playback::Transcoders::new(),
+        );
+        if matches!(devices, Devices::BrowsersAndTvs) {
+            api = groups::with_tvs(api, context, &db, catalog, playback.clone()).await;
+        }
         let downloads = playback::Downloads::new(playback.clone(), dir.path().join("conversions"));
         kept = Some(downloads.clone());
         api = api.with_playback(playback).with_downloads(downloads);

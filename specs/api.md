@@ -96,7 +96,7 @@ it plays (`/api/v1/playback/settings`), the integrations
 (`PATCH /api/v1/connections/{id}`, which answers why one that doesn't open
 didn't once it's put back, without waiting for it to open again), the
 `library_changed` event, remote control's socket for the server's own
-players (`/api/v1/remote`, [below](#remote-control)), backups and
+players (`/api/v1/remote`, [below](#remote-control)), [saved device groups](#saved-device-groups), backups and
 restoring for administrators (`/api/v1/server/backups`: the list, Back up
 now, `/settings`, `/passphrase`, `/{id}/check`, `/uploads` and `/restore`,
 with the `backups_changed` event; and on a new server, with the setup
@@ -528,7 +528,7 @@ GET /api/v1/libraries/{id}/works?sort=added&descending=true&genre=Drama&watch=no
   - accounts, profiles, sessions, apps, invitations: a household's worth;
   - libraries, their folders, labels, rating systems, genres, Home's rows:
     a handful each, set by administrators;
-  - a profile's playlists: at most 500;
+  - a profile's playlists and an account's device groups: at most 500 each;
   - connections, integrations, metadata candidates, network devices: a
     handful, or a provider's few answers;
   - trusted proxies: at most 64;
@@ -1104,6 +1104,31 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   answered, within that second, so its browser knows it closed cleanly;
   its player leaves the list at once.
 
+### Saved device groups
+
+`GET /api/v1/together/groups` returns the signed-in account's `groups`
+by name, whether this profile `can_edit` them and the `devices` it can
+add now. Each group has an `id`, `name`, `version`, visible `members` and
+a count of `hidden` members. Count both toward the limit. Devices and
+visible members give the stable remote target `id`, `name`, `apple_tv`
+and `available`. A browser's tabs have one target id. No playback state
+comes with a group.
+
+- `POST /api/v1/together/groups` takes `name` and `members`, an array of
+  2 to 10 distinct target ids from `devices`. It returns the group (201).
+- `PATCH /api/v1/together/groups/{id}` takes `version` and any of `name`,
+  `add` and `remove`. Both arrays take target ids. An addition must be
+  available. A removal must be a visible member, even if offline.
+  The rest stay. The answer is the changed group with a new version.
+- `DELETE /api/v1/together/groups/{id}?version=…` removes the group (204).
+- Changes require a profile without viewing limits (403). Another
+  account's group answers 404. A stale version answers 409. An invalid
+  or taken name, an invalid selection or trying to save a 501st group
+  answers 422 and changes nothing.
+
+See [saved device groups](playback.md#saved-device-groups) for names,
+access and availability. None of these requests starts playback.
+
 ## Languages
 
 - The language for `message`s, `details.fields`, row titles, sort and
@@ -1404,7 +1429,7 @@ not served yet.
 | Box sets | `/libraries/{id}/box-sets`, `/box-sets/…`, `/works/{id}/box-set` | [Box sets](#box-sets), [catalog.md](catalog.md#box-sets) |
 | Playback | `/play`, `/play/ahead`, `/playback/…`, `/devices/…`, `/streams/…`; `/time` *not built* | [playback.md](playback.md) |
 | Converted downloads | `/conversions/…` (an ask names its `device` and the one it comes from, `from`: 403 `not_there` where the profile doesn't download, `not_sent` for another device when it may not start downloads from another device; the list adds every other profile's, `others`, with titles, for a profile that may manage everyone's downloads, which also cancels them; each download's `fetched_bytes`, from its device's last check-in, and while converting `left_ms`, how long it has left at its rate so far; `GET /conversions/usual`, the subtitles several works' downloads have when none are asked for, for the `device` named; `GET /conversions/sizes`, the sizes a `work`'s download can be made at for a `device`, refused as an ask for it would be; `POST /conversions/{id}/again`, with `from`, asks anew for one of the profile's failed downloads with what it was first asked with, the failed one going as the new one is made: 404 for another profile's, 409 for one that hasn't failed), `/devices/{id}/downloads/…`, `/devices/{id}/played`, `/downloads/{key}/…`; one of the account's devices, `GET /devices/{id}` (any profile; every signed-in browser's record, `keeps_downloads` saying whether it's a target, [playback.md](playback.md#an-accounts-devices)); renaming a device and its "remove once watched", `PATCH /devices/{id}`, and removing one, `DELETE /devices/{id}` (a profile that may manage everyone's downloads, but any profile renames the browser it's using, 403 `not_manager` for the rest; `GET /devices` lists those that keep downloads and Jellyfin apps', and says `may_manage`, `may_send`, `any_device` (the profile downloads on any device, not only chosen ones), and each device's `kind`, `browser` or `app` (a Jellyfin app's, with its `app` named, never a target), `may_download` and `downloads` by profile, and, for a manager, `chosen`: the profiles that download only on chosen devices, with those devices, what removing one leaves each with); a check-in is answered only for a device that said it keeps downloads (404 otherwise, for it to say so again: a browser removed that connects again before checking in), and covers the account's other profiles' downloads for the device too (`others`, `others_bytes`), which it reports only `on_device` (403 `not_yours`), gives each profile's `offline_days` beside its `play_until`, and, for one of the profile's own to collect, what the device keeps to show it offline (`about`: its show, length and its pictures' addresses), and, for one to collect or kept there, what the profile has seen of it (`viewing`: its resume point, whether it was watched, whether a queue would begin it, and where it counts as watched); a profile's download permissions and offline limit, `downloads`, `download_devices`, `send_downloads`, `manage_downloads` and `offline_days` in its limits, which also say whether the profile is the `main` one and `has_pin`, and list the account's `devices` a profile may be allowed (managing refused, `limits.invalid.manageWithLimits`, under any limit on what the profile sees; the main profile's `downloads` off turns downloads off for the whole account); the queue in Activity, `/activity/downloads`, each with its work's `picture`, and the space in use and the budget, `in_use_bytes` and `budget_bytes` (`activity_downloads` on the event stream); the space for them, `conversions_budget_gb` in `/playback/settings`, with what's in use, `conversions_in_use_bytes`, and when a disk is low, `low_disk_gb` and `low_disk_percent` (null sets either back; `low_disk_at_most_gb` and `low_disk_at_most_percent` say how far they go); a device says what it is with `PUT /devices/{id}`: its name, `keeps_downloads`, and `decodes`, the HEVC it plays (`hevc`, `hevc10`; left out, none), which no answer repeats | [playback.md](playback.md#converted-downloads) |
-| Synchronized playback | `/together/…`, *not built* | [playback.md](playback.md#synchronized-playback) |
+| Synchronized playback | [Saved device groups](#saved-device-groups) at `/together/groups`. Sessions planned | [playback.md](playback.md#synchronized-playback) |
 | Casting | `/cast`, `/cast/…` | [casting.md](casting.md) |
 | Network | `/network/settings`, `/network/devices/…`, `/network/airplay-pairings/…` (casting), `/network/places/…`, `/network/proxies` (`you.untrusted` when this request came through a proxy the owner hasn't named, `home_if_removed` on one whose clients would all count as at home off the list, `suggested` for a proxy to review, its `gateway` when it's Docker's gateway, as [Named proxies](remote.md#named-proxies) says); Bosh's address, `/network/address` (`PUT` the owner's alone, 403 `address.ownerOnly`, and 409 `address.setByEnvironment` while the environment sets it, `set_by`), its latest daily DNS result (`daily`), the owner’s one-time prompts (`POST /network/address/offer` with `"phone"`, `"quick"` or `"invite"`), the proxy its checks ask about (`untrusted` and `home_proxy`, as `suggested`), its checks, `/network/address/away-check` (`again`, `told`; `away.outcome` is `untrusted_proxy` or `proxy_silent` for one that neither passed nor failed; `home.outcome` may be `proxy_silent` too) and `/network/address/home-check/…` (409 `address.notAtHome` for a browser away) | [casting.md](casting.md#network), [ops.md](ops.md#places-for-addresses), [remote.md](remote.md) |
 | The phone's check from away | `/away-check/start`, `/away-check/{id}/download`, `/away-check/{id}/report`: no sign-in, the check's id or code its key; `result` is `through_proxy` or `proxy_silent`, with nothing about the proxy, when the server can't tell where the phone is; 404 for one the server doesn't know, 410 once it ran out, 429 past 10 a minute per address | [remote.md](remote.md#from-away) |
