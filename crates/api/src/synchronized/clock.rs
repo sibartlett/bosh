@@ -203,6 +203,10 @@ pub(super) struct Group {
     pub id: Uuid,
     pub account: Uuid,
     pub owner: Who,
+    pub saved: Option<Uuid>,
+    /// Remotes without a confirmation step need the whole selection
+    /// through the first scheduled start.
+    pub required: Vec<Uuid>,
     pub work: Uuid,
     pub players: Vec<Player>,
     pub duration: Option<i64>,
@@ -228,6 +232,8 @@ impl Group {
             id,
             account,
             owner,
+            saved: None,
+            required: vec![],
             work,
             players: vec![],
             duration,
@@ -478,6 +484,14 @@ impl Group {
         for target in gone {
             self.remove(playback, target, now, false);
         }
+        if !self.required.is_empty()
+            && (self.required.iter().any(|id| !self.players.iter().any(|p| p.target == *id && p.replacing.is_none()))
+                || (self.mode == SyncMode::Prepare && now - self.at >= WAIT && self.players.iter().any(|p| !p.ready)))
+        {
+            for p in self.players.drain(..) {
+                p.stop(playback, now, false);
+            }
+        }
         if self.players.is_empty() {
             playback.end_group_queue(self.id);
             return false;
@@ -505,6 +519,7 @@ impl Group {
                     return true;
                 }
             }
+            self.required.clear();
             self.mode = SyncMode::Play;
             self.at = now + self.players.iter().filter(|p| p.ready).map(|p| p.delay).max().unwrap_or(500);
             for p in self.players.iter_mut().filter(|p| p.ready) {

@@ -117,14 +117,23 @@ pub(crate) async fn household_tvs(state: &AppState, account: Uuid) -> Result<Opt
 
 /// A fresh view of the account's players and the household's TVs. Never
 /// forward a target's state, profile, pairing data or network address.
-struct Devices {
+pub(crate) struct Devices {
     by_id: HashMap<Uuid, GroupDevice>,
     chosen: HashMap<Uuid, String>,
     sees_tvs: bool,
 }
 
 impl Devices {
-    async fn read(state: &AppState, viewer: Viewer, language: Lang) -> Result<Self, ApiError> {
+    // A running session can include TVs no longer in the saved selection.
+    pub(crate) fn allows(&self, target: Uuid) -> bool {
+        self.by_id.get(&target).is_some_and(|device| !device.apple_tv || device.available)
+    }
+
+    pub(crate) fn ready(&self, group: &Group) -> bool {
+        group.members.iter().all(|m| self.visible(m) && self.by_id.get(&m.id).is_some_and(|d| d.synchronized))
+    }
+
+    pub(crate) async fn read(state: &AppState, viewer: Viewer, language: Lang) -> Result<Self, ApiError> {
         let account = viewer.account;
         let known = household_tvs(state, account).await?;
         let sees_tvs = known.is_some();
