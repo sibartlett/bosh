@@ -1242,11 +1242,11 @@ current title. Volume and track choices stay local.
 
 #### Attaching to a running browser
 
-Proposed for [SyncPlay joins](syncplay.md#joining-without-interrupting-playback).
-A browser must explicitly advertise that it can attach a plan to a
+In the proposed [join flow](playback.md#joining-without-interrupting-playback),
+a browser must explicitly advertise that it can attach a plan to a
 playing stream. Today's `synchronized` flag alone promises only that
 the player can start from a ticket. Older browsers can still play
-in groups. Their ordinary plays stay out of the SyncPlay menu.
+in groups. Their ordinary plays stay out of the list of joinable plays.
 
 Ask the exact playing socket for a timed reading of the current
 playback. Bind the reply to that request, tab, stream and current
@@ -1255,8 +1255,29 @@ On success, the first plan explicitly identifies the playback already
 bound to its ticket. The matching player keeps its stream and starts
 sending synchronized readings. This is the sole exception to opening
 a new play for a new ticket. A mismatch cancels the attachment
-without opening a stream or stopping a newer play. Never accept a
-Jellyfin caller's position as the source reading.
+without opening a stream or stopping a newer play. Never accept the
+joining player's position as the source reading.
+
+#### Joining from a browser
+
+**Later web API work.** A browser that wants to join uses its web
+sign-in and the [same coordinator](playback.md#joining-a-running-play)
+as other clients. The initial SyncPlay release needs browser support
+for attaching to a playing stream above. It does not add web routes
+for discovering or joining ordinary plays.
+
+- Ask for the [plays this player can join](playback.md#finding-playback).
+  The existing synchronized session list omits ordinary plays and
+  serves a different purpose. The browser must be able to discover
+  both kinds with one request.
+- Submit the chosen offer's opaque id for this tab. Resolve the
+  account, profile and receiving player from the authenticated
+  connection. Recheck eligibility and return a fresh list on a
+  stale selection. Never infer a match from a device name or title.
+- Deliver the plan to that tab on its existing remote socket. The
+  joining browser opens its own ticketed stream. Use the usual
+  synchronized readings, controls and leave action from then on.
+  No Jellyfin token, group id or socket is involved.
 
 ## Languages
 

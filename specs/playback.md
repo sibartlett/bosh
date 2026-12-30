@@ -1543,10 +1543,10 @@ control [saved group players](jellyfin.md#saved-group-players).
 Several devices of one account play one title at the same moment: a
 laptop and a TV in different rooms, a phone beside a screen, or two
 profiles of a household on their own devices. [Jellyfin
-SyncPlay](jellyfin.md#syncplay) is planned for phase 1e. The
-[proposal](syncplay.md) lets an app join the starting profile's
-running play, including a single browser or Apple TV. Support in
-the native apps follows in phase 6. **Watch together** is reserved for
+SyncPlay](jellyfin.md#syncplay) is planned for phase 1e. Jellyfin apps
+will be the first to [join a running play](#joining-a-running-play)
+from their own menu, including playback on a single browser or Apple
+TV. Support in the native apps follows in phase 6. **Watch together** is reserved for
 a separate idea [under consideration](../PLAN.md#under-consideration),
 where friends on other accounts join by invitation.
 
@@ -1685,8 +1685,8 @@ it or **Edit** to rename it, change its devices or delete it.
   a seek or a join, the group waits for every player to say it's ready,
   up to 10 seconds, then plays without the late ones, which catch up when
   they're ready. A player that buffers mid-play holds the group up to 10
-  seconds, then is left to catch up. The proposed [SyncPlay join](syncplay.md#joining-without-interrupting-playback)
-  prepares only the newcomer while the original players keep watching.
+  seconds, then is left to catch up. When a player [joins a running play](#joining-a-running-play)
+  under the proposal below, only the newcomer prepares.
 - **Drift**: players report their place. With the usual SyncPlay timing,
   a player over 100 ms behind or ahead adjusts its speed by up to 5%
   until back within 100 ms. At 2 seconds or more it seeks.
@@ -1710,6 +1710,110 @@ for an Apple TV, aiming for each device within 10 ms. It requires fresh readings
 three seconds before reporting the group in sync. A silent player
 leaves after 90 seconds. Closing the socket or switching profiles
 ends that membership. Rejoining requires an explicit choice.
+
+### Joining a running play
+
+**Proposed for phase 1e.** A person watching a movie on a TV can open
+a player on another device, choose the TV and start watching at the
+same place. The TV keeps playing. Joining adds the device making the
+request. Casting or remote control directs playback to another device.
+
+Bosh's coordinator lists what a signed-in player can join, accepts the
+selection and manages membership. [Jellyfin SyncPlay](syncplay.md)
+uses this first. Later, [Bosh web players](api.md#joining-from-a-browser)
+and native apps can use the same operations through their own APIs.
+Each API authenticates the caller and translates requests, plans and
+reports. The coordinator owns permissions, session identity, timing,
+the queue and progress across all clients.
+
+The shared interface lets a player list offers, join one, follow
+plans, report playback, control its session and leave. A successful
+join returns a membership tied to that connection. Use it for all
+subsequent operations. Send plan changes to every affected player
+regardless of which client issued the command. Disconnecting ends
+that membership. Discard late reports from it even after a rejoin.
+
+#### Finding playback
+
+The first release offers manual joins to the profile that started
+playback on the same account. Other profiles keep their existing
+[controls](#playing-devices). Another home account sharing a TV
+sees no offer for that play.
+
+| Playing in Bosh | What the joining player sees |
+| --- | --- |
+| One browser that can [attach to its current play](api.md#attaching-to-a-running-browser) | The playing browser's name |
+| One compatible Apple TV playing a Bosh AirPlay cast | The TV's name |
+| A running saved group, even with one confirmed player | The group's name when the session started |
+| A running one-time selection | A name based on the first visible player and the number of others |
+| An idle saved group or an offline device | Nothing |
+| An ordinary Jellyfin stream, another sender's cast, live TV, music or an offline download | Nothing |
+
+- Return one offer per running play, with an opaque identifier, a
+  display name and the current state. Suppress individual entries for
+  members of a session. Two independent plays of the same movie stay
+  separate. Disambiguate duplicate names with a visible device name
+  or an ordinal. Editing or deleting a saved group leaves its running
+  session joinable.
+- Offer only advancing on-demand video with confirmed starting players,
+  a title the newcomer can play and room under the
+  [ten-device limit](api.md#synchronized-sessions). Exclude a device's
+  own play, unresolved handoffs, title changes and pending remote starts.
+  A paused session keeps its members and controls. New offers resume
+  with playback. Listing never reserves a stream, creates a session,
+  contacts a receiver or changes the queue.
+- Check profile access, playback limits and [TV permissions](casting.md#who-may-cast)
+  on listing, join, control and each title change. Withhold the whole
+  offer if its identity or access can't be verified. Recheck before
+  sending updates. Hide other profiles' activity, hidden device names,
+  addresses, stream keys and other players' tickets. Losing home
+  access while a TV participates blocks further control as in Bosh.
+  Leave remains available.
+
+#### Joining without interrupting playback
+
+1. **Select.** Recheck the play, current queue entry and source
+   connection the caller saw. A stale selection must never join a
+   replacement, even on the same device playing the same movie. Keep
+   the offer's identity when the first join succeeds. Expire it when
+   playback ends. Restarting the server restores saved groups only.
+2. **Reserve.** Bind the authenticated account, profile, device and
+   exact player connection to one pending member. A device id alone
+   grants no control. Retrying the same join returns that membership.
+   Refuse a conflicting join until the player leaves. Count pending
+   joins toward capacity. Two simultaneous first joins, even through
+   different APIs, create at most one session and one queue.
+3. **Keep the source.** For an ordinary play, verify the live playback,
+   copy, owner and device together. Get a fresh timed reading from
+   the playing tab or the existing AirPlay connection. If the source
+   stops, stalls, seeks or changes before transfer, sample again or
+   refuse the join. Transfer the stream, ordered queue, responsibility
+   for saving progress and stream accounting together. Keep the same
+   browser media element or AirPlay connection and loaded item.
+   Joining never pauses, seeks, reloads or restarts the source.
+   An existing group keeps its clock and original members.
+4. **Prepare only the newcomer.** Use its own copy, quality and tracks.
+   Give it the position projected for a future start on the shared
+   clock. While pending it can report readiness or leave but cannot
+   control the source. Confirm only on its own playing report for the
+   current item. A failed load, disconnect or missed ten-second join
+   deadline releases only that reservation. The original play continues,
+   even in a session of one. If the last confirmed player leaves before
+   the newcomer starts, cancel the pending join.
+5. **Continue or leave.** Follow the [shared queue and progress rules](#playing-devices).
+   Each profile consumes one stream allowance and writes one History
+   row and resume point. Each conversion counts separately. A retry,
+   track switch or late report cannot start an independent play.
+   Preserve local volume and mute. Leave stops only that player's
+   stream. A confirmed player can keep watching alone with the same
+   queue. Joining and leaving never edit a saved group.
+
+When a TV that was already playing resumes, distinguish a paused
+frame from a seek that replaced the item. Use the receiver's measured
+release delay for that case when available. With no estimate, observe
+the receiver and correct it against the group clock. Allow brief startup
+buffering before the first advancing frame without repeatedly pausing
+the group. Bound that interval and test a genuine stall.
 
 ### Household playback on Apple TVs and browsers
 

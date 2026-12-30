@@ -2413,11 +2413,17 @@ the device name and playback protocol.
     the midpoint of the shortest. It repeats the measurement every 30
     seconds and when the page wakes or comes to the front. Until it knows
     the time, it can load a stream but cannot start it.
-  - For the proposed [SyncPlay join](syncplay.md), only a browser that
-    advertises [attachment support](api.md#attaching-to-a-running-browser)
+  - **When another player joins this browser** (proposed for
+    [SyncPlay](syncplay.md)), only the tab that advertises
+    [attachment support](api.md#attaching-to-a-running-browser)
     can take its ordinary play into a session. Keep the same player,
-    current source, sound choices and place. Follow the shared queue
-    from then on. Opening the app's SyncPlay menu changes nothing here.
+    source, sound choices and place. Follow the shared queue from
+    then on. Listing available plays changes nothing here.
+  - **Joining from this browser** is a later proposal. A person could
+    choose **Join playback**, select a running device or session
+    and watch in this tab. Use the [web join API](api.md#joining-from-a-browser).
+    Leave stops playback here while the other players continue.
+    Keep the current casting destination and saved groups unchanged.
   - For a new stream the player uses its ticket to ask for the work as
     this profile, with this device's capabilities. After a lost answer
     it retries for an unplayed stream.

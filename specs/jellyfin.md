@@ -2580,8 +2580,9 @@ Bosh currently reports `Policy.SyncPlayAccess` as `None` and returns an
 empty list for `GET /SyncPlay/List`. [Saved group players](#saved-group-players)
 already work with Jellyfin remotes, including Home Assistant.
 
-The [phase 1e proposal](syncplay.md) starts with joining a running
-Bosh play from the app's SyncPlay menu. The play can be on one browser,
+The [phase 1e proposal](syncplay.md) exposes Bosh's
+[shared join operations](playback.md#joining-a-running-play) through
+the app's SyncPlay menu. The play can be on one browser,
 one Apple TV over AirPlay or a synchronized selection. The starting
 profile chooses Join in the app. The app becomes a player for this
 session only. Idle saved groups stay in the remote menu.

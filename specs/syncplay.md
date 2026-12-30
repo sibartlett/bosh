@@ -13,91 +13,13 @@ Assistant can already [control a saved group](jellyfin.md#saved-group-players).
 That remote starts or controls playback **elsewhere**. SyncPlay adds
 the app itself as a player. Both use the same Bosh session.
 
-## What the app can join
+## How SyncPlay uses Bosh playback
 
-The first release offers **manual joins by the profile that started
-playback**. An app signs in as that profile on the same account.
-Other profiles keep their existing [Bosh controls](playback.md#playing-devices).
-A different home account sharing a TV gets no SyncPlay entry for it.
-
-| Playing in Bosh | What the SyncPlay menu offers |
-| --- | --- |
-| One Bosh browser that can attach to its current play | The playing browser's name |
-| One compatible Apple TV playing a Bosh AirPlay cast | The TV's name |
-| A running saved group, even with one confirmed player | The group's name when the session started |
-| A running one-time selection | A name based on the first visible player and the number of others |
-| An idle saved group or an offline device | Nothing |
-| An ordinary Jellyfin stream, another sender's cast, live TV, music or an offline download | Nothing |
-
-Offer one entry per running session. Once devices play in a session,
-suppress their individual entries. Two independent plays of the same
-movie stay separate. Disambiguate duplicate names with a visible
-device name or an ordinal. Editing or deleting a saved group leaves
-its running session joinable. A saved group and a live session have
-separate identities.
-
-Offer a join only while on-demand video is advancing, the starting
-players are confirmed, the app can play the title and there is room
-under the [ten-device limit](api.md#synchronized-sessions). Exclude
-a player changing titles, an unresolved handoff and a pending remote
-start. A paused session keeps its members and controls. It accepts
-new SyncPlay joins after resume. Listing never starts playback,
-reserves a stream, contacts a receiver or changes the queue.
-
-Check current profile access, playback limits and [TV permissions](casting.md#who-may-cast)
-on listing, join, control and each title change. Withhold the whole
-entry if its identity or access can't be verified. Recheck before
-sending an update. Never reveal another profile's activity, hidden
-device names, addresses, stream keys or Bosh tickets. Losing home
-access while a TV participates blocks further control as in Bosh.
-Leave remains available.
-
-## Joining without interrupting playback
-
-1. **Select.** Give each offer an opaque `GroupId` scoped to the
-   running play. Remember which session, queue entry and player
-   connection the app saw. Recheck all three on Join. A stale selection
-   must never join a replacement, even on the same device playing the
-   same movie. Keep the group's identity when the first join succeeds.
-   Expire the offer when playback ends. Restarting the server restores
-   saved groups only.
-2. **Reserve.** Bind the caller's app sign-in, profile, device and live
-   [socket](jellyfin.md#sessions-and-remote-control) to one pending
-   participant. Require an unambiguous connection. A device id alone
-   grants no control. Repeating the same Join returns the existing
-   membership. Refuse a conflicting join until the app leaves. While
-   pending, the app can report readiness or leave, but cannot control
-   the source. Count pending joins toward capacity. Two simultaneous
-   first joins can create only one session and one queue.
-3. **Keep the source.** For one ordinary play, verify the exact live
-   playback, copy, owner and device together. Get a fresh, timed
-   position from the playing tab or the existing AirPlay connection.
-   If the source stops, stalls, seeks or changes before the transfer,
-   sample again or refuse the join. Transfer the existing stream,
-   ordered queue, responsibility for saving progress and stream
-   accounting together.
-   A [capable browser](api.md#attaching-to-a-running-browser) attaches
-   the plan to its current media element. The server keeps the Apple
-   TV's connection and loaded item. Neither receives a pause, seek,
-   reload or second Play to accommodate the newcomer. An existing
-   group keeps its clock and original members.
-4. **Prepare the app alone.** Use the app's device profile, copy,
-   quality and tracks. Bind `PlaybackInfo` and direct stream requests
-   to the reservation before opening a stream. Map the app's
-   `PlaySessionId` to that member and item. Accept `/Sessions/Playing`,
-   progress and stopped reports only for the corresponding play.
-   Confirm membership only on that player's own playing report.
-   A failed load, disconnect or missed readiness deadline releases
-   only the pending member. Keep the original play running, even if
-   it now occupies a session of one. If the last confirmed player
-   leaves before the app starts, cancel the pending join. Once confirmed,
-   the app can keep playing alone with the same queue.
-5. **Continue.** Use the [shared queue and progress rules](playback.md#playing-devices).
-   One profile consumes one stream allowance and writes one History
-   row and resume point for the play. Each conversion counts separately.
-   A retry, track switch or late progress report cannot open an
-   independent play. Preserve local volume and mute choices. Never
-   change a saved group's members.
+Jellyfin apps are the first to use Bosh's [shared join operations](playback.md#joining-a-running-play).
+Bosh supplies the [eligible plays](playback.md#finding-playback) for
+the starting profile and manages the [join](playback.md#joining-without-interrupting-playback).
+A future [Bosh web client](api.md#joining-from-a-browser) can join
+the same session, even after a Jellyfin app has joined it.
 
 ## Jellyfin requests and events
 
@@ -107,6 +29,17 @@ that accepts the authenticated caller. Keep web sign-ins and player
 tickets private to their respective protocols. An app needs only its
 own sign-in. No browser interception, second sign-in or Bosh extension
 is needed in the released feature.
+
+- Map each Bosh offer to a Jellyfin `GroupId`. Keep that mapping
+  through the first join. A saved group's remote id and a SyncPlay
+  group id serve different purposes. Neither authorizes a join.
+- Bind the app sign-in and device to one unambiguous
+  [socket](jellyfin.md#sessions-and-remote-control). Translate the
+  member's plan into SyncPlay events on that socket.
+- Bind `PlaybackInfo` and direct stream requests to the reservation
+  before opening a stream. Map `PlaySessionId` to that member and
+  item. Accept `/Sessions/Playing`, progress and stopped reports only
+  for the corresponding play.
 
 Offer `JoinGroups` to eligible app users only once the full join path
 works. Keep `None` for callers without access. The following is the
@@ -162,25 +95,24 @@ error. Never acknowledge a change the server discarded.
   liveness separate from position freshness. Ping cannot confirm
   playback or substitute for a fresh reading. Sparse reports must
   never earn an unverified in-sync status.
-- When an adopted Apple TV resumes, distinguish a paused frame from
-  a seek that replaced the item. Use the receiver's measured release
-  delay for that case when available. With no estimate, observe the
-  receiver and correct it against the group clock. Allow brief startup
-  buffering before the first advancing frame without repeatedly
-  pausing the group. Bound that interval and test a genuine stall.
 
 ## Implementation and acceptance
 
 Build in this order. Keep the feature unadvertised until the paths
 work together.
 
-1. **Coordinator and players.** Support joining an advancing session
-   without holding it, then adopting an ordinary browser or AirPlay
-   play. Exercise stale samples, simultaneous joins, replacement,
-   limit exhaustion and failed preparation. Assert source continuity,
-   one queue, one writer and no commands to an unrelated player.
-2. **App membership and media.** Add the policy, filtered list, clock,
-   app socket events, ticket-bound streaming, controls and teardown.
+1. **Shared discovery and joining.** Implement the [coordinator operations](playback.md#joining-a-running-play)
+   and source attachment without Jellyfin types or routes. Test with
+   two independent player connections using the internal interface.
+   List and join an ordinary browser, an AirPlay cast and an existing
+   session. Race first joins, retry, leave and rejoin. Exercise stale
+   samples, replacement, limit exhaustion and failed preparation.
+   Assert one session, one queue, one writer and uninterrupted playback.
+2. **Jellyfin adapter.** Map the shared operations to the app policy,
+   SyncPlay routes, clock, socket events, media requests and teardown.
+   Have a Jellyfin app and a test player using the shared interface
+   join the same play. Verify each sees the other's controls and can
+   leave independently.
    Test two tokens with the same device id, another profile and another
    account, revoked permissions, late reports after leave, disconnect
    during startup, buffering, a repeated title and racing Next calls.

@@ -47,7 +47,7 @@ Use the [code map](docs/code-map.md) to find the implementation and tests. See
 | [federation.md](specs/federation.md) | Other servers as sources: pairing scope, the change feed, identification |
 | [remote.md](specs/remote.md) | Reaching the server from away: the ways (Tailscale, Funnel, a reverse proxy, and the away relay, under consideration), their guides, the check from outside, being on the internet |
 | [pairing.md](specs/pairing.md) | Server keys and ids, connections over iroh, relays, port mapping, invitations, pairing your own servers, sharing back, events, grants, players and sources, ending, versions |
-| [syncplay.md](specs/syncplay.md) | Proposed manual joins from Jellyfin apps to a running Bosh browser, Apple TV or synchronized session |
+| [syncplay.md](specs/syncplay.md) | Jellyfin apps as the first clients of Bosh's proposed [shared join operations](specs/playback.md#joining-a-running-play) |
 | [jellyfin.md](specs/jellyfin.md) | The Jellyfin-compatible API: what it maps, sign-in and Quick Connect, profiles as users, playback, Live TV, remote control, discovery, the apps tested |
 | [plex.md](specs/plex.md) | The Plex-compatible API for tools: Kometa, Tautulli, `python-plexapi`; tokens, integer keys, editing, filters, collections and hubs, sessions and notifications, checked against Plex's OpenAPI document |
 | [considered/](specs/considered/) | Designs [under consideration](#under-consideration) |
