@@ -316,6 +316,7 @@ fn notice(body: &[u8]) -> Option<Dictionary> {
 /// What a notice tells of the stream.
 #[derive(Debug, Default, Clone, PartialEq)]
 struct Told {
+    ready: Option<bool>,
     state: Option<State>,
     position_ms: Option<i64>,
     duration_ms: Option<i64>,
@@ -329,6 +330,7 @@ fn read_notice(notice: &Dictionary) -> Told {
     // A playbackInfo answer's fields are in `info`.
     let info = notice.get("info").and_then(Value::as_dictionary).unwrap_or(notice);
     let mut told = Told {
+        ready: info.get("readyToPlay").and_then(Value::as_boolean),
         position_ms: info.get("position").and_then(read_time),
         duration_ms: info.get("duration").and_then(read_time).filter(|d| *d > 0),
         rate: info.get("rate").and_then(|r| r.as_real().or_else(|| r.as_signed_integer().map(|n| n as f64))),
@@ -340,7 +342,7 @@ fn read_notice(notice: &Dictionary) -> Told {
         (Some("playbackState"), "playing") => Some(State::Playing),
         (Some("playbackState"), "paused") => Some(State::Paused),
         (Some("playbackState"), "loading" | "buffering" | "waiting") => Some(State::Buffering),
-        _ if flag("playbackBufferEmpty") == Some(true) || flag("readyToPlay") == Some(false) => Some(State::Buffering),
+        _ if flag("playbackBufferEmpty") == Some(true) || told.ready == Some(false) => Some(State::Buffering),
         _ => match told.rate {
             Some(rate) if rate > 0.0 => Some(State::Playing),
             Some(_) => Some(State::Paused),
@@ -419,6 +421,14 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
         expect_ok(self.control.request("POST", "/command", false, &headers, &body).await?)
     }
 
+    async fn replace_item(&mut self, old: &str, url: &str, ms: i64) -> io::Result<String> {
+        let next = uuid(&self.context);
+        self.command(insert(&next, url, Some(ms))).await?;
+        self.command(dict([("type", "removePlayQueueItem".into()), ("item", dict([("uuid", old.to_owned().into())]))]))
+            .await?;
+        Ok(next)
+    }
+
     /// Ends the session, which closes the device's player.
     async fn teardown(&mut self) {
         let _ = self.control.request("TEARDOWN", &self.rtsp_url.clone(), true, &[], &[]).await;
@@ -464,23 +474,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
                             self.command(info_request(asked)).await
                         }
                         Some(Command::Rate(r)) => self.command(rate(r)).await,
-                        Some(Command::Seek(ms)) => {
-                            let next = uuid(&self.context);
-                            let moved = async {
-                                self.command(insert(&next, &url, Some(ms))).await?;
-                                let remove = dict([
-                                    ("type", "removePlayQueueItem".into()),
-                                    ("item", dict([("uuid", playing.item.clone().into())])),
-                                ]);
-                                self.command(remove).await
-                            };
-                            let moved = moved.await;
-                            if moved.is_ok() {
-                                playing.item = next;
-                                playing.position_ms = ms;
-                            }
-                            moved
-                        }
+                        Some(Command::Seek(ms)) => self.replace_item(&playing.item, &url, ms).await.map(|next| {
+                            playing.item = next;
+                            playing.position_ms = ms;
+                        }),
                         Some(Command::Stop(done)) => {
                             self.teardown().await;
                             let _ = done.send(());

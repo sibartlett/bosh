@@ -119,15 +119,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
     }
 
     async fn seek(&mut self, position: i64) -> io::Result<()> {
-        let next = uuid(&self.session.context);
-        self.session.command(insert(&next, &self.url, Some(position))).await?;
-        self.session
-            .command(dict([
-                ("type", "removePlayQueueItem".into()),
-                ("item", dict([("uuid", self.item.clone().into())])),
-            ]))
-            .await?;
-        self.item = next;
+        self.item = self.session.replace_item(&self.item, &self.url, position).await?;
         self.position = position;
         self.release.kind = 2;
         self.sought = true;
@@ -160,15 +152,16 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         Ok(())
     }
 
+    fn release_at(&self, plan: &SyncPlan) -> Option<i64> {
+        (self.ready && self.rate == 0 && plan.mode == SyncMode::Play).then(|| self.release.when(plan))
+    }
+
     pub fn wait(&self, plan: &SyncPlan) -> Duration {
-        if self.ready && self.rate == 0 && plan.mode == SyncMode::Play {
-            return Duration::from_millis((self.release.when(plan) - self.now()).max(0) as u64);
-        }
-        POLL
+        self.release_at(plan).map_or(POLL, |at| Duration::from_millis((at - self.now()).max(0) as u64))
     }
 
     pub async fn poll(&mut self, plan: &SyncPlan) -> io::Result<Option<Sample>> {
-        if self.ready && self.rate == 0 && plan.mode == SyncMode::Play && self.now() >= self.release.when(plan) {
+        if self.release_at(plan).is_some_and(|at| self.now() >= at) {
             self.release.sent = self.now();
             self.release.samples.clear();
             self.speed(1000).await?;
@@ -206,8 +199,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
                 self.moving = 0;
                 return Ok(None);
             }
-            let info = notice.get("info").and_then(Value::as_dictionary).unwrap_or(&notice);
-            let ready = info.get("readyToPlay").and_then(Value::as_boolean) == Some(true) || told.duration_ms.is_some();
+            let ready = told.ready == Some(true) || told.duration_ms.is_some();
             if self.rate == 0
                 && told.rate == Some(0.)
                 && ready
@@ -234,7 +226,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             return Ok(None);
         };
         self.position = position;
-        let sample = |state| Some(Sample { at, position, rate, state, delay: self.release.delay() as u32 });
+        let delay = self.release.delay() as u32;
+        let sample = |state| Some(Sample { at, position, rate, state, delay });
         if self.rate != 0 && rate == 0 && told.duration_ms.is_some_and(|d| position >= d - 500) && at >= plan.at_ms {
             return Ok(sample(SyncState::Ended));
         }
@@ -252,10 +245,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         self.last = Some((at, position));
         if self.rate == 0 {
             if position.abs_diff(plan.position_ms) > 250 {
-                if !self.sought {
-                    return Ok(None);
-                }
-                if stalled {
+                if self.sought && stalled {
                     return Err(invalid("AirPlay seek was ignored"));
                 }
                 return Ok(None);
@@ -263,13 +253,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             if previous.is_some_and(|(t, p)| at > t && p.abs_diff(position) <= 10) {
                 self.ready = true;
                 self.release.frozen = position;
-                return Ok((plan.mode != SyncMode::Play).then_some(Sample {
-                    at,
-                    position,
-                    rate,
-                    state: SyncState::Ready,
-                    delay: self.release.delay() as u32,
-                }));
+                if plan.mode != SyncMode::Play {
+                    return Ok(sample(SyncState::Ready));
+                }
             }
             return Ok(None);
         }

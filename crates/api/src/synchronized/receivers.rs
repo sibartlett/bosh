@@ -25,10 +25,7 @@ pub(super) async fn choices(state: &AppState, viewer: Viewer, ids: &[Uuid]) -> R
         }
         let casting = state.casting.get().ok_or_else(|| unsupported(target))?;
         if tvs.is_none() {
-            if !state.accounts.is_home(viewer.account).await.map_err(failed)? {
-                return Err(unsupported(target));
-            }
-            tvs = casting.group_tvs().await.map_err(failed)?;
+            tvs = crate::groups::household_tvs(state, viewer.account).await?;
         }
         if tvs.as_ref().and_then(|t| t.get(&target)) != Some(&true) {
             return Err(unsupported(target));
@@ -67,24 +64,22 @@ async fn control_tv(
     if !state.accounts.is_home(from.account).await.unwrap_or(false) {
         return Err(TargetError::NotFound);
     }
-    let (owner, epoch) = {
-        let groups = state.synchronized.lock();
-        let g = groups.get(&id).filter(|g| g.receiver(target, ticket).is_some()).ok_or(TargetError::Gone)?;
-        (g.account, g.epoch)
-    };
-    if from.account != owner {
-        // Sharing the TV never grants a remote control of the other rooms.
-        if !matches!(command, Command::Stop) {
-            return Err(TargetError::Refused);
-        }
-        let playback = state.playback.get().ok_or(TargetError::Gone)?;
+    let epoch = {
         let mut groups = state.synchronized.lock();
         let g = groups.get_mut(&id).filter(|g| g.receiver(target, ticket).is_some()).ok_or(TargetError::Gone)?;
-        let at = now(state);
-        g.remove(playback, target, at, false);
-        tick(&mut groups, playback, id, at);
-        return Ok(());
-    }
+        if from.account != g.account {
+            // Sharing the TV never grants a remote control of the other rooms.
+            if !matches!(command, Command::Stop) {
+                return Err(TargetError::Refused);
+            }
+            let playback = state.playback.get().ok_or(TargetError::Gone)?;
+            let at = now(state);
+            g.remove(playback, target, at, false);
+            tick(&mut groups, playback, id, at);
+            return Ok(());
+        }
+        g.epoch
+    };
     let action = transport(&command).ok_or(TargetError::Refused)?;
     let viewer = Viewer { account: from.account, profile: from.profile, admin: false };
     act(state, viewer, id, action, Origin::Remote(epoch)).await.map_err(|_| TargetError::Refused)

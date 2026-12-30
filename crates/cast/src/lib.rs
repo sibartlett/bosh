@@ -623,7 +623,7 @@ impl Casting {
         let state = self.state();
         let mut tvs = HashMap::new();
         for (key, (found, _)) in &state.registered {
-            if found.video && found.protocol == Protocol::AirPlay && profiles::apple_tv(found.model.as_deref()) {
+            if found.group_tv() {
                 tvs.insert(target_id(key), paired.contains(&found.id) || state.open.contains(key));
             }
         }
@@ -977,7 +977,7 @@ impl Casting {
             {
                 return Err(CastError::NotCastable);
             }
-            live.commands.clone()
+            live.commands.clone().ok_or(CastError::NotFound)?
         };
         sender.send(control).await.map_err(|_| CastError::NotFound)
     }

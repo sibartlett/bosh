@@ -345,7 +345,7 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
         }
     }
     let joining = if let Control::Join { target } = action {
-        receivers::choices(state, viewer, &[target]).await?.pop().map(|(_, p)| p)
+        receivers::choices(state, viewer, &[target]).await?.pop()
     } else {
         None
     };
@@ -354,13 +354,12 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
     if !tick(&mut groups, playback, id, at) {
         return Err(ApiError::not_found());
     }
-    if let Control::Join { target } = action {
-        let player = joining.as_ref().ok_or_else(conflict)?;
-        player.check(state, viewer, target)?;
+    if let Some((target, player)) = &joining {
+        player.check(state, viewer, *target)?;
         if groups.values().any(|g| {
             g.account == viewer.account
                 && g.players.iter().any(|p| {
-                    p.target == target || (p.who.profile == viewer.profile && p.who.device == player.link.device)
+                    p.target == *target || (p.who.profile == viewer.profile && p.who.device == player.link.device)
                 })
         }) {
             return Err(conflict());
@@ -377,7 +376,7 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
             if g.players.len() >= 10 {
                 return Err(invalid());
             }
-            g.add(playback, viewer.profile, target, joining.ok_or_else(conflict)?, at);
+            g.add(playback, viewer.profile, target, joining.ok_or_else(conflict)?.1, at);
             g.membership(playback);
             g.hold(position, g.paused(), at);
         }

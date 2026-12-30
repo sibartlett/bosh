@@ -225,9 +225,7 @@ pub(super) async fn with_tvs(
     use cast::Protocol::{AirPlay, Cast};
     home(db, true).await;
     if screens.is_some() {
-        let mut tx = db.write().await.unwrap();
-        sqlx::query("UPDATE accounts SET home=1 WHERE id=?").bind(ALEX.account).execute(&mut *tx).await.unwrap();
-        tx.commit().await.unwrap();
+        crate::queue::run(db, sqlx::query("UPDATE accounts SET home=1 WHERE id=?").bind(ALEX.account)).await;
     }
     for (n, id, protocol, model) in [
         (1, "tv", AirPlay, "AppleTV14,1"),

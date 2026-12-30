@@ -275,7 +275,7 @@ pub(crate) struct Live {
     pub position_ms: i64,
     pub volume: Option<u8>,
     pub subtitles_left_out: bool,
-    pub commands: mpsc::Sender<Control>,
+    pub commands: Option<mpsc::Sender<Control>>,
     /// Stops the device: casting turned off, a Stop that gives up what its
     /// caster starts there too, a cast that needs its place, or its
     /// caster's account disabled or gone.
@@ -345,8 +345,27 @@ enum Tried {
 }
 
 /// The session a try started, ended should the cast run out of time or be
-/// given up: its id, where it starts, and its stream's key.
-type StartedSession = Arc<Mutex<Option<(Uuid, i64, String, Uuid)>>>;
+/// given up. Keep the playback device for a handoff to a group.
+struct StartedSession {
+    session: Uuid,
+    start_ms: i64,
+    stream: String,
+    device: Uuid,
+}
+
+type Startup = Arc<Mutex<Option<StartedSession>>>;
+
+impl State {
+    /// The previous cast leaves the menu as soon as its replacement plays.
+    pub(crate) fn take_device(&mut self, key: &str, id: u64, ours: CancellationToken) {
+        if let Some((_, before)) = self.playing.insert(key.to_owned(), (id, ours)) {
+            before.cancel();
+        }
+        self.sessions.retain(|_, live| live.device.key() != key);
+        self.problems.remove(key);
+        self.undone.remove(key);
+    }
+}
 
 /// A try's cast, started.
 struct Loaded {
@@ -713,6 +732,21 @@ impl Casting {
         }
     }
 
+    async fn castable_work(&self, profile: Uuid, id: Uuid) -> Result<catalog::WorkToPlay, CastError> {
+        // Within the caster's limits: a work it doesn't see is one that
+        // isn't there.
+        let limits = self.inner.sees.play_limits(profile).await;
+        let work =
+            self.inner.catalog.work_to_play(&limits.access, id).await.ok().flatten().ok_or(CastError::NotFound)?;
+        if !self.inner.sees.sees(profile, work.id).await {
+            return Err(CastError::NotFound);
+        }
+        if !CASTABLE.contains(&work.kind.as_str()) {
+            return Err(CastError::NotCastable);
+        }
+        Ok(work)
+    }
+
     async fn cast_here(&self, caster: Caster, cast: Cast, asked: &Noted) -> Result<Started, CastError> {
         // Casting turned off from here on, even if on again, gives it up.
         let turned_off = self.state().turned_off;
@@ -725,23 +759,7 @@ impl Casting {
         }
         let device = self.device(&cast.device).await?;
         self.count_cast(&cast.device)?;
-        // Within the caster's limits: a work it doesn't see is one that
-        // isn't there.
-        let limits = self.inner.sees.play_limits(caster.profile).await;
-        let work = self
-            .inner
-            .catalog
-            .work_to_play(&limits.access, cast.work)
-            .await
-            .ok()
-            .flatten()
-            .ok_or(CastError::NotFound)?;
-        if !self.inner.sees.sees(caster.profile, work.id).await {
-            return Err(CastError::NotFound);
-        }
-        if !CASTABLE.contains(&work.kind.as_str()) {
-            return Err(CastError::NotCastable);
-        }
+        let work = self.castable_work(caster.profile, cast.work).await?;
         let base = self.inner.listening.base_url(device.address).ok_or(CastError::Unreachable)?;
         let shown_to = Arc::new(self.shown_to(caster, work.id).await);
         let key = device.key();
@@ -773,7 +791,7 @@ impl Casting {
             id
         };
         tokio::spawn(self.take_connections(&key, caster.profile, asked));
-        let started: StartedSession = Arc::default();
+        let started: Startup = Arc::default();
         let launched: Mutex<Launched> = Mutex::default();
         let trying = self.try_models(caster, &cast, &device, &work.title, &base, asked, &started, &launched);
         let tried = match tokio::time::timeout(self.inner.cast_within, trying).await {
@@ -811,14 +829,7 @@ impl Casting {
                 Ok(mut loaded) => {
                     // It plays: Stop is its follower's from here.
                     state.asked_for.remove(&asked.id);
-                    if let Some((_, before)) = state.playing.insert(key.clone(), (cast_id, ours.clone())) {
-                        before.cancel();
-                    }
-                    // The cast it replaces is no longer the device's, for
-                    // the menu and its commands, as its follower leaves.
-                    state.sessions.retain(|_, live| live.device.key() != key);
-                    state.problems.remove(&key);
-                    state.undone.remove(&key);
+                    state.take_device(&key, cast_id, ours.clone());
                     let played = &loaded.played;
                     state.sessions.insert(
                         played.session,
@@ -827,7 +838,7 @@ impl Casting {
                                 .lock()
                                 .unwrap_or_else(PoisonError::into_inner)
                                 .as_ref()
-                                .map(|s| s.3),
+                                .map(|s| s.device),
                             caster,
                             asked: asked.id,
                             named: cast.id,
@@ -839,7 +850,7 @@ impl Casting {
                             position_ms: played.start_ms,
                             volume: None,
                             subtitles_left_out: loaded.left_out,
-                            commands,
+                            commands: Some(commands),
                             stop: stop.clone(),
                             shown_to: shown_to.clone(),
                             channel: None,
@@ -865,7 +876,7 @@ impl Casting {
         }
         if tried.is_err() {
             let session = started.lock().unwrap_or_else(PoisonError::into_inner).take();
-            if let Some((session, start_ms, stream, _)) = session {
+            if let Some(StartedSession { session, start_ms, stream, .. }) = session {
                 self.end_session(caster.profile, session, start_ms).await;
                 self.state().subtitled.remove(&stream);
             }
@@ -925,7 +936,8 @@ impl Casting {
         let playing = self.title_on(&cast.device, caster.profile).and_then(|session| {
             let state = self.state();
             let live = state.sessions.get(&session).filter(|live| live.work == cast.work)?;
-            (!state.pending.contains_key(&cast.device)).then(|| (session, live.device.clone(), live.commands.clone()))
+            let commands = live.commands.clone()?;
+            (!state.pending.contains_key(&cast.device)).then(|| (session, live.device.clone(), commands))
         });
         let Some((session, device, commands)) = playing else { return Ok(false) };
         // Within its caster's limits, as anything it queues.
@@ -993,7 +1005,7 @@ impl Casting {
         title: &str,
         base: &str,
         asked: &Noted,
-        started: &StartedSession,
+        started: &Startup,
         launched: &Mutex<Launched>,
     ) -> Result<Loaded, Tried> {
         let asking = async {
@@ -1116,13 +1128,17 @@ impl Casting {
                     Err(Failure::Lost)
                 }
             },
-            Protocol::AirPlay => self.connect_airplay(device, false).await,
+            Protocol::AirPlay => self.connect_airplay(device, false).await.map(|s| Connected::AirPlay(Box::new(s))),
         }
     }
 
     /// Connects to an AirPlay device, paired or transiently, and sets up a
     /// session to play in.
-    async fn connect_airplay(&self, device: &Found, synchronized: bool) -> Result<Connected, Failure> {
+    async fn connect_airplay(
+        &self,
+        device: &Found,
+        synchronized: bool,
+    ) -> Result<Session<tokio::net::TcpStream>, Failure> {
         let key = device.key();
         let paired = store::pairing(&self.inner.db, &self.inner.sealer, &device.id).await.ok().flatten();
         if synchronized && paired.is_none() && !self.state().open.contains(&key) {
@@ -1152,7 +1168,7 @@ impl Casting {
         match Session::open(channel, &secret, device.address.ip(), &self.inner.identity.id, self.inner.context.clone())
             .await
         {
-            Ok(session) => Ok(Connected::AirPlay(Box::new(session))),
+            Ok(session) => Ok(session),
             Err(err) => {
                 tracing::warn!("couldn't set up a session with an AirPlay device: {err}");
                 Err(Failure::NotStarted(err.to_string()))
@@ -1315,7 +1331,7 @@ struct Attempt<'a> {
     title: &'a str,
     base: &'a str,
     asked: &'a Noted,
-    started: &'a StartedSession,
+    started: &'a Startup,
     launched: &'a Mutex<Launched>,
     /// The session whose play every try carries on, and whose queue the one
     /// that plays takes over, unless one was moved here: what the caster's
@@ -1419,8 +1435,12 @@ impl Attempt<'_> {
         let played = played.map_err(|err| Tried::Error(play_error(err)))?;
         self.asked.started(played.session);
         // Known at once, to be ended should the cast be given up.
-        *self.started.lock().unwrap_or_else(PoisonError::into_inner) =
-            Some((played.session, played.start_ms, played.key.clone(), who.device));
+        *self.started.lock().unwrap_or_else(PoisonError::into_inner) = Some(StartedSession {
+            session: played.session,
+            start_ms: played.start_ms,
+            stream: played.key.clone(),
+            device: who.device,
+        });
         Ok(played)
     }
 

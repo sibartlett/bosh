@@ -106,6 +106,15 @@ async fn check_editor(state: &AppState, viewer: Viewer) -> Result<(), ApiError> 
     Ok(())
 }
 
+pub(crate) async fn household_tvs(state: &AppState, account: Uuid) -> Result<Option<HashMap<Uuid, bool>>, ApiError> {
+    match state.casting.get() {
+        Some(casting) if state.accounts.is_home(account).await.map_err(failed)? => {
+            casting.group_tvs().await.map_err(failed)
+        }
+        _ => Ok(None),
+    }
+}
+
 /// A fresh view of the account's players and the household's TVs. Never
 /// forward a target's state, profile, pairing data or network address.
 struct Devices {
@@ -117,12 +126,7 @@ struct Devices {
 impl Devices {
     async fn read(state: &AppState, viewer: Viewer, language: Lang) -> Result<Self, ApiError> {
         let account = viewer.account;
-        let known = match state.casting.get() {
-            Some(casting) if state.accounts.is_home(account).await.map_err(failed)? => {
-                casting.group_tvs().await.map_err(failed)?
-            }
-            _ => None,
-        };
+        let known = household_tvs(state, account).await?;
         let sees_tvs = known.is_some();
         let tvs = known.unwrap_or_default();
         let mut chosen = HashMap::new();

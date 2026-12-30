@@ -755,12 +755,7 @@ impl Casting {
                     }
                     // Where it moved from it plays no more, or is given up.
                     moved_away(&state, &moves_from, caster.profile, asked.id);
-                    if let Some((_, before)) = state.playing.insert(key.clone(), (cast_id, ours.clone())) {
-                        before.cancel();
-                    }
-                    state.sessions.retain(|_, live| live.device.key() != key);
-                    state.problems.remove(&key);
-                    state.undone.remove(&key);
+                    state.take_device(&key, cast_id, ours.clone());
                     state.sessions.insert(
                         session,
                         Live {
@@ -776,7 +771,7 @@ impl Casting {
                             position_ms: 0,
                             volume: None,
                             subtitles_left_out: false,
-                            commands,
+                            commands: Some(commands),
                             stop: stop.clone(),
                             shown_to,
                             channel: Some(channel.clone()),

@@ -42,7 +42,15 @@ pub(super) struct Player {
 }
 
 impl Player {
-    fn new(target: Uuid, who: Who, link: SyncLink, group: Uuid, work: Uuid, now: i64, ticket: Uuid) -> Self {
+    fn new(
+        target: Uuid,
+        who: Who,
+        choice: super::receivers::Choice,
+        group: Uuid,
+        work: Uuid,
+        now: i64,
+        ticket: Uuid,
+    ) -> Self {
         let plan = SyncPlan {
             session: group,
             revision: 0,
@@ -57,8 +65,8 @@ impl Player {
         Self {
             target,
             who,
-            link,
-            tv: None,
+            link: choice.link,
+            tv: choice.tv.then(Default::default),
             ticket,
             plan,
             ready: false,
@@ -289,15 +297,12 @@ impl Group {
         choice: super::receivers::Choice,
         now: i64,
     ) {
-        let link = choice.link;
-        let who = Who { profile, device: link.device };
+        let who = Who { profile, device: choice.link.device };
         let ticket = playback.reserve_player(self.id, who, self.work, self.position(now));
         if let Some((copy, resume)) = self.reference {
             playback.prepare_copy(ticket, copy, resume && profile == self.owner.profile);
         }
-        let mut player = Player::new(target, who, link, self.id, self.work, now, ticket);
-        player.tv = choice.tv.then(Default::default);
-        self.players.push(player);
+        self.players.push(Player::new(target, who, choice, self.id, self.work, now, ticket));
     }
 
     pub fn receiver(&self, target: Uuid, ticket: Uuid) -> Option<&SyncLink> {

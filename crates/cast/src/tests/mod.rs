@@ -893,7 +893,7 @@ async fn a_playing_apple_tv_takes_no_volume_and_stays_in_group_choices() {
             position_ms: 0,
             volume: None,
             subtitles_left_out: false,
-            commands,
+            commands: Some(commands),
             stop: tokio_util::sync::CancellationToken::new(),
             shown_to: Arc::default(),
             channel: None,
@@ -1342,7 +1342,7 @@ async fn a_list_that_starts_with_the_title_a_device_plays_plays_it_on() {
 
     // The cast ends with the command to play on unread: it's cast again.
     let (commands, unread) = tokio::sync::mpsc::channel(16);
-    s.casting.state().sessions.get_mut(&session).unwrap().commands = commands;
+    s.casting.state().sessions.get_mut(&session).unwrap().commands = Some(commands);
     tokio::spawn(async move {
         while unread.is_empty() {
             tokio::task::yield_now().await;

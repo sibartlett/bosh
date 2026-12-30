@@ -43,11 +43,7 @@ impl Route {
 impl Casting {
     pub(crate) fn route(&self, key: &str) -> Option<Route> {
         let state = self.state();
-        let id = state
-            .starting
-            .get(key)
-            .map(|s| s.0)
-            .or_else(|| state.sessions.values().find(|s| s.device.key() == key).map(|s| s.asked))?;
+        let id = state.starting.get(key).map(|s| s.0).or_else(|| state.playing.get(key).map(|p| p.0))?;
         state.synchronized.get(&id).cloned()
     }
 
@@ -57,11 +53,7 @@ impl Casting {
             return None;
         }
         state.registered.iter().find_map(|(key, (device, _))| {
-            (menu::target_id(key) == target
-                && device.protocol == Protocol::AirPlay
-                && device.video
-                && profiles::apple_tv(device.model.as_deref()))
-            .then(|| device.clone())
+            (device.group_tv() && menu::target_id(key) == target).then(|| device.clone())
         })
     }
 
@@ -130,9 +122,16 @@ impl Receiver {
 
     async fn allowed(&self) -> bool {
         let casting = &self.casting;
+        if !casting.inner.listening.reachable()
+            || !store::home_accounts(&casting.inner.db).await.is_ok_and(|h| h.contains(&self.caster.account))
+        {
+            return false;
+        }
+        let Ok(pairing) = store::pairing(&casting.inner.db, &casting.inner.sealer, &self.device.id).await else {
+            return false;
+        };
         casting.receiver(self.caster, self.target).as_ref() == Some(&self.device)
-            && store::home_accounts(&casting.inner.db).await.is_ok_and(|h| h.contains(&self.caster.account))
-            && casting.group_tvs().await.is_ok_and(|list| list.is_some_and(|t| t.get(&self.target) == Some(&true)))
+            && (pairing.is_some() || casting.state().open.contains(&self.device.key()))
     }
 }
 
@@ -213,12 +212,7 @@ impl Registration<'_> {
             let (_, start) = state.starting.remove(&key).ok_or(())?;
             state.pending.remove(&key);
             state.asked_for.remove(&id);
-            if let Some((_, before)) = state.playing.insert(key.clone(), (id, self.asked.ours.clone())) {
-                before.cancel();
-            }
-            state.sessions.retain(|_, s| s.device.key() != key);
-            state.problems.remove(&key);
-            state.undone.remove(&key);
+            state.take_device(&key, id, self.asked.ours.clone());
             state.sessions.insert(
                 played.session,
                 Live {
@@ -234,7 +228,7 @@ impl Registration<'_> {
                     position_ms: played.start_ms,
                     volume: None,
                     subtitles_left_out: left_out,
-                    commands: mpsc::channel(1).0,
+                    commands: None,
                     stop: self.asked.given_up.clone(),
                     shown_to: start.shown_to,
                     channel: None,
@@ -257,7 +251,7 @@ impl Registration<'_> {
         Ok(())
     }
 
-    async fn play(&mut self, plans: &mut Plans, ticket: Uuid, work: Uuid, session: Uuid) -> Result<(), ()> {
+    async fn prepare(&mut self, ticket: Uuid, work: Uuid, session: Uuid) -> Result<(Played, Media, bool), ()> {
         let r = self.receiver;
         let c = &r.casting;
         let key = r.device.key();
@@ -266,11 +260,7 @@ impl Registration<'_> {
         }
         c.count_cast(&key).map_err(|_| ())?;
         let base = c.inner.listening.base_url(r.device.address).ok_or(())?;
-        let limits = c.inner.sees.play_limits(r.caster.profile).await;
-        let title = c.inner.catalog.work_to_play(&limits.access, work).await.map_err(|_| ())?.ok_or(())?;
-        if !CASTABLE.contains(&title.kind.as_str()) || !c.inner.sees.sees(r.caster.profile, work).await {
-            return Err(());
-        }
+        let title = c.castable_work(r.caster.profile, work).await.map_err(|_| ())?;
         let shown_to = Arc::new(c.shown_to(r.caster, work).await);
         let start = Starting { work, title: title.title.clone(), shown_to, device: r.device.clone(), channel: None };
         self.register(start, Route { session, account: r.caster.account, ticket, events: r.events.clone() })?;
@@ -316,6 +306,13 @@ impl Registration<'_> {
         self.asked.started(played.session);
         let (media, left_out) = attempt.media(model, &played, left_out);
         self.stream = Some(played.key.clone());
+        Ok((played, media, left_out))
+    }
+
+    async fn play(&mut self, plans: &mut Plans, ticket: Uuid, work: Uuid, session: Uuid) -> Result<(), ()> {
+        let (played, media, left_out) = self.prepare(ticket, work, session).await?;
+        let r = self.receiver;
+        let c = &r.casting;
         if !r.allowed().await {
             return Err(());
         }
@@ -329,7 +326,7 @@ impl Registration<'_> {
         let mut tries = 0;
         let session = loop {
             match c.connect_airplay(&r.device, true).await {
-                Ok(Connected::AirPlay(session)) => break *session,
+                Ok(session) => break session,
                 Err(Failure::Lost | Failure::NotStarted(_)) if tries < 2 => {
                     tries += 1;
                     tokio::time::sleep(Duration::from_secs(1)).await;
