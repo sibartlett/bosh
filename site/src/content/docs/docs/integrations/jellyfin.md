@@ -323,9 +323,13 @@ one player, even when it’s idle. This needs a development build with
 device groups and synchronized playback on every player. If your build
 doesn’t let you save a group yet, you can only use individual players.
 
-Use an [app password](#use-an-app-password) for the Bosh profile
-that starts playback. Pausing or seeking on the group affects all
-its screens. Change volume, audio and subtitles on each device separately.
+1. [Make an app password](#use-an-app-password) for the Bosh profile
+   that starts playback.
+2. Add the Jellyfin integration in Home Assistant. Enter your Bosh
+   server address, account name and app password.
+3. Choose the group by name and play a movie. Pause it and check
+   that all screens pause at the same place. Change volume, audio
+   and subtitles on each device separately.
 
 If the group can’t start, check that every player is connected and
 using the right profile. Home Assistant can’t ask which rooms to leave
