@@ -101,6 +101,12 @@ impl Db {
     pub fn waiting_to_write(&self) -> usize {
         self.waiting.0.load(Ordering::SeqCst)
     }
+
+    /// Whether any connection is in use, so an answer may be on its way.
+    pub fn busy(&self) -> bool {
+        self.observer.try_lock().is_err()
+            || [&self.read, &self.write].iter().any(|pool| pool.num_idle() < pool.size() as usize)
+    }
 }
 
 #[cfg(test)]
