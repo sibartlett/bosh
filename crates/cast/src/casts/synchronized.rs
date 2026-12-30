@@ -42,18 +42,18 @@ impl Route {
 
 impl State {
     /// A Stop for a pending cast leaves another profile's play alone.
-    /// Return true when cancelling that request completes the Stop.
+    /// Return true when canceling that request completes the Stop.
     pub(crate) fn stop_replacement(&self, key: &str, profile: Uuid) -> bool {
         let Some(live) = self.sessions.values().find(|s| s.device.key() == key) else { return false };
-        let mut cancelled = false;
+        let mut canceled = false;
         for (id, pending) in &self.asked_for {
             if pending.key == key && pending.profile == profile {
                 pending.given_up.cancel();
                 moved_away(self, &pending.moves_from, profile, *id);
-                cancelled = true;
+                canceled = true;
             }
         }
-        cancelled && live.caster.profile != profile
+        canceled && live.caster.profile != profile
     }
 
     pub(crate) fn route(&self, key: &str) -> Option<&Route> {

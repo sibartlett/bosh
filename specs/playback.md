@@ -1726,8 +1726,10 @@ choices.
   A late TV loads at the group's projected place. If it misses the
   release by over half a second, the server projects ahead by the time
   the seek took, trying at most twice. A TV with no usable readings
-  for 30 seconds while preparing or 15 seconds while playing leaves
-  with a problem. A TV that reaches the end of a shorter copy can
+  for 30 seconds while preparing or 15 seconds after release leaves
+  with a problem. Until it confirms movement, buffering affects only
+  that TV. Once it plays, the usual mid-play hold applies.
+  A TV that reaches the end of a shorter copy can
   wait for the shared queue to move on.
 - Each TV's position counts at the midpoint of its request. Discard
   round trips of 40 ms or more. Require two intervals of movement at

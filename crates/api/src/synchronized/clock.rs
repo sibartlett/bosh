@@ -23,6 +23,7 @@ pub(super) struct Player {
     plan: SyncPlan,
     ready: bool,
     media: Option<Uuid>,
+    confirmed: bool,
     /// This player's old stream stays available while another group
     /// prepares its replacement. Only the incoming group sends plans
     /// on a shared link. Each TV connection has its own link.
@@ -72,6 +73,7 @@ impl Player {
             plan,
             ready: false,
             media: None,
+            confirmed: false,
             replacing: None,
             another_tab: false,
             fallback_on_other_tab: None,
@@ -108,6 +110,7 @@ impl Player {
         let Some(media) = playback.reserved_session(self.ticket) else { return false };
         if media != self.media {
             self.media = media;
+            self.confirmed = false;
             self.ready = false;
             self.playing = false;
             self.last = None;
@@ -370,7 +373,7 @@ impl Group {
         // chance to report its scheduled restart before holding everyone.
         let peers_playing = self.players.iter().enumerate().any(|(i, p)| {
             i != index
-                && p.replacing.is_none()
+                && p.follows_plan()
                 && p.plan.mode == SyncMode::Play
                 && (now - p.plan.at_ms <= FRESH || (p.playing && now - p.heard <= 2 * FRESH))
         });
@@ -407,8 +410,19 @@ impl Group {
             return false;
         }
         p.playing = matches!(r.state, SyncState::Playing | SyncState::Ended);
-        if p.playing && !playback.started_player(p.ticket, r.playback) {
-            return false;
+        if p.playing {
+            if p.replacing.is_some() {
+                // Keep correcting the TV on screen, but never reclaim
+                // the reservation or advance the queue on an old ticket.
+                if !p.confirmed || r.state == SyncState::Ended {
+                    p.playing = false;
+                    return false;
+                }
+            } else if playback.started_player(p.ticket, r.playback) {
+                p.confirmed = true;
+            } else {
+                return false;
+            }
         }
         match r.state {
             SyncState::Ready => {

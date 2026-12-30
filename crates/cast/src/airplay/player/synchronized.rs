@@ -187,7 +187,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
 
     pub async fn poll(&mut self, plan: &SyncPlan) -> io::Result<Option<Sample>> {
         let now = self.now();
-        if let Some(at) = self.release_at(plan).filter(|at| now >= *at) {
+        let release = self.release_at(plan);
+        // Don't put another round trip in front of an imminent release.
+        if release.is_some_and(|at| (1..=250).contains(&(at - now))) {
+            return Ok(None);
+        }
+        if let Some(at) = release.filter(|at| now >= *at) {
             // A slow seek can miss the scheduled release entirely. Aim
             // the next seek ahead by the time this one took to load.
             if now - at > 500 {
@@ -318,7 +323,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             // group would reset this receiver's deadline on every try.
             let paused = self.started && rate == Some(0) && self.rate != 0;
             let loading = self.rate == 0 && rate == Some(0) && !ready;
-            if buffering || loading {
+            let starting = self.rate != 0 && !self.started && rate == Some(0) && position.is_some();
+            if buffering || loading || starting {
                 self.mismatch = None;
             } else if at - *self.mismatch.get_or_insert(at) > 1500 && !paused {
                 return Err(invalid("AirPlay timing missing or requested rate ignored"));
@@ -547,7 +553,10 @@ mod tests {
         tv.release.frozen = plan.position_ms;
         tv.lead = 16000;
         assert_eq!(tv.wait(&plan), FEEDBACK_EVERY);
-        clock.advance(Duration::from_millis(17000));
+        clock.advance(Duration::from_millis(16980));
+        assert!(tv.poll(&plan).await.unwrap().is_none());
+        assert_eq!(tv.wait(&plan), Duration::from_millis(20));
+        clock.advance(Duration::from_millis(20));
         let server = async {
             let _ = super::super::tests::next_command(&mut device).await;
             let (feedback, _) = super::super::tests::next_command(&mut device).await;

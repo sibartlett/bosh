@@ -242,6 +242,9 @@ async fn a_shared_stop_during_handoff_stops_the_tv_in_both_plans_but_neither_pee
     until(|| !screens.screen("tv").loads.is_empty() && !screens.screen("den").loads.is_empty()).await;
     tokio::time::pause();
     advance(&s, 30).await;
+    screens.update("tv", |t| t.shift = -125);
+    advance(&s, 10).await;
+    assert_eq!(screens.screen("tv").rates.last().unwrap().1, 1050);
     tokio::time::resume();
     let who = Who { account: SAM.account, profile: SAM.profile };
     let other = Who { account: ALEX.account, profile: ALEX.profile };
@@ -250,6 +253,12 @@ async fn a_shared_stop_during_handoff_stops_the_tv_in_both_plans_but_neither_pee
     assert_eq!(status, 201, "{next}");
     until(|| screens.screen("tv").loads.len() == 2).await;
     assert_eq!(s.api.targets().session_of(&who, tv), Some(group["id"].as_str().unwrap().parse().unwrap()));
+    // The browser withholds Ready for the new selection. The TV's
+    // previous stream must finish correcting while it still plays.
+    tokio::time::pause();
+    advance(&s, 40).await;
+    tokio::time::resume();
+    assert_eq!(screens.screen("tv").rates.last().unwrap().1, 1000);
     let before = screens.screen("tv").rates.len();
     s.api.targets().send(&who, tv, Command::Pause).await.unwrap();
     tokio::time::pause();
@@ -275,8 +284,14 @@ async fn a_tv_that_ignores_play_does_not_keep_restarting_its_peer() {
     assert_eq!(status, 201, "{group}");
     until(|| !screens.screen("tv").loads.is_empty() && !screens.screen("den").loads.is_empty()).await;
     tokio::time::pause();
-    advance(&s, 165).await;
+    advance(&s, 50).await;
+    assert_eq!(sessions(&s, "sam").await[0]["members"].as_array().unwrap().len(), 2);
+    assert_eq!(screens.screen("tv").stopped, 0);
+    advance(&s, 115).await;
     assert_eq!(screens.screen("tv").stopped, 1);
+    // Membership changed. The remaining player must demonstrate
+    // three fresh seconds at normal speed before it is in sync.
+    advance(&s, 40).await;
     let list = sessions(&s, "sam").await;
     assert_eq!(list[0]["members"], json!([{"target":den,"status":"in_sync"}]));
     let screen = screens.screen("den");
@@ -305,4 +320,32 @@ async fn stopping_a_pending_cast_leaves_another_profiles_play_on_screen() {
     assert_eq!(sessions(&s, "sam").await[0]["members"].as_array().unwrap().len(), 2);
     assert_eq!(sessions(&s, "alex").await[0]["members"][0]["target"], web.id);
     assert!(!sessions(&s, "alex").await.to_string().contains(&tv.to_string()));
+}
+
+#[tokio::test]
+async fn a_browser_catching_up_does_not_hold_the_tv_waiting_for_its_replacement() {
+    let (s, screens, tv, den) = rooms().await;
+    let mut web = Player::open(&s, "sam", 75).await;
+    let start = json!({"members":[tv,web.id],"work":s.films[0],"start_ms":90000});
+    let (status, first) = call(&s, "sam", "POST", SESSIONS, Some(start)).await;
+    assert_eq!(status, 201, "{first}");
+    web.load(&s).await;
+    until(|| !screens.screen("tv").loads.is_empty()).await;
+    tokio::time::pause();
+    advance(&s, 120).await;
+    tokio::time::resume();
+    assert_eq!(screens.screen("tv").rates.last().unwrap().1, 1000);
+    screens.update("den", |d| d.sleeping = true);
+    let start = json!({"members":[tv,den],"work":s.films[1],"start_ms":12000});
+    let (status, second) = call(&s, "sam", "POST", SESSIONS, Some(start)).await;
+    assert_eq!(status, 201, "{second}");
+    until(|| screens.screen("tv").loads.len() == 2).await;
+    web.read("ready", 12000, 90000).await;
+    web.until("mode", json!("play")).await;
+    s.clock.advance(Duration::from_millis(100));
+    web.read("buffering", 12100, 90000).await;
+    web.until("mode", json!("prepare")).await;
+    let list = sessions(&s, "sam").await;
+    let original = list.as_array().unwrap().iter().find(|g| g["id"] == first["id"]).unwrap();
+    assert_eq!(original["mode"], "play", "{list}");
 }
