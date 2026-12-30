@@ -23,6 +23,7 @@ pub struct CanceledEncoding {
 
 pub(super) struct Slot {
     pub order: u64,
+    pub occurrence: u64,
     pub(super) sign_in: Option<Uuid>,
     connection: Option<tokio::sync::watch::Sender<()>>,
     pub group: Uuid,
@@ -178,10 +179,12 @@ impl Playback {
         let source = state.selection_source(who);
         let joining = state.awaiting_transfer(group) || state.queues.group_owner(group).is_some();
         let replacing = source.is_some() || state.slots.values().any(|s| s.who == who);
+        let occurrence = state.slots.values().filter(|s| s.group == group).map(|s| s.occurrence).max().unwrap_or(0);
         state.slots.insert(
             ticket,
             Slot {
                 order,
+                occurrence,
                 sign_in: None,
                 connection: None,
                 attempt: replacing || joining,
@@ -381,6 +384,8 @@ impl Playback {
                 resume: false,
                 provisional: None,
                 state: PlayState::Buffering,
+                // Recovering a receiver keeps the current occurrence.
+                occurrence: slot.occurrence + u64::from(expected.is_none()),
                 ..slot
             },
         );
@@ -601,6 +606,7 @@ impl Playback {
             slot.sign_in = source.browser.map(|(id, _)| id);
             state.sessions.get_mut(&source.media)?.synchronized =
                 Some(Binding { ticket, group, implicit_retry: false });
+            state.conversion_group(source.media, Some(group));
             Some(ticket)
         } else {
             if !state.group_started(group) {
@@ -628,6 +634,7 @@ impl Playback {
             return false;
         }
         state.remove_player(ticket);
+        state.conversion_group(media, None);
         if let Some(s) = state.sessions.get_mut(&media) {
             s.synchronized = None;
             s.offer = offer;

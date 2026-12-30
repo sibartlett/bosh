@@ -268,10 +268,7 @@ pub(super) fn end(state: &mut State, id: Uuid, now: Duration) -> Option<Ended> {
     }
     let session = state.sessions.get_mut(&id)?;
     state.queues.left(id, now);
-    let jobs = match &session.stream {
-        Stream::Hls { transcoder, jobs, .. } => Some((transcoder.clone(), jobs.clone())),
-        Stream::Files(_) => None,
-    };
+    let jobs = session.conversion.take().and_then(|c| c.release());
     Some(Ended { id, profile: session.profile, jobs })
 }
 

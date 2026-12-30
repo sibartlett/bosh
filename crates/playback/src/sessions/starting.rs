@@ -2,8 +2,6 @@
 //! it was asked to, else where the title was left, with its files opened
 //! to play as they are, or its transcoder jobs made.
 
-use std::sync::Arc;
-
 use catalog::{CopyToPlay, WorkToPlay};
 use sources_api::{Locator, Reader, Source, SourceError, SourcePath};
 use tokio::sync::watch;
@@ -11,10 +9,10 @@ use transcoder_api::{JobRequest, MediaInfo, MediaStream};
 use uuid::Uuid;
 
 use super::candidates::Candidate;
-use super::ending::end_job;
+use super::synchronized::Binding;
 use super::{
-    FilePart, Made, PartText, PlayError, PlayRequest, PlayState, Playback, Remake, Session, SessionPart, Shown, Stream,
-    Unplayable, Who,
+    FilePart, PartText, PlayError, PlayRequest, PlayState, Playback, Session, SessionPart, Shown, Stream, Unplayable,
+    Who,
 };
 use crate::decide::{Decision, Delivery};
 use crate::history::Record;
@@ -24,7 +22,6 @@ use crate::quality::Quality;
 use crate::queue::{EntryKind, QueueKind, Turn};
 use crate::sidecars;
 use crate::subtitles;
-use crate::transcoder::{Transcoder, TranscoderError};
 
 /// HLS segments' length the transcoder is asked for (playback.md#streams):
 /// the first picture waits for a whole segment, converted or read from a
@@ -42,6 +39,7 @@ pub(super) enum NotStarted {
     NoStream(PlayError),
     /// None will.
     Fail(PlayError),
+    Limit(PlayError),
 }
 
 impl Playback {
@@ -108,7 +106,8 @@ impl Playback {
         who: Who,
         work: &WorkToPlay,
         candidate: &Candidate<'_>,
-        start_ms: Option<i64>,
+        request: &PlayRequest,
+        binding: Option<Binding>,
     ) -> Result<(Session, bool, Option<StreamOut>), NotStarted> {
         let copy = candidate.copy;
         if copy.parts.is_empty() {
@@ -136,7 +135,7 @@ impl Playback {
         let probed: Option<Vec<i64>> =
             plans.iter().map(|(media, _)| media.and_then(|m| m.duration_ms).filter(|d| *d > 0)).collect();
         let duration = copy.duration.or_else(|| probed.as_ref().map(|lengths| lengths.iter().sum())).filter(|d| *d > 0);
-        let start = self.start_at(who, work, copy, duration, start_ms).await.map_err(NotStarted::Fail)?;
+        let start = self.start_at(who, work, copy, duration, request.start_ms).await.map_err(NotStarted::Fail)?;
         let beside = decision.subtitles.is_some_and(|s| s.delivery == Delivery::Beside);
         // The copy's text tracks, any of which is sent beside the stream
         // when asked.
@@ -234,6 +233,7 @@ impl Playback {
             });
         }
         let several = copy.parts.len() > 1;
+        let mut conversion = None;
         let (stream, lengths, adaptive, output) = match &decision.stream {
             None => {
                 // Played as it is, every part's length is known: the
@@ -276,64 +276,46 @@ impl Playback {
                 // The part it starts in first: its stream comes before the
                 // others, which wait, take anything of the transcoder's.
                 let first = starting.map_or(0, |(at, _)| at);
-                let order = std::iter::once(first).chain((0..parts.len()).filter(|i| *i != first));
-                let mut made_parts: Vec<Option<(transcoder_api::JobCreated, JobRequest)>> = vec![None; parts.len()];
-                for index in order {
-                    let (media, plan) = plans[index];
-                    let made = match &plan.stream {
-                        Some(stream) => {
-                            let from = starting.filter(|(at, _)| *at == index).map(|(_, offset)| offset);
-                            let part = &parts[index];
-                            self.create_job(&transcoder, work, candidate, part, sidecars[index], media, stream, from)
-                                .await
-                        }
-                        None => Err(NotStarted::NextCopy(Unplayable::PartPlaysAsItIs)),
-                    };
-                    match made {
-                        Ok(made) => made_parts[index] = Some(made),
-                        Err(err) => {
-                            for (created, _) in made_parts.iter().flatten() {
-                                end_job(&transcoder, &created.id).await;
-                            }
-                            return Err(err);
-                        }
-                    }
+                let mut requests = Vec::with_capacity(parts.len());
+                for (index, &(media, plan)) in plans.iter().enumerate() {
+                    let stream = plan.stream.as_ref().ok_or(NotStarted::NextCopy(Unplayable::PartPlaysAsItIs))?;
+                    requests.push(Self::job_request(work, candidate, &parts[index], sidecars[index], media, stream)?);
                 }
-                let mut jobs: Vec<String> = Vec::with_capacity(parts.len());
-                let mut remade: Vec<Option<(JobRequest, Made)>> = Vec::with_capacity(parts.len());
+                let jobs = self
+                    .conversion(
+                        who,
+                        request.replaces,
+                        binding,
+                        work.id,
+                        copy,
+                        decision.method,
+                        transcoder.clone(),
+                        requests,
+                        starting,
+                    )
+                    .map_err(NotStarted::Limit)?;
+                let made_parts = jobs.created().await?;
+                let remake = jobs.remake.clone();
                 let mut lengths = Vec::with_capacity(parts.len());
                 let mut variants = u32::MAX;
-                // Every part made, or it returned.
-                if made_parts.iter().any(Option::is_none) {
-                    for (created, _) in made_parts.iter().flatten() {
-                        end_job(&transcoder, &created.id).await;
-                    }
-                    return Err(NotStarted::NoStream(PlayError::Unavailable(Unplayable::PartStreamFailed)));
-                }
-                let made_parts: Vec<_> = made_parts.into_iter().flatten().collect();
                 // The part it starts in: what plays first.
                 let mut output = None;
-                for (index, (created, request)) in made_parts.into_iter().enumerate() {
+                for (index, (created, request)) in made_parts.iter().zip(&jobs.requests).enumerate() {
                     let (media, _) = plans[index];
-                    let out = StreamOut::of(&request, &created);
+                    let out = StreamOut::of(request, created);
                     if index == first {
                         output = Some(out.clone());
                     }
                     parts[index].output = several.then_some(out);
-                    remade.push(Remake::of(request, &created));
                     let probed_length = media.and_then(|m| m.duration_ms).filter(|d| *d > 0);
                     lengths.push(Some(created.duration_ms).filter(|d| *d > 0).or(probed_length));
                     variants = variants.min(created.variants);
-                    jobs.push(created.id);
                 }
                 if !several {
                     lengths = vec![lengths[0].or(duration)];
-                    // Not made again: one job is lost only with the
-                    // transcoder (a restart), and the player plays again.
-                    remade.clear();
                 }
-                let remake = Arc::new(Remake { parts: remade, ..Remake::default() });
-                (Stream::Hls { transcoder, jobs, variants, remake }, lengths, variants > 0, output)
+                conversion = Some(jobs);
+                (Stream::Hls { transcoder, variants, remake }, lengths, variants > 0, output)
             }
         };
         let starts = parts::starts(&lengths.iter().map(|l| l.unwrap_or(0)).collect::<Vec<_>>());
@@ -389,6 +371,7 @@ impl Playback {
             credits,
             method: decision.method,
             stream,
+            conversion,
             position: start,
             state: PlayState::Buffering,
             dirty: false,
@@ -420,21 +403,15 @@ impl Playback {
         Ok((session, adaptive, output))
     }
 
-    /// Makes a part's transcoder job: started at `from` (ms in the part),
-    /// or, with none, when the player first asks for one of its segments.
-    #[allow(clippy::too_many_arguments)]
-    async fn create_job(
-        &self,
-        transcoder: &Transcoder,
+    /// The output of one part, independent of the starting position.
+    fn job_request(
         work: &WorkToPlay,
         candidate: &Candidate<'_>,
         part: &SessionPart,
         sidecar: bool,
         media: Option<&MediaInfo>,
         plan: &crate::decide::StreamPlan,
-        from: Option<i64>,
-    ) -> Result<(transcoder_api::JobCreated, JobRequest), NotStarted> {
-        let copy = candidate.copy;
+    ) -> Result<JobRequest, NotStarted> {
         let Some(input) = part.input.clone() else {
             return Err(NotStarted::NextCopy(Unplayable::TranscoderCantRead));
         };
@@ -463,26 +440,13 @@ impl Playback {
             video: plan.video.clone(),
             audio: plan.audio.clone(),
             segment_seconds: Some(SEGMENT_SECONDS),
-            start_ms: from,
-            deferred: from.is_none(),
+            deferred: true,
             segment_format: plan.segments,
             variants: plan.variants.clone(),
             subtitle,
             ..JobRequest::default()
         };
-        match transcoder.create_job(&request).await {
-            // Made again, it starts when asked.
-            Ok(created) => Ok((created, JobRequest { start_ms: None, deferred: true, ..request })),
-            // The transcoder can't read this file: another copy may.
-            Err(err @ TranscoderError::Refused { status: 400 | 404 | 500, .. }) => {
-                tracing::warn!(copy = %copy.id, "the transcoder can't make a copy's stream: {err}");
-                Err(NotStarted::NextCopy(Unplayable::StreamFailed))
-            }
-            Err(err) => {
-                tracing::warn!("the transcoder can't make a stream: {err}");
-                Err(NotStarted::NoStream(PlayError::Unavailable(Unplayable::TranscoderBusy)))
-            }
-        }
+        Ok(request)
     }
 }
 

@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::access::Mark;
 use super::counts::{conversions_limit, streams_limit};
-use super::ending::{Ended, end, end_jobs, holder, lender};
+use super::ending::{Ended, end, holder, lender};
 use super::viewing;
 use super::{
     PlayError, PlayRequest, Playback, Played, PlayedPart, PlayedQuality, PlayedSubtitles, SUBTITLES_FILE, Session,
@@ -16,7 +16,6 @@ use super::{
 };
 use crate::decide::Delivery;
 use crate::queue::Takeover;
-use crate::transcoder::Transcoder;
 
 /// A session kept while its replacement gets ready ends when that first
 /// plays, or after this long.
@@ -29,36 +28,6 @@ pub(super) enum NotHeld {
     /// The profile's limits changed after they were read: the session, to
     /// check against them again.
     LimitsChanged(Box<Session>),
-}
-
-/// Ends a started session's jobs when it's dropped before it's held: a
-/// play its limits refuse, or one whose caller went meanwhile. In a task
-/// of its own, as `discard`'s, so a caller gone doesn't leave them
-/// running.
-pub(super) struct Unheld(Option<(Transcoder, Vec<String>)>);
-
-impl Unheld {
-    pub(super) fn of(session: &Session) -> Self {
-        match &session.stream {
-            Stream::Hls { transcoder, jobs, .. } => Self(Some((transcoder.clone(), jobs.clone()))),
-            Stream::Files(_) => Self(None),
-        }
-    }
-
-    /// Held, or its jobs ended otherwise: nothing to do.
-    fn held(&mut self) {
-        self.0 = None;
-    }
-}
-
-impl Drop for Unheld {
-    fn drop(&mut self) {
-        if let Some((transcoder, jobs)) = self.0.take()
-            && let Ok(runtime) = tokio::runtime::Handle::try_current()
-        {
-            runtime.spawn(async move { end_jobs(&transcoder, &jobs).await });
-        }
-    }
 }
 
 impl Playback {
@@ -78,11 +47,11 @@ impl Playback {
         mut session: Session,
         from: Option<crate::queue::StartedFrom>,
         seen: Option<Mark<'_>>,
-        unheld: &mut Unheld,
     ) -> Result<Played, NotHeld> {
         let replaces = request.replaces;
         let id = session.id;
-        let conversions = self.conversion_limits();
+        let settings = self.settings();
+        let conversions = self.conversion_limits_with(settings);
         let mut played = Played {
             session: id,
             copy: session.copy,
@@ -131,9 +100,9 @@ impl Playback {
         // Only an independent session takes over a queue. Synchronized
         // players have one already, held by their group.
         let with = if session.synchronized.is_none() { Some(self.in_file_of(session.copy).await) } else { None };
-        let (hold, jobs) = match &session.stream {
-            Stream::Files(_) => (self.inner.transcoders.current(), None),
-            Stream::Hls { transcoder, jobs, .. } => (None, Some((transcoder.clone(), jobs.clone()))),
+        let hold = match &session.stream {
+            Stream::Files(_) => self.inner.transcoders.current(),
+            Stream::Hls { .. } => None,
         };
         // Counted and started in one hold of the count Live TV shares, so a
         // channel starting meanwhile is counted here, or counts this.
@@ -161,8 +130,19 @@ impl Playback {
                 session.synchronized.map(|b| b.group),
             )
             .and_then(|release| {
+                if let Some(c) = &session.conversion {
+                    if c.lost() {
+                        return Err(PlayError::Gone);
+                    }
+                    if c.video() && !settings.convert_video {
+                        return Err(PlayError::LimitReached {
+                            limit: super::Limit::NoVideoConversion,
+                            sessions: vec![],
+                        });
+                    }
+                }
                 if let Some(conversions) = conversions.filter(|_| session.method.is_stream()) {
-                    conversions_limit(&state, who, replaces, session.method, conversions)?;
+                    conversions_limit(&state, who, replaces, session.method, conversions, session.conversion.as_ref())?;
                 }
                 Ok(release)
             });
@@ -353,23 +333,12 @@ impl Playback {
                     }
                     state.keys.insert(played.key.clone(), id);
                     state.sessions.insert(id, session);
-                    // Held: its jobs are its session's to end now.
-                    unheld.held();
                     Ok(ended)
                 }
             }
         };
         drop(counting);
-        let ended = match ended {
-            Ok(ended) => ended,
-            Err(err) => {
-                unheld.held();
-                if let Some((transcoder, jobs)) = jobs {
-                    end_jobs(&transcoder, &jobs).await;
-                }
-                return Err(NotHeld::Refused(err));
-            }
-        };
+        let ended = ended.map_err(NotHeld::Refused)?;
         if let Some(transcoder) = hold {
             hold_background(transcoder);
         }

@@ -69,6 +69,7 @@ mod access;
 mod activity;
 mod asking;
 mod candidates;
+mod conversions;
 mod counts;
 mod cut;
 mod ending;
@@ -168,6 +169,7 @@ struct Inner {
 #[derive(Default)]
 pub(crate) struct State {
     sessions: HashMap<Uuid, Session>,
+    conversions: Vec<conversions::Entry>,
     slots: HashMap<Uuid, synchronized::Slot>,
     /// Orders reservations against independent starts, even on one clock tick.
     reservation: u64,
@@ -247,6 +249,7 @@ struct Session {
     credits: Option<i64>,
     method: Method,
     stream: Stream,
+    conversion: Option<Arc<conversions::Conversion>>,
     position: i64,
     state: PlayState,
     /// A position not yet written.
@@ -358,7 +361,7 @@ enum Stream {
     /// HLS jobs of the transcoder's, one per part: a copy of several parts
     /// joins them (`parts`), each part's lower renditions past `variants`
     /// left out.
-    Hls { transcoder: Transcoder, jobs: Vec<String>, variants: u32, remake: Arc<Remake> },
+    Hls { transcoder: Transcoder, variants: u32, remake: Arc<Remake> },
 }
 
 /// What makes a copy of several parts' jobs again, one the transcoder let
@@ -370,7 +373,10 @@ enum Stream {
 struct Remake {
     /// `None` for a part that can't be made again as it was: one converted
     /// in fMP4, whose init the player has is the encoder's of the time.
-    parts: Vec<Option<(JobRequest, Made)>>,
+    jobs: Mutex<Vec<String>>,
+    failed: std::sync::atomic::AtomicBool,
+    lost: std::sync::atomic::AtomicBool,
+    parts: std::sync::OnceLock<Vec<Option<(JobRequest, Made)>>>,
     playlists: std::sync::Mutex<HashMap<(usize, String), String>>,
     /// Parts made again otherwise than before: not made again after.
     refused: std::sync::Mutex<Vec<usize>>,

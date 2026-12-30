@@ -2050,6 +2050,14 @@ async fn a_complete_retry_retains_a_list_after_forced_release_or_timeout() {
         let groups = [297, 298, 299].map(Uuid::from_u128);
         let [source, one, two] = groups;
         let (entry, previous) = queued_players(&s, &request, source).await;
+        if convert {
+            // Give the second receiver its own output so both slots are full.
+            let mut other = request.clone();
+            other.profile = one_size();
+            other.replaces = p.reserved_session(previous[1]).unwrap();
+            start_player(p, b, &other, previous[1]).await;
+            assert_eq!(p.conversions_now(), (2, 2));
+        }
         let first = select(&s, one, &[a, b]).await;
         p.play_synchronized(a, request.clone(), first[0]).await.unwrap();
         if !convert {

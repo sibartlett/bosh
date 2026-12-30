@@ -3,7 +3,8 @@
 //! of several parts joined.
 
 use std::io;
-use std::sync::PoisonError;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, PoisonError};
 
 use bytes::Bytes;
 use futures_util::stream::BoxStream;
@@ -18,10 +19,10 @@ use crate::transcoder::{Transcoder, TranscoderError};
 /// A stream that joins its parts' jobs, as a request for one of its files
 /// finds it.
 struct Joined<'a> {
-    key: &'a str,
+    reader: uuid::Uuid,
     transcoder: &'a Transcoder,
     jobs: &'a [String],
-    remake: &'a Remake,
+    remake: &'a Arc<Remake>,
 }
 
 impl Playback {
@@ -31,7 +32,7 @@ impl Playback {
     /// give, and a copy of several parts only those of its joined
     /// playlists.
     pub async fn stream(&self, key: &str, file: &str) -> Result<StreamAnswer, StreamError> {
-        let (stream, subtitles, parts, cut) = {
+        let (stream, subtitles, parts, cut, reader) = {
             let state = self.state();
             let session = state.keys.get(key).and_then(|id| state.sessions.get(id)).ok_or(StreamError::NotFound)?;
             if session.ended.is_some() {
@@ -42,7 +43,7 @@ impl Playback {
             crate::traffic::name(session.profile, || {
                 session.shown.ready.then(|| crate::traffic::Device::from(&session.shown.client))
             });
-            (session.stream.clone(), session.subtitles, session.parts.clone(), Cut::of(&session.cut))
+            (session.stream.clone(), session.subtitles, session.parts.clone(), Cut::of(&session.cut), session.id)
         };
         if let Some(n) = sheet_named(file) {
             let previews = self.inner.previews.get().ok_or(StreamError::NotFound)?;
@@ -66,7 +67,7 @@ impl Playback {
                 }
                 None => Err(StreamError::NotFound),
             },
-            Stream::Hls { transcoder, jobs, variants, remake } => {
+            Stream::Hls { transcoder, variants, remake } => {
                 if !is_job_file(file) {
                     return Err(StreamError::NotFound);
                 }
@@ -75,19 +76,33 @@ impl Playback {
                 if !self.inner.transcoders.current().is_some_and(|now| now.same_as(&transcoder)) {
                     return Err(StreamError::Gone);
                 }
-                let [job] = jobs.as_slice() else {
-                    let joined = Joined { key, transcoder: &transcoder, jobs: &jobs, remake: &remake };
-                    return self.joined(&joined, variants, file).await;
+                let jobs = remake.jobs.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                if jobs.is_empty() {
+                    return Err(StreamError::Gone);
+                }
+                let joined = Joined { reader, transcoder: &transcoder, jobs: &jobs, remake: &remake };
+                let answer = if let [job] = jobs.as_slice() {
+                    job_file(&transcoder, job, file, reader).await.map(hls)
+                } else {
+                    self.joined(&joined, variants, file).await
                 };
-                let response = job_file(&transcoder, job, file).await?;
-                let content_type = response
-                    .headers()
-                    .get(reqwest::header::CONTENT_TYPE)
-                    .and_then(|v| v.to_str().ok())
-                    .unwrap_or("application/octet-stream")
-                    .to_owned();
-                let length = response.content_length();
-                Ok(StreamAnswer::Hls { content_type, length, body: body_of(response) })
+                if matches!(answer, Err(StreamError::Gone)) && jobs.len() == 1 {
+                    remake.lost.store(true, Ordering::Release);
+                }
+                if matches!(answer, Err(StreamError::Gone | StreamError::Unavailable(_))) {
+                    remake.failed.store(true, Ordering::Release);
+                }
+                // A canceled fetch may have waited for another player's
+                // seek. Recheck its own session before sending any bytes.
+                if self.state().sessions.get(&reader).is_none_or(|s| s.ended.is_some()) {
+                    return Err(StreamError::Gone);
+                }
+                match answer? {
+                    StreamAnswer::Hls { content_type, length, body } => {
+                        Ok(StreamAnswer::Hls { content_type, length, body: cut.guard(body) })
+                    }
+                    other => Ok(other),
+                }
             }
         }
     }
@@ -107,14 +122,7 @@ impl Playback {
                 return Err(StreamError::NotFound);
             }
             let response = self.part_file(joined, index, own).await?;
-            let content_type = response
-                .headers()
-                .get(reqwest::header::CONTENT_TYPE)
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or("application/octet-stream")
-                .to_owned();
-            let length = response.content_length();
-            return Ok(StreamAnswer::Hls { content_type, length, body: body_of(response) });
+            return Ok(hls(response));
         }
         let text = |index: usize| self.part_playlist(joined, index, file);
         let playlist = if file == "master.m3u8" {
@@ -146,7 +154,7 @@ impl Playback {
     async fn part_playlist(&self, joined: &Joined<'_>, index: usize, file: &str) -> Result<String, StreamError> {
         let job = joined.jobs.get(index).ok_or(StreamError::NotFound)?;
         let key = (index, file.to_owned());
-        let response = match job_file(joined.transcoder, job, file).await {
+        let response = match job_file(joined.transcoder, job, file, joined.reader).await {
             Err(StreamError::Gone) => {
                 let kept = joined.remake.playlists.lock().unwrap_or_else(PoisonError::into_inner).get(&key).cloned();
                 match kept {
@@ -167,76 +175,50 @@ impl Playback {
     /// player's playlist names the same files.
     async fn part_file(&self, joined: &Joined<'_>, index: usize, file: &str) -> Result<reqwest::Response, StreamError> {
         let job = joined.jobs.get(index).ok_or(StreamError::NotFound)?;
-        match job_file(joined.transcoder, job, file).await {
+        match job_file(joined.transcoder, job, file, joined.reader).await {
             Err(StreamError::Gone) => {}
             answer => return answer,
         }
-        let Some((request, was)) = joined.remake.parts.get(index).and_then(Option::as_ref) else {
+        // Finish the POST and account for its result even if this reader
+        // cancels. The last consumer empties jobs under the same lock.
+        let remake = joined.remake.clone();
+        let transcoder = joined.transcoder.clone();
+        let old = job.clone();
+        let request = context::RequestId::current().unwrap_or_else(|| self.context().new_request_id());
+        let made = tokio::spawn(request.scope(async move { remake.replace(&transcoder, index, &old).await }))
+            .await
+            .map_err(|_| StreamError::Gone)??;
+        job_file(joined.transcoder, &made, file, joined.reader).await
+    }
+}
+
+impl Remake {
+    async fn replace(&self, transcoder: &Transcoder, index: usize, old: &str) -> Result<String, StreamError> {
+        let Some((request, was)) = self.parts.get().and_then(|parts| parts.get(index)).and_then(Option::as_ref) else {
             return Err(StreamError::Gone);
         };
-        let refused = |remake: &Remake| remake.refused.lock().unwrap_or_else(PoisonError::into_inner).contains(&index);
-        let made = {
-            let _one_at_a_time = joined.remake.one_at_a_time.lock().await;
-            if refused(joined.remake) {
-                return Err(StreamError::Gone);
-            }
-            // Made again meanwhile by another request: that one.
-            match self.part_job(joined.key, index) {
-                Some(now) if now != *job => now,
-                None => return Err(StreamError::Gone),
-                Some(_) => {
-                    let created = joined.transcoder.create_job(request).await.map_err(|err| {
-                        tracing::warn!("a part's expired job can't be made again: {err}");
-                        StreamError::Gone
-                    })?;
-                    // Made otherwise (the transcoder now reads the file
-                    // another way), its files aren't the ones the player
-                    // has: it plays again.
-                    if Made::of(&created) != *was {
-                        tracing::warn!(part = index + 1, "a part's expired job can't be made again as it was");
-                        joined.remake.refused.lock().unwrap_or_else(PoisonError::into_inner).push(index);
-                        end_job(joined.transcoder, &created.id).await;
-                        return Err(StreamError::Gone);
-                    }
-                    tracing::debug!(part = index + 1, "a part's expired job is made again");
-                    if !self.replace_part_job(joined.key, index, job, &created.id) {
-                        // The session ended meanwhile.
-                        end_job(joined.transcoder, &created.id).await;
-                        return Err(StreamError::Gone);
-                    }
-                    created.id
-                }
-            }
-        };
-        job_file(joined.transcoder, &made, file).await
-    }
-
-    /// The job of part `index` of a live session's stream, by its key.
-    fn part_job(&self, key: &str, index: usize) -> Option<String> {
-        let state = self.state();
-        let session = state.keys.get(key).and_then(|id| state.sessions.get(id)).filter(|s| s.ended.is_none())?;
-        match &session.stream {
-            Stream::Hls { jobs, .. } => jobs.get(index).cloned(),
-            Stream::Files(_) => None,
+        let _one_at_a_time = self.one_at_a_time.lock().await;
+        if self.refused.lock().unwrap_or_else(PoisonError::into_inner).contains(&index) {
+            return Err(StreamError::Gone);
         }
-    }
-
-    /// Puts job `new` in place of part `index`'s `old`, while the session
-    /// lives; whether it did.
-    fn replace_part_job(&self, key: &str, index: usize, old: &str, new: &str) -> bool {
-        let mut state = self.state();
-        let Some(id) = state.keys.get(key).copied() else { return false };
-        let Some(session) = state.sessions.get_mut(&id).filter(|s| s.ended.is_none()) else { return false };
-        match &mut session.stream {
-            Stream::Hls { jobs, .. } => match jobs.get_mut(index).filter(|j| *j == old) {
-                Some(job) => {
-                    new.clone_into(job);
-                    true
-                }
-                None => false,
-            },
-            Stream::Files(_) => false,
+        let current =
+            self.jobs.lock().unwrap_or_else(PoisonError::into_inner).get(index).cloned().ok_or(StreamError::Gone)?;
+        if current != old {
+            return Ok(current);
         }
+        let created = transcoder.create_job(request).await.map_err(|err| {
+            tracing::warn!("a part's expired job can't be made again: {err}");
+            StreamError::Gone
+        })?;
+        if Made::of(&created) != *was {
+            // A different layout cannot satisfy the existing playlists.
+            self.refused.lock().unwrap_or_else(PoisonError::into_inner).push(index);
+        } else if let Some(job) = self.jobs.lock().unwrap_or_else(PoisonError::into_inner).get_mut(index) {
+            job.clone_from(&created.id);
+            return Ok(created.id);
+        }
+        end_job(transcoder, &created.id).await;
+        Err(StreamError::Gone)
     }
 }
 
@@ -250,9 +232,24 @@ fn is_job_file(name: &str) -> bool {
         && stem.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
+fn hls(response: reqwest::Response) -> StreamAnswer {
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("application/octet-stream")
+        .to_owned();
+    StreamAnswer::Hls { content_type, length: response.content_length(), body: body_of(response) }
+}
+
 /// A file of a job's, from the transcoder.
-async fn job_file(transcoder: &Transcoder, job: &str, file: &str) -> Result<reqwest::Response, StreamError> {
-    match transcoder.job_file(job, file).await {
+async fn job_file(
+    transcoder: &Transcoder,
+    job: &str,
+    file: &str,
+    reader: uuid::Uuid,
+) -> Result<reqwest::Response, StreamError> {
+    match transcoder.job_file(job, file, reader).await {
         Ok(response) => Ok(response),
         // The transcoder lost the job (a restart): the player asks to play
         // again from where it is.

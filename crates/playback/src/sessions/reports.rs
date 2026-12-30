@@ -165,7 +165,8 @@ impl Playback {
             // (a player reads ahead, and seeks back). A part's before isn't:
             // its process stops when idle, and its job expires.
             let touch = match &session.stream {
-                Stream::Hls { transcoder, jobs, .. } => {
+                Stream::Hls { transcoder, remake, .. } => {
+                    let jobs = remake.jobs.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
                     let paused = matches!(report.state, PlayState::Paused | PlayState::Buffering);
                     let starts: Vec<i64> = session.parts.iter().map(|p| p.start).collect();
                     let (playing, _) = parts::at(&starts, position);

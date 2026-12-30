@@ -76,6 +76,9 @@ pub struct Fake {
     pub unreadable_subtitles: Arc<Mutex<Vec<String>>>,
     /// The most jobs it runs at once.
     pub max_jobs: u32,
+    pub hold_create: Option<Arc<tokio::sync::Semaphore>>,
+    pub readers: Arc<Mutex<Vec<String>>>,
+    pub second_audio: bool,
     /// Subtitle tracks asked for.
     pub subtitles: Arc<Mutex<Vec<SubtitleRequest>>>,
     /// Text tracks read out so far, by the end of their file's path: the
@@ -132,6 +135,9 @@ impl Fake {
             unreadable_subtitles: Arc::default(),
             hdr_hardware: false,
             max_jobs: 8,
+            hold_create: None,
+            readers: Arc::default(),
+            second_audio: false,
             subtitles: Arc::default(),
             tracks: Arc::default(),
             ignores_after: false,
@@ -305,6 +311,9 @@ async fn probe(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json
     if let Some((_, picture, sound)) = fake.ends.lock().unwrap().iter().find(|(end, ..)| request.path.ends_with(end)) {
         (info.streams[0].ends_ms, info.streams[1].ends_ms) = (Some(*picture), Some(*sound));
     }
+    if fake.second_audio {
+        info.streams.push(MediaStream { index: 4, language: Some("fre".into()), ..info.streams[1].clone() });
+    }
     if audio == "none" {
         info.streams.retain(|s| s.kind != StreamKind::Audio);
     }
@@ -318,6 +327,9 @@ async fn create_job(State(fake): State<Fake>, headers: HeaderMap, Json(request):
     }
     if request.input.contains("broken") {
         return error(StatusCode::INTERNAL_SERVER_ERROR, "ffmpeg_failed");
+    }
+    if let Some(gate) = &fake.hold_create {
+        gate.acquire().await.unwrap().forget();
     }
     let mut jobs = fake.jobs.lock().unwrap();
     let id = format!("job{}", jobs.len() + 1);
@@ -366,6 +378,7 @@ async fn job_file(State(fake): State<Fake>, headers: HeaderMap, Path((id, file))
     if !fake.running.lock().unwrap().contains(&id) {
         return error(StatusCode::NOT_FOUND, "job_not_found");
     }
+    fake.readers.lock().unwrap().push(headers[transcoder_api::READER_HEADER].to_str().unwrap().to_owned());
     match file.as_str() {
         "master.m3u8" => ([("content-type", "application/vnd.apple.mpegurl")], "#EXTM3U\nindex.m3u8\n").into_response(),
         "index.m3u8" => (
