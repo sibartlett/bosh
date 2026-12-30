@@ -1175,7 +1175,10 @@ for the timing and access rules.
    buffered, with estimated startup `delay_ms`, then `playing` while
    playing, `buffering` on a stall, `ended` at the end or `failed` if
    playback failed (omit `playback` if none started). Keep reporting
-   about once a second, including while paused or waiting. Old plans,
+   about once a second, including while paused or waiting. An idle
+   player joining a paused session confirms membership with `ready`.
+   A player replacing a previous play still needs a playing sample
+   to commit the handoff. Old plans,
    duplicate or older timestamps and samples over two seconds old are
    ignored. A sample up to 100 ms ahead counts as arriving now. A larger
    lead is ignored. Keep sending ordinary playback reports

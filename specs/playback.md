@@ -1661,6 +1661,10 @@ it or **Edit** to rename it, change its devices or delete it.
   still playing with an original player keeps Up next. A later addition
   can continue the list if all the originals leave. A pending addition
   cannot claim it or prevent the original players moving together.
+  A player already using a stream keeps its place at the stream
+  limit until it moves or leaves. A new join cannot give up another
+  play to make room for a peer. If several groups combine, each
+  group's remaining players keep their own list.
   For the same title, each profile's History follows its continuing
   group as soon as one of its players confirms. A player who splits
   off and plays separately writes a separate record.

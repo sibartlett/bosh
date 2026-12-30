@@ -374,6 +374,9 @@ impl Group {
         }
         match r.state {
             SyncState::Ready => {
+                if self.mode == SyncMode::Pause {
+                    playback.ready_paused_player(p.ticket, r.playback);
+                }
                 p.delay = i64::from(r.delay_ms.unwrap_or(0)).saturating_add(100).clamp(500, 5000);
                 if p.plan.mode == SyncMode::Prepare && self.mode == SyncMode::Play {
                     let at = (now + p.delay).max(self.at);
@@ -471,9 +474,7 @@ impl Group {
             .filter(|p| p.playing && p.fresh(now))
             .map(|p| (p.who.profile, self.position(p.last.unwrap_or(now))))
             .collect();
-        if playback.group_queue_version(self.id).is_none() {
-            playback.settle_group_moves();
-        }
+        playback.settle_group_moves();
         for p in &mut self.players {
             if !p.fresh(now) {
                 p.plan.rate_per_mille = NORMAL;

@@ -19,9 +19,10 @@ pub(super) struct Slot {
     pub order: u64,
     pub group: Uuid,
     pub attempt: bool,
-    /// The play this device can actually return to. A ticket for a
-    /// different attempt on the device never becomes its fallback.
-    pub fallback: Option<Uuid>,
+    /// Only the initial selection can authorize replacing another play.
+    pub source: Option<Uuid>,
+    /// A late join from an idle device has no play to protect.
+    idle_join: bool,
     /// An original player whose fallback ended at capacity can still
     /// lead a complete redirect of the queue its peers picked up.
     pub inherited: bool,
@@ -36,6 +37,14 @@ pub(super) struct Slot {
     loaded: Option<(i64, Option<i64>, Option<Vec<Uuid>>)>,
     pub position: i64,
     pub state: PlayState,
+}
+
+impl Slot {
+    /// An inherited player may have lost its fallback at capacity.
+    /// Its place on the source list still counts until it leaves.
+    pub(super) fn participates(&self) -> bool {
+        !self.attempt || self.inherited
+    }
 }
 
 impl State {
@@ -139,17 +148,16 @@ impl Playback {
         let mut state = self.state();
         state.reservation += 1;
         let order = state.reservation;
-        let fallback = state.fallback(who);
-        let attempt = fallback.is_some()
-            || state.slots.values().any(|s| s.who == who)
-            || state.awaiting_transfer(group)
-            || state.queues.group_owner(group).is_some();
+        let source = state.selection_source(who);
+        let joining = state.awaiting_transfer(group) || state.queues.group_owner(group).is_some();
+        let replacing = source.is_some() || state.slots.values().any(|s| s.who == who);
         state.slots.insert(
             ticket,
             Slot {
                 order,
-                attempt,
-                fallback,
+                attempt: replacing || joining,
+                source: source.filter(|_| !joining),
+                idle_join: joining && !replacing,
                 inherited: false,
                 group,
                 who,
@@ -182,6 +190,19 @@ impl Playback {
         self.state().slots.values().any(|s| s.group == group && s.who == who)
     }
 
+    /// An idle player that joins a paused group can return to that
+    /// group once ready. This neither starts History nor ends a fallback.
+    pub fn ready_paused_player(&self, ticket: Uuid, media: Option<Uuid>) {
+        let mut state = self.state();
+        if let Some(slot) = state.slots.get_mut(&ticket)
+            && slot.idle_join
+            && media.is_some()
+            && slot.session == media
+        {
+            slot.attempt = false;
+        }
+    }
+
     /// Only the device's own first playing sample commits its handoff.
     pub fn started_player(&self, ticket: Uuid, media: Option<Uuid>) -> bool {
         let mut state = self.state();
@@ -200,7 +221,7 @@ impl Playback {
         }
         state.queues.confirmed_device(group, who);
         state.moved(group, who, self.now());
-        if !state.awaiting_transfer(group) {
+        if !state.queues.claims_queue(group) {
             state.activate_queue(group, || self.new_id());
         }
         let ended = super::ending::end_previous(&mut state, id, self.now());

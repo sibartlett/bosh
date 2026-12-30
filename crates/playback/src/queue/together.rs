@@ -36,6 +36,10 @@ impl super::Queues {
         self.take_over_once_it_plays(take, now);
     }
 
+    pub(crate) fn claims_queue(&self, group: Uuid) -> bool {
+        self.waiting.iter().any(|(take, _)| take.session == group && !take.from_sessions.is_empty())
+    }
+
     pub(crate) fn waiting_for(&self, group: Uuid, source: Uuid) -> bool {
         self.waiting.iter().any(|(take, _)| take.session == group && take.from_sessions.contains(&source))
     }
@@ -260,8 +264,10 @@ impl Playback {
                     state.queues.all.push(queue);
                 }
             }
-            for group in transfer.destinations().iter().copied().filter(|g| Some(*g) != winner) {
-                state.separate_queue(group, || self.new_id());
+            for &group in transfer.destinations() {
+                if state.queues.waiting_for(group, transfer.source) || !state.awaiting_transfer(group) {
+                    state.separate_queue(group, || self.new_id());
+                }
             }
             if !state.group_active(transfer.source) && state.queues.of(transfer.source).is_some_and(|q| q.shared) {
                 state.queues.release_group(transfer.source, self.now_elapsed(), false);
