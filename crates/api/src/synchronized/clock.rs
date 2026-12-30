@@ -24,7 +24,8 @@ pub(super) struct Player {
     ready: bool,
     media: Option<Uuid>,
     /// This player's old stream stays available while another group
-    /// prepares its replacement. Only the incoming group sends plans.
+    /// prepares its replacement. Only the incoming group sends plans
+    /// on a shared link. Each TV connection has its own link.
     pub replacing: Option<Uuid>,
     another_tab: bool,
     fallback_on_other_tab: Option<SyncLink>,
@@ -119,8 +120,14 @@ impl Player {
         true
     }
 
+    // A TV keeps following the play on screen until its replacement
+    // starts. A browser may be using the same link for both plans.
+    fn follows_plan(&self) -> bool {
+        self.replacing.is_none() || (self.tv.is_some() && self.another_tab)
+    }
+
     fn publish(&self) {
-        if self.replacing.is_some() {
+        if !self.follows_plan() {
             return;
         }
         self.link.plans.send_if_modified(|last| {
@@ -368,7 +375,7 @@ impl Group {
                 && (now - p.plan.at_ms <= FRESH || (p.playing && now - p.heard <= 2 * FRESH))
         });
         let p = &mut self.players[index];
-        if p.replacing.is_some()
+        if !p.follows_plan()
             || !p.current(playback)
             || r.revision != p.plan.revision
             || now - p.heard >= QUIET

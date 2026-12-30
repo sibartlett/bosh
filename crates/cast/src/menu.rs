@@ -155,14 +155,21 @@ impl Target for CastTarget {
                     | Command::Seek { .. }
                     | Command::Next
                     | Command::Previous
-            ) && let Some(route) = casting.route(&self.key)
-            {
-                if matches!(command, Command::Stop) && route.account == from.account {
-                    // Stop the playing group and cancel this profile's
-                    // pending replacement without cancelling the live route.
-                    casting.state().cancel_pending(&self.key, from.profile);
+            ) {
+                let route = {
+                    let state = casting.state();
+                    let route = state.route(&self.key);
+                    if route.is_some()
+                        && matches!(command, Command::Stop)
+                        && state.stop_replacement(&self.key, from.profile)
+                    {
+                        return Ok(());
+                    }
+                    route.cloned()
+                };
+                if let Some(route) = route {
+                    return route.send(from, command).await;
                 }
-                return route.send(from, command).await;
             }
             match command {
                 Command::Play { work, start_ms, copy, audio, subtitles, queue_from, from, then, .. } => {

@@ -14,6 +14,8 @@ pub struct Screen {
     pub sleeping: bool,
     pub reject_rates: bool,
     pub refuse_once: bool,
+    pub ignore_play: bool,
+    pub basic: Vec<bool>,
     pub seek_ms: i64,
     pub stopped: usize,
     pub loads: Vec<i64>,
@@ -31,7 +33,8 @@ impl Receivers {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).get(id).cloned().unwrap_or_default()
     }
 
-    pub(crate) fn open(&self, context: Context, device: &crate::Found) -> Session<DuplexStream> {
+    pub(crate) fn open(&self, context: Context, device: &crate::Found, basic: bool) -> Session<DuplexStream> {
+        self.update(&device.id, |s| s.basic.push(basic));
         let (ours, theirs) = tokio::io::duplex(64 * 1024);
         let (tell, notices) = mpsc::channel(8);
         let screens = self.clone();
@@ -74,6 +77,9 @@ impl Receivers {
                             speed = (rate * 1000.).round() as i64;
                             screens.update(&id, |s| {
                                 s.rates.push((now, speed as i32));
+                                if s.ignore_play {
+                                    speed = 0;
+                                }
                                 if s.reject_rates && speed != 1000 && speed != 0 {
                                     status = "HTTP/1.1 400 Bad Request";
                                 }

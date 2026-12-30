@@ -206,6 +206,14 @@ async fn a_refused_stream_retries_the_basic_profile_under_the_same_ticket() {
     assert_eq!(list[0]["id"], group["id"]);
     assert_eq!(list[0]["members"][0]["status"], "in_sync", "{list}");
     assert_eq!(screens.screen("tv").stopped, 1);
+    assert_eq!(screens.screen("tv").basic, [false, true]);
+    tokio::time::resume();
+    let id = group["id"].as_str().unwrap();
+    let add = json!({"works":[s.films[1]],"at":"last"});
+    assert_eq!(call(&s, "sam", "POST", &format!("/api/v1/playback/{id}/queue"), Some(add)).await.0, 200);
+    assert_eq!(control(&s, "sam", id, json!({"action":"next"})).await, 204);
+    until(|| screens.screen("tv").loads.len() == 3).await;
+    assert_eq!(screens.screen("tv").basic, [false, true, true]);
 }
 
 #[tokio::test]
@@ -242,6 +250,13 @@ async fn a_shared_stop_during_handoff_stops_the_tv_in_both_plans_but_neither_pee
     assert_eq!(status, 201, "{next}");
     until(|| screens.screen("tv").loads.len() == 2).await;
     assert_eq!(s.api.targets().session_of(&who, tv), Some(group["id"].as_str().unwrap().parse().unwrap()));
+    let before = screens.screen("tv").rates.len();
+    s.api.targets().send(&who, tv, Command::Pause).await.unwrap();
+    tokio::time::pause();
+    advance(&s, 6).await;
+    tokio::time::resume();
+    assert!(screens.screen("tv").rates[before..].iter().any(|(_, speed)| *speed == 0));
+    assert_eq!(screens.screen("den").rates.last().unwrap().1, 0);
     s.api.targets().send(&other, tv, Command::Stop).await.unwrap();
     until(|| screens.screen("tv").stopped == 2).await;
     assert_eq!(screens.screen("den").stopped, 0);
@@ -249,4 +264,45 @@ async fn a_shared_stop_during_handoff_stops_the_tv_in_both_plans_but_neither_pee
     assert_eq!(list.as_array().unwrap().len(), 2, "{list}");
     assert!(!list.to_string().contains(&tv.to_string()));
     assert_eq!(s.api.targets().session_of(&who, tv), None);
+}
+
+#[tokio::test]
+async fn a_tv_that_ignores_play_does_not_keep_restarting_its_peer() {
+    let (s, screens, tv, den) = rooms().await;
+    screens.update("tv", |t| t.ignore_play = true);
+    let start = json!({"members":[tv,den],"work":s.films[0],"start_ms":90000});
+    let (status, group) = call(&s, "sam", "POST", SESSIONS, Some(start)).await;
+    assert_eq!(status, 201, "{group}");
+    until(|| !screens.screen("tv").loads.is_empty() && !screens.screen("den").loads.is_empty()).await;
+    tokio::time::pause();
+    advance(&s, 165).await;
+    assert_eq!(screens.screen("tv").stopped, 1);
+    let list = sessions(&s, "sam").await;
+    assert_eq!(list[0]["members"], json!([{"target":den,"status":"in_sync"}]));
+    let screen = screens.screen("den");
+    assert_eq!(screen.rates.iter().filter(|(_, rate)| *rate == 1000).count(), 1);
+    assert!(screen.positions.last().unwrap().1 > 104000);
+}
+
+#[tokio::test]
+async fn stopping_a_pending_cast_leaves_another_profiles_play_on_screen() {
+    let (s, screens, tv, den) = rooms().await;
+    let web = Player::open(&s, "alex", 71).await;
+    let start = json!({"members":[tv,den],"work":s.films[0],"start_ms":90000});
+    let (status, group) = call(&s, "sam", "POST", SESSIONS, Some(start)).await;
+    assert_eq!(status, 201, "{group}");
+    until(|| !screens.screen("tv").loads.is_empty() && !screens.screen("den").loads.is_empty()).await;
+    tokio::time::pause();
+    advance(&s, 30).await;
+    tokio::time::resume();
+    let pending = json!({"members":[tv,web.id],"work":s.films[0],"start_ms":12000});
+    let (status, next) = call(&s, "alex", "POST", SESSIONS, Some(pending)).await;
+    assert_eq!(status, 201, "{next}");
+    until(|| screens.screen("tv").loads.len() == 2).await;
+    let other = Who { account: ALEX.account, profile: ALEX.profile };
+    s.api.targets().send(&other, tv, Command::Stop).await.unwrap();
+    until(|| screens.screen("tv").stopped == 1).await;
+    assert_eq!(sessions(&s, "sam").await[0]["members"].as_array().unwrap().len(), 2);
+    assert_eq!(sessions(&s, "alex").await[0]["members"][0]["target"], web.id);
+    assert!(!sessions(&s, "alex").await.to_string().contains(&tv.to_string()));
 }

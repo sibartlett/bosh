@@ -1171,7 +1171,7 @@ impl Casting {
             Ok(session) => Ok(session),
             Err(err) => {
                 tracing::warn!("couldn't set up a session with an AirPlay device: {err}");
-                Err(Failure::NotStarted(err.to_string()))
+                Err(setup_failure(err, synchronized))
             }
         }
     }
@@ -1306,6 +1306,22 @@ fn give_up_where(state: &State, which: impl Fn(Given) -> bool) -> bool {
 pub(crate) fn moved_away(state: &State, keys: &[String], profile: Uuid, moved: u64) {
     for key in keys {
         give_up(state, key, profile, |asked, channel| channel && asked < moved);
+    }
+}
+
+/// Pairing succeeded, but a waking TV's event port may not be listening
+/// yet. A protocol refusal or an invalid response is final.
+fn setup_failure(error: std::io::Error, synchronized: bool) -> Failure {
+    use std::io::ErrorKind::*;
+    if synchronized
+        && matches!(
+            error.kind(),
+            TimedOut | ConnectionRefused | ConnectionReset | ConnectionAborted | BrokenPipe | UnexpectedEof
+        )
+    {
+        Failure::Lost
+    } else {
+        Failure::NotStarted(error.to_string())
     }
 }
 

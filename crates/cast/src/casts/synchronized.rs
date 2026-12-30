@@ -41,14 +41,19 @@ impl Route {
 }
 
 impl State {
-    pub(crate) fn cancel_pending(&self, key: &str, profile: Uuid) {
-        if self.playing.contains_key(key) {
-            for pending in self.asked_for.values() {
-                if pending.key == key && pending.profile == profile {
-                    pending.given_up.cancel();
-                }
+    /// A Stop for a pending cast leaves another profile's play alone.
+    /// Return true when cancelling that request completes the Stop.
+    pub(crate) fn stop_replacement(&self, key: &str, profile: Uuid) -> bool {
+        let Some(live) = self.sessions.values().find(|s| s.device.key() == key) else { return false };
+        let mut cancelled = false;
+        for (id, pending) in &self.asked_for {
+            if pending.key == key && pending.profile == profile {
+                pending.given_up.cancel();
+                moved_away(self, &pending.moves_from, profile, *id);
+                cancelled = true;
             }
         }
+        cancelled && live.caster.profile != profile
     }
 
     pub(crate) fn route(&self, key: &str) -> Option<&Route> {
@@ -115,7 +120,8 @@ impl Receiver {
             let (Some(ticket), Some(work)) = (plan.ticket, plan.work) else { break };
             let asked = Noted::title(&self.casting, &self.device.key(), self.caster.profile, None);
             let order = *joined.get_or_insert(asked.id);
-            let mut registration = Registration { receiver: &self, asked, order, stream: None, live: None };
+            let mut registration =
+                Registration { receiver: &self, asked, order, stream: None, live: None, remember_basic: false };
             let mut current = plans.clone();
             let outcome = tokio::select! {
                 biased;
@@ -160,6 +166,7 @@ struct Registration<'a> {
     receiver: &'a Receiver,
     asked: Noted,
     order: u64,
+    remember_basic: bool,
     stream: Option<String>,
     live: Option<Uuid>,
 }
@@ -265,6 +272,14 @@ impl Registration<'_> {
             );
             self.live = Some(played.session);
         }
+        if self.remember_basic && sample.state == SyncState::Playing {
+            self.remember_basic = false;
+            if let Some(model) = &self.receiver.device.model
+                && state.refused.len() < KNOWN_AT_MOST
+            {
+                state.refused.insert(model.clone());
+            }
+        }
         let live = state.sessions.get_mut(&played.session).ok_or(CastError::Superseded)?;
         let previous = live.state;
         live.state = match sample.state {
@@ -367,7 +382,10 @@ impl Registration<'_> {
             return result;
         }
         // Keep the same reservation. Only the media profile changes.
+        // Only the receiver's refusal of an actual stream counts.
+        // Playback may instead have had no matching copy for this model.
         if let Some(stream) = self.stream.take() {
+            self.remember_basic = true;
             r.casting.state().subtitled.remove(&stream);
         }
         self.try_model(plans, ticket, work, session, basic).await
@@ -389,7 +407,7 @@ impl Registration<'_> {
         }
         #[cfg(feature = "test-util")]
         if let Some(fake) = c.inner.fake_receiver.get() {
-            let session = fake.open(c.inner.context.clone(), &r.device);
+            let session = fake.open(c.inner.context.clone(), &r.device, model == Model::basic(Protocol::AirPlay));
             return self.follow(session, plans, ticket, played, media, left_out).await;
         }
         // A sleeping receiver may miss the first connection. Only retry
@@ -483,6 +501,24 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Drop for Closing<S> {
             tokio::spawn(async move {
                 tv.close().await;
             });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_transient_setup_failures_retry_after_pairing() {
+        use std::io::ErrorKind;
+        for kind in [ErrorKind::ConnectionRefused, ErrorKind::TimedOut, ErrorKind::UnexpectedEof] {
+            assert_eq!(setup_failure(kind.into(), true), Failure::Lost);
+            assert!(matches!(setup_failure(kind.into(), false), Failure::NotStarted(_)));
+        }
+        assert!(matches!(setup_failure(ErrorKind::InvalidData.into(), true), Failure::NotStarted(_)));
+        for err in [Failed::Wait(Duration::from_secs(30)), Failed::Refused("refused")] {
+            assert!(matches!(failure(err, true), Failure::NotStarted(_)));
         }
     }
 }

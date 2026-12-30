@@ -68,6 +68,7 @@ pub(crate) struct Transport<S> {
     changed: i64,
     last: Option<(i64, i64)>,
     moving: u8,
+    started: bool,
     ready: bool,
     sought: bool,
     last_good: i64,
@@ -94,6 +95,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             changed: 0,
             last: None,
             moving: 0,
+            started: false,
             ready: false,
             sought: false,
             last_good: 0,
@@ -179,14 +181,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
     }
 
     pub fn wait(&self, plan: &SyncPlan) -> Duration {
-        self.release_at(plan).map_or(POLL, |at| Duration::from_millis((at - self.now()).max(0) as u64))
+        self.release_at(plan)
+            .map_or(POLL, |at| Duration::from_millis((at - self.now()).max(0) as u64).min(FEEDBACK_EVERY))
     }
 
     pub async fn poll(&mut self, plan: &SyncPlan) -> io::Result<Option<Sample>> {
         let now = self.now();
-        if self.ended {
-            return Ok(Some(self.end_sample(now)));
-        }
         if let Some(at) = self.release_at(plan).filter(|at| now >= *at) {
             // A slow seek can miss the scheduled release entirely. Aim
             // the next seek ahead by the time this one took to load.
@@ -202,6 +202,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             self.release.samples.clear();
             self.speed(1000).await?;
             self.release.sent = self.changed;
+            self.last_good = self.changed;
+            self.started = false;
             return Ok(None);
         }
         if now - self.last_good > if self.rate == 0 { 30_000 } else { 15_000 } {
@@ -210,6 +212,28 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         if now - self.feedback >= context::ms(FEEDBACK_EVERY) {
             self.session.control.request("POST", "/feedback", true, &[], &[]).await?;
             self.feedback = now;
+        }
+        if self.ended {
+            // The queue item is gone, but the session still belongs to
+            // this TV until Next, a takeover or a disconnect.
+            while let Ok(notice) = self.session.notices.try_recv() {
+                let notice = notice.ok_or_else(|| invalid("event connection closed"))?;
+                // A final playbackInfo response can follow the item
+                // being cleared. Only unsolicited notices matter now.
+                if notice.get("kind").and_then(Value::as_string) == Some("response") || notice.contains_key("info") {
+                    continue;
+                }
+                let told = read_notice(&notice);
+                if told.failed
+                    || told.item_changed.flatten().is_some_and(|id| id != self.item && !self.retired.contains(&id))
+                {
+                    return Err(invalid("AirPlay session was replaced"));
+                }
+            }
+            if self.session.notices.is_closed() {
+                return Err(invalid("event connection closed"));
+            }
+            return Ok(Some(self.end_sample(now)));
         }
         self.sequence += 1;
         let start = self.now();
@@ -289,16 +313,19 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         if buffering || !ready || position.is_none() || rate != Some(self.rate) {
             self.last = None;
             self.moving = 0;
-            let was_ready = std::mem::take(&mut self.ready);
-            let paused = rate == Some(0) && self.rate != 0;
-            if buffering {
+            let was_ready = self.rate == 0 && std::mem::take(&mut self.ready);
+            // A motionless start isn't a pause. Repeatedly holding the
+            // group would reset this receiver's deadline on every try.
+            let paused = self.started && rate == Some(0) && self.rate != 0;
+            let loading = self.rate == 0 && rate == Some(0) && !ready;
+            if buffering || loading {
                 self.mismatch = None;
             } else if at - *self.mismatch.get_or_insert(at) > 1500 && !paused {
                 return Err(invalid("AirPlay timing missing or requested rate ignored"));
             }
             // A pause on the receiver holds the clock like a stall. A
             // receiver can also lose readiness while waiting for a peer.
-            if (self.rate == 0 && was_ready) || (self.rate != 0 && stalled && (buffering || paused)) {
+            if was_ready || (self.rate != 0 && self.started && stalled && (buffering || paused)) {
                 return Ok(Some(Sample {
                     at,
                     position: self.position,
@@ -348,7 +375,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             }
         }
         if self.moving < 2 {
-            if stalled && previous.is_some_and(|(t, p)| at > t && position == p) {
+            if self.started && stalled && previous.is_some_and(|(t, p)| at > t && position == p) {
                 return Ok(sample(SyncState::Buffering));
             }
             return Ok(None);
@@ -356,6 +383,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         if at < plan.at_ms {
             return Ok(None);
         }
+        self.started = true;
+        self.ready = true;
         self.last_good = at;
         Ok(Some(Sample { at, position, rate, state: SyncState::Playing, delay: 0 }))
     }
@@ -370,6 +399,18 @@ mod tests {
     use super::*;
     use targets::SyncStatus;
     use uuid::Uuid;
+
+    fn media(start_ms: i64) -> Media {
+        Media {
+            url: String::new(),
+            content_type: String::new(),
+            start_ms,
+            title: String::new(),
+            subtitle: None,
+            fmp4: false,
+            live: false,
+        }
+    }
 
     fn plan() -> SyncPlan {
         SyncPlan {
@@ -413,18 +454,7 @@ mod tests {
         let (mut session, tell, mut device) = super::super::tests::session();
         let clock = Arc::new(context::ManualClock::at_unix_secs(1_795_000_000));
         session.context = Context::new(clock.clone(), Arc::new(context::SeededRandom::new(5)));
-        let mut tv = Transport::new(
-            session,
-            Media {
-                url: String::new(),
-                content_type: String::new(),
-                start_ms: 0,
-                title: String::new(),
-                subtitle: None,
-                fmp4: false,
-                live: false,
-            },
-        );
+        let mut tv = Transport::new(session, media(0));
         tv.rate = 1000;
         tv.retired.push_back("old".into());
         let answer = |seq: u64, position: f64| {
@@ -470,24 +500,17 @@ mod tests {
     #[tokio::test]
     async fn learns_a_long_delay_before_correcting_and_keeps_a_shorter_copy_until_next() {
         let (session, _, _) = super::super::tests::session();
-        let mut tv = Transport::new(
-            session,
-            Media {
-                url: String::new(),
-                content_type: String::new(),
-                start_ms: 90000,
-                title: String::new(),
-                subtitle: None,
-                fmp4: false,
-                live: false,
-            },
-        );
+        let mut tv = Transport::new(session, media(90000));
         let plan = plan();
         let buffering = Told { state: Some(State::Buffering), ..Default::default() };
         tv.ready = true;
         let held = tv.measure(&plan, buffering.clone(), false, 500).unwrap().unwrap();
         assert_eq!((held.state, held.position), (SyncState::Buffering, 90000));
         assert!(!tv.ready);
+        let waiting = Told { rate: Some(0.), position_ms: Some(0), ..Default::default() };
+        for at in [600, 2400] {
+            assert!(tv.measure(&plan, waiting.clone(), false, at).unwrap().is_none());
+        }
         tv.rate = 1000;
         tv.release.sent = 1000;
         tv.changed = 1000;
@@ -503,11 +526,41 @@ mod tests {
                 assert_eq!(tv.release.delay(), 150);
             }
         }
+        assert!(tv.measure(&plan, Told::default(), false, 2800).unwrap().is_none());
+        assert!(tv.ready);
         assert_eq!(tv.measure(&plan, buffering, false, 3000).unwrap().unwrap().state, SyncState::Buffering);
         for at in [4100, 13000, 21500] {
             let told = read_notice(&super::super::tests::info(598.5, 600., 0.));
             assert_eq!(tv.measure(&plan, told, true, at).unwrap().unwrap().state, SyncState::Ended);
             assert_eq!(tv.last_good, at);
         }
+    }
+
+    #[tokio::test]
+    async fn waiting_for_release_or_next_keeps_the_session_and_a_fresh_progress_deadline() {
+        let (mut session, tell, mut device) = super::super::tests::session();
+        let clock = Arc::new(context::ManualClock::at_unix_secs(1_795_000_000));
+        session.context = Context::new(clock.clone(), Arc::new(context::SeededRandom::new(6)));
+        let mut tv = Transport::new(session, media(90000));
+        let plan = plan();
+        tv.ready = true;
+        tv.release.frozen = plan.position_ms;
+        tv.lead = 16000;
+        assert_eq!(tv.wait(&plan), FEEDBACK_EVERY);
+        clock.advance(Duration::from_millis(17000));
+        let server = async {
+            let _ = super::super::tests::next_command(&mut device).await;
+            let (feedback, _) = super::super::tests::next_command(&mut device).await;
+            assert!(feedback.starts_with("POST /feedback "));
+        };
+        let client = async {
+            assert!(tv.poll(&plan).await.unwrap().is_none());
+            assert_eq!(tv.last_good, 17000);
+            tv.ended = true;
+            assert_eq!(tv.poll(&plan).await.unwrap().unwrap().state, SyncState::Ended);
+            drop(tell);
+            assert!(tv.poll(&plan).await.is_err());
+        };
+        tokio::join!(server, client);
     }
 }
