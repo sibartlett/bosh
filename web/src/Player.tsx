@@ -61,6 +61,7 @@ import {
   notePlaying,
   noteSession,
   openAddress,
+  watchingHere,
   type Opened,
 } from "./player/store";
 import { playUnpressed, skipThen } from "./player/unpressed";
@@ -324,6 +325,8 @@ export function PlayerPage(props: {
   const asked = useRef<{ work: string; ask: Ask; answer: Promise<Decision> } | null>(null);
   useEffect(() => {
     if (!ask || (receiver && !receiver.active)) return;
+    // A prepare plan may have changed to pause while the player loaded.
+    if (receiver?.plan.mode === "pause" && watchingHere()) return receiver.fail();
     let cancelled = false;
     if (!ask.beside) {
       setDecision(null);

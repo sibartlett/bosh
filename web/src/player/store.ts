@@ -83,7 +83,7 @@ export function useIncoming() {
 /** Keep the current opening mounted until the new one reports playback. */
 export function playTogether(receiver: Receiver): boolean {
   const next = { work: receiver.plan.work, opened: null, receiver, key: ++openings };
-  if (playing || watching) {
+  if (playing || watchingHere()) {
     receiver.staged = true;
     incoming = next;
     for (const listener of listeners) listener();
@@ -95,7 +95,7 @@ export function playTogether(receiver: Receiver): boolean {
 
 export function takeOver(receiver: Receiver) {
   if (incoming?.receiver !== receiver) return;
-  if (watching) setWatching(null);
+  if (watchingHere()) setWatching(null);
   receiver.staged = false;
   set(incoming);
 }
@@ -301,6 +301,7 @@ export interface WatchOpened {
 }
 
 let watching: Watching | null = null;
+export const watchingHere = () => watching?.on === null;
 const watchListeners = new Set<() => void>();
 
 function setWatching(next: Watching | null) {

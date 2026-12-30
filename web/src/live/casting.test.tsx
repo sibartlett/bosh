@@ -449,6 +449,50 @@ test("Play sent to one of the account's players as a channel starts here is said
   expect(await screen.findByText(NOT_SENT, { selector: ".p-notice" })).toBeTruthy();
 });
 
+test.each(["pause", "prepare"])(
+  "a paused join starting with %s leaves a local channel playing without asking for a movie stream",
+  async (mode) => {
+    vi.mocked(playHls).mockClear();
+    const sockets = remoteSockets();
+    const sent = signedIn({
+      ...watches(101),
+      "GET /api/v1/time": () => ({ status: 200, body: { at_ms: Math.round(performance.now()) + 1000 } }),
+    });
+    start("/live/watch/ch101");
+    const socket = await connected(sockets, []);
+    await pictureComes(1);
+    const plan = {
+      session: "group",
+      ticket: "private",
+      work: "movie",
+      revision: 1,
+      mode: "pause",
+      at_ms: 1000,
+      position_ms: 2300,
+      rate_per_mille: 1000,
+      status: "waiting",
+    };
+    act(() => {
+      if (mode === "prepare") socket.say({ type: "sync", plan: { ...plan, mode, revision: 0 } });
+      socket.say({ type: "sync", plan });
+    });
+    await vi.waitFor(() =>
+      expect(socket.sent).toContainEqual(
+        expect.objectContaining({
+          type: "sync",
+          reading: expect.objectContaining({ state: "failed", ticket: plan.ticket }),
+        }),
+      ),
+    );
+    socket.say({ type: "sync", plan: { ...plan, mode: "stop", revision: 2 } });
+    expect(at.current).toBe("/live/watch/ch101");
+    expect(sent.some((s) => s.route === "POST /api/v1/play" || s.route === "DELETE /api/v1/live/sessions/s1")).toBe(
+      false,
+    );
+    expect(vi.mocked(playHls).mock.results[0]!.value.close).not.toHaveBeenCalled();
+  },
+);
+
 test("the live player has the server look for devices while its controls show, so its cast button comes", async () => {
   // Long after any player before it asked.
   const now = performance.now.bind(performance);

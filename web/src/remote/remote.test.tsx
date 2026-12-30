@@ -6,6 +6,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
+import { closeLive, openAddress, openLive, receivingSession } from "../player/store";
+import { connectPlayer } from "./synchronized";
 import { noteListening, streaming, beside } from "../player/testing";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
@@ -1100,6 +1102,54 @@ test("a browser unable to adjust playback speed never accepts a plan", async () 
   start("/");
   const socket = await connected(sockets);
   expect(socket.sent[0]?.synchronized).toBe(false);
+});
+
+test("a channel remote leaves this browser available for a visible paused join", () => {
+  signedIn(timing);
+  openLive("seven", null, "t-kitchen");
+  const show = vi.fn();
+  const link = connectPlayer("desk", vi.fn(), show);
+  try {
+    link.receive({ ...plan, mode: "pause" });
+    expect(show).toHaveBeenCalledWith(plan.work);
+    expect(receivingSession()).toBe(plan.session);
+    expect(openAddress("channel")).toBe("/live/watch/seven?on=t-kitchen");
+  } finally {
+    link.close();
+    closeLive();
+  }
+});
+
+test.each(["stop", "play"])("a paused join behind an ordinary movie stays unconfirmed until %s", async (mode) => {
+  const sockets = remoteSockets();
+  signedIn(timing);
+  start("/play/w1");
+  const socket = await connected(sockets);
+  const first = await streaming();
+  buffered(first);
+  socket.say({ type: "sync", plan: { ...plan, mode: "pause" } });
+  const next = await vi.waitFor(() => {
+    const element = document.querySelector<HTMLVideoElement>(".player[hidden] video");
+    expect(element?.src).toBeTruthy();
+    return element!;
+  });
+  buffered(next);
+  await vi.waitFor(() =>
+    expect(readings(socket)).toContainEqual(expect.objectContaining({ state: "buffering", playback: "s2" })),
+  );
+  expect(readings(socket)).not.toContainEqual(expect.objectContaining({ state: "ready" }));
+  expect(first.isConnected).toBe(true);
+  socket.say({ type: "sync", plan: { ...plan, mode, revision: 2, at_ms: 0 } });
+  if (mode === "stop") {
+    await vi.waitFor(() => expect(next.isConnected).toBe(false));
+    expect(screen.getByLabelText("Video")).toBe(first);
+  } else {
+    Object.defineProperty(next, "paused", { value: false, configurable: true });
+    act(() => void next.dispatchEvent(new Event("playing")));
+    await vi.waitFor(() => expect(first.isConnected).toBe(false));
+    expect(screen.getByLabelText("Video")).toBe(next);
+    expect(readings(socket)).toContainEqual(expect.objectContaining({ state: "playing", playback: "s2" }));
+  }
 });
 
 test("a second selection keeps the old video until playback, then Next renews the ticket even for the same work", async () => {

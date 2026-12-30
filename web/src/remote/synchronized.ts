@@ -1,5 +1,5 @@
 import { Receiver, type Instruction } from "../player/synchronized";
-import { discardReceiver, playTogether, takeOver } from "../player/store";
+import { discardReceiver, playTogether, takeOver, watchingHere } from "../player/store";
 import type { components } from "../schema";
 
 type Plan = components["schemas"]["SyncPlan"];
@@ -44,7 +44,12 @@ export function connectPlayer(device: string, send: (reading: Reading) => void, 
         show(work);
       });
       receiver.volume = volume;
-      if (playTogether(receiver)) pending = receiver;
+      // Even requesting a movie stream ends the local channel. Refuse
+      // a paused join before mounting a player that would request it.
+      if (mode === "pause" && watchingHere()) {
+        pending = receiver;
+        receiver.fail();
+      } else if (playTogether(receiver)) pending = receiver;
       else {
         current = receiver;
         show(work);

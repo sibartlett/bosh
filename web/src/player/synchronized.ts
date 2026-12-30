@@ -370,11 +370,14 @@ export class Receiver {
       if (this.running) this.reportAfter(this.plan.at_ms - at_ms);
       return;
     }
+    // A hidden replacement can prepare, but only an idle, visible
+    // player can confirm a paused join without first playing.
+    const held = this.staged && mode === "pause";
     const state = this.failed
       ? "failed"
       : this.finished
         ? "ended"
-        : !ready || this.waiting || this.blocked
+        : !ready || held || this.waiting || this.blocked
           ? "buffering"
           : this.running && !video.paused
             ? "playing"
