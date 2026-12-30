@@ -178,6 +178,7 @@ interface Handlers {
   account: string;
   /** Plays a work here, as a remote said. */
   onPlay: (command: PlayCommand) => void;
+  onSynchronized?: (work: string) => void;
   /** The server closed the socket for the sign-in. */
   onSignedOut: () => void;
   /**
@@ -313,8 +314,59 @@ function dropPending(why: string) {
   for (const id of [...pending.keys()]) settle(id, new Error(why));
 }
 
+/** Older media elements can expose a read-only rate or playhead. */
+export function canSynchronize() {
+  try {
+    const video = document.createElement("video");
+    video.playbackRate = 1.05;
+    video.currentTime = 1;
+    return video.playbackRate === 1.05 && video.currentTime === 1 && typeof performance.now === "function";
+  } catch {
+    return false;
+  }
+}
+
+let link: ReturnType<typeof import("./synchronized").connectPlayer> | undefined;
+let connection = 0;
+let announcedDevice: string | undefined;
+let nextPlan: Extract<ServerMessage, { type: "sync" }> | undefined;
+function disconnectPlayer() {
+  connection++;
+  nextPlan = undefined;
+  link?.close();
+  link = undefined;
+}
+
 function receive(message: ServerMessage) {
   switch (message.type) {
+    case "sync": {
+      const show = handlers?.onSynchronized;
+      const device = announcedDevice;
+      if (!show || !device) return;
+      if (hushes) {
+        nextPlan = message;
+        return;
+      }
+      const at = connection;
+      if (link) link.receive(message.plan);
+      else
+        void import("./synchronized")
+          .then(({ connectPlayer }) => {
+            if (at !== connection) return;
+            link ??= connectPlayer(
+              device,
+              (reading) => {
+                if (at === connection) send({ type: "sync", reading });
+              },
+              show,
+            );
+            link.receive(message.plan);
+          })
+          .catch(() => {
+            if (at === connection) socket?.close();
+          });
+      break;
+    }
     case "targets":
       relist(message.targets);
       break;
@@ -335,6 +387,7 @@ function receive(message: ServerMessage) {
       break;
     }
     case "profile": {
+      disconnectPlayer();
       // The new profile's targets follow. Until it's known whether this
       // page took the switch up already (one made here) or not (another
       // tab's), this player says it's idle, never telling the new
@@ -348,6 +401,11 @@ function receive(message: ServerMessage) {
         // Settled after the page started afresh (tests): nothing of it is left to settle.
         if (of !== generation) return;
         hushes -= 1;
+        if (!hushes && nextPlan && profileNow() === message.profile) {
+          const plan = nextPlan;
+          nextPlan = undefined;
+          receive(plan);
+        }
         if (other) state = { playing: "idle" };
         sentKey = "";
         reportState(state);
@@ -418,7 +476,9 @@ function open() {
     if (socket !== ws) return;
     attempts = 0;
     update({ online: true });
-    send({ type: "hello", device: deviceId(), tab: tabId(), ...browserCodes(), can: PLAYER_CAN });
+    const device = deviceId();
+    announcedDevice = handlers?.onSynchronized && canSynchronize() ? device : undefined;
+    send({ type: "hello", device, tab: tabId(), ...browserCodes(), can: PLAYER_CAN, synchronized: !!announcedDevice });
   };
   ws.onmessage = (event: MessageEvent) => {
     if (socket !== ws || typeof event.data !== "string") return;
@@ -430,6 +490,7 @@ function open() {
   };
   ws.onclose = (event: CloseEvent) => {
     if (socket !== ws) return;
+    disconnectPlayer();
     socket = null;
     listed = [];
     update({ online: false, listed: false, self: null, targets: [], elsewhere: null, mine: null });
@@ -470,6 +531,7 @@ export function startRemote(given: Handlers): () => void {
     handlers = null;
     clearTimeout(reconnect);
     const ws = socket;
+    disconnectPlayer();
     socket = null;
     ws?.close(1000);
     listed = [];
@@ -493,6 +555,7 @@ function focused() {
  * it checks the sign-in, which this asks it to do now.
  */
 export function profileSwitched() {
+  disconnectPlayer();
   send({ type: "check" });
 }
 
@@ -649,6 +712,7 @@ export function useRemote(): Remote {
 
 /** Starts afresh, as a newly loaded page would: for tests. */
 export function forgetRemote() {
+  disconnectPlayer();
   wanted = false;
   handlers = null;
   clearTimeout(reconnect);

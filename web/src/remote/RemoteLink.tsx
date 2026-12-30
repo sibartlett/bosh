@@ -9,7 +9,7 @@ import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { Me } from "../api";
 import type { Opened } from "../player/store";
-import { playUnpressed } from "../player/unpressed";
+import { openUnpressed, playUnpressed } from "../player/unpressed";
 import { onSwitchedElsewhere, profileTakenUp, takeUp } from "../askedAs";
 import { askWho, meQuery, nowWatching } from "../signin/session";
 import { profileSwitched, startRemote, type PlayCommand } from "./socket";
@@ -19,6 +19,8 @@ export function RemoteLink() {
   // Only read here: the pages ask who's signed in.
   const me = useQuery({ ...meQuery, enabled: false });
   const { pathname } = useLocation();
+  const path = useRef(pathname);
+  path.current = pathname;
   const navigate = useNavigate();
   const go = useRef(navigate);
   go.current = navigate;
@@ -54,6 +56,15 @@ export function RemoteLink() {
     if (!account) return;
     return startRemote({
       account,
+      onSynchronized: (work) => {
+        openUnpressed(
+          () =>
+            void go.current(`/play/${work}`, {
+              replace: path.current.startsWith("/play/"),
+              state: { synchronized: true } satisfies Opened,
+            }),
+        );
+      },
       onPlay: (command: PlayCommand) => {
         const opened: Opened = {
           ...(command.title ? { title: command.title } : {}),

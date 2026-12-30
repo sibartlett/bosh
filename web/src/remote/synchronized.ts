@@ -1,0 +1,56 @@
+import { Receiver, type Instruction } from "../player/synchronized";
+import { discardReceiver, playTogether, takeOver } from "../player/store";
+import type { components } from "../schema";
+
+type Plan = components["schemas"]["SyncPlan"];
+type Reading = components["schemas"]["SyncReading"];
+
+/** Plans are private to one announced tab and profile. During a handoff
+ * the server may send the previous ticket again, even at the same revision. */
+export function connectPlayer(device: string, send: (reading: Reading) => void, show: (work: string) => void) {
+  let current: Receiver | undefined;
+  let pending: Receiver | undefined;
+  const remove = (receiver: Receiver) => {
+    discardReceiver(receiver);
+    if (pending === receiver) pending = undefined;
+    if (current === receiver) current = undefined;
+  };
+  return {
+    receive(plan: Plan) {
+      const { work, ticket, session, revision, mode } = plan;
+      const previous = [pending, current].find((r) => r?.plan.session === session);
+      if (mode === "stop" || mode === "unavailable") {
+        if (previous && revision >= previous.plan.revision) remove(previous);
+        return;
+      }
+      if (!work || !ticket || (previous && revision < previous.plan.revision)) return;
+      const instruction: Instruction = { ...plan, work, ticket };
+      if (previous && previous.plan.ticket === ticket) {
+        if (previous.plan.work !== work) return;
+        if (pending && previous === current) remove(pending);
+        previous.update(instruction);
+        return;
+      }
+      if (pending) remove(pending);
+      // Next renews the ticket in place. A player explicitly rejoining a
+      // session after leaving starts over with a fresh revision sequence.
+      if (current && (current.plan.session === session || !current.active)) remove(current);
+      const receiver: Receiver = new Receiver(instruction, device, send, () => {
+        if (pending !== receiver) return;
+        pending = undefined;
+        current = receiver;
+        takeOver(receiver);
+        show(work);
+      });
+      if (playTogether(receiver)) pending = receiver;
+      else {
+        current = receiver;
+        show(work);
+      }
+    },
+    close() {
+      if (pending) remove(pending);
+      if (current) remove(current);
+    },
+  };
+}

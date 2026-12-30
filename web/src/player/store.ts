@@ -3,6 +3,7 @@
 // it's closed. Small and free of the player's code, so the shell carries it
 // without loading hls.js.
 import { useSyncExternalStore } from "react";
+import type { Receiver } from "./synchronized";
 import type { WhyHere } from "../live/notSent";
 
 /** The room between the small player and what has focus, in pixels. */
@@ -10,6 +11,8 @@ export const MINI_GAP = 12;
 
 /** What the page that opened the player chose (`PlayChoice`). */
 export interface Opened {
+  /** A history marker only. Reloading cannot turn a group into a separate play. */
+  synchronized?: boolean;
   title?: string;
   start_ms?: number;
   /** Resume was chosen: from the place, without asking. */
@@ -43,6 +46,7 @@ export interface Opened {
 
 /** The work playing, what opened it, and which opening this is: a new one starts afresh. */
 export interface Playing {
+  receiver?: Receiver;
   work: string;
   opened: Opened | null;
   key: number;
@@ -58,12 +62,54 @@ export interface Choice {
 }
 
 let playing: Playing | null = null;
+let incoming: Playing | null = null;
 let openings = 0;
 // What plays now, of the work playing; not a change to listen for.
 let now: Choice | null = null;
 const listeners = new Set<() => void>();
 
-function set(next: Playing | null) {
+export function useIncoming() {
+  return useSyncExternalStore(
+    subscribe,
+    () => incoming,
+    () => null,
+  );
+}
+
+/** Keep the current opening mounted until the new one reports playback. */
+export function playTogether(receiver: Receiver): boolean {
+  const next = { work: receiver.plan.work, opened: null, receiver, key: ++openings };
+  if (playing || watching) {
+    incoming = next;
+    for (const listener of listeners) listener();
+    return true;
+  }
+  set(next);
+  return false;
+}
+
+export function takeOver(receiver: Receiver) {
+  if (incoming?.receiver !== receiver) return;
+  if (watching) setWatching(null);
+  set(incoming);
+}
+
+export function discardReceiver(receiver: Receiver) {
+  receiver.close();
+  if (incoming?.receiver === receiver) {
+    incoming = null;
+    for (const listener of listeners) listener();
+  }
+  if (playing?.receiver === receiver) set(null, true);
+}
+
+function set(next: Playing | null, keepIncoming = false) {
+  if (!keepIncoming && incoming) {
+    if (incoming !== next) incoming.receiver?.abandon();
+    incoming = null;
+  }
+  if (next?.receiver) playing?.receiver?.close();
+  else playing?.receiver?.abandon();
   playing = next;
   now = null;
   for (const listener of listeners) listener();
@@ -110,7 +156,7 @@ export function openPlayer(work: string, opened: Opened | null) {
     if (opened && (playing.opened === opened || playing.list === opened)) return;
     const was = now ?? playing.opened;
     // Shuffle's start, 0, is where its first title begins, not a place chosen in the one playing.
-    if (session && opened?.then && !opened.start_ms && !otherTracks(opened, was)) {
+    if (!playing.receiver && session && opened?.then && !opened.start_ms && !otherTracks(opened, was)) {
       playing = { ...playing, list: opened };
       for (const listener of listeners) listener();
       return;
@@ -129,7 +175,8 @@ export function openPlayer(work: string, opened: Opened | null) {
  * work doesn't close the one taking its place.
  */
 export function closePlayer(key?: number) {
-  if (playing && (key === undefined || playing.key === key)) set(null);
+  if (key === undefined || playing?.key === key) set(null);
+  else if (incoming?.key === key && incoming.receiver) discardReceiver(incoming.receiver);
 }
 
 function subscribe(listener: () => void) {
@@ -272,7 +319,7 @@ export function openLive(
       setWatching({ ...watching, opened: watching.opened ?? opened, whyHere: why });
     return;
   }
-  if (playing && on === null) set(null);
+  if ((playing || incoming) && on === null) set(null);
   openings += 1;
   setWatching({ channel, opened, on, whyHere, key: openings });
 }

@@ -1,0 +1,156 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { components } from "../schema";
+import { sampleOffset } from "./serverClock";
+import { Receiver, type Instruction } from "./synchronized";
+
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+test("the shortest round trip maps server time to the local midpoint, ignoring a failed sample", async () => {
+  const signal = new AbortController().signal;
+  const sample = vi
+    .fn()
+    .mockImplementationOnce(async () => {
+      vi.advanceTimersByTime(60);
+      return 800;
+    })
+    .mockImplementationOnce(async () => {
+      vi.advanceTimersByTime(12);
+      return 1066;
+    })
+    .mockRejectedValueOnce(new Error());
+  expect(await sampleOffset(signal, sample)).toBe(1000);
+  expect(sample).toHaveBeenCalledTimes(3);
+});
+
+const initial: Instruction = {
+  session: "group",
+  ticket: "private",
+  work: "work",
+  mode: "prepare",
+  revision: 1,
+  at_ms: 1000,
+  position_ms: 1234,
+  rate_per_mille: 1000,
+  status: "waiting",
+};
+function player() {
+  const video = document.createElement("video");
+  const emit = (name: string) => video.dispatchEvent(new Event(name));
+  let paused = true;
+  Object.defineProperties(video, { paused: { get: () => paused }, readyState: { value: 4, configurable: true } });
+  const play = vi.spyOn(video, "play").mockImplementation(async () => {
+    paused = false;
+    emit("playing");
+  });
+  vi.spyOn(video, "pause").mockImplementation(() => {
+    paused = true;
+  });
+  const readings: components["schemas"]["SyncReading"][] = [];
+  const started = vi.fn();
+  const muted = vi.fn();
+  const seek = vi.fn((ms: number) => {
+    video.currentTime = ms / 1000;
+  });
+  let wake!: (offset: number | null) => void;
+  const receiver = new Receiver(
+    initial,
+    "device",
+    (r) => readings.push(r),
+    started,
+    (changed) => {
+      wake = changed;
+      changed(1000);
+      return () => {};
+    },
+  );
+  const attach = (id: string) => receiver.attach({ video, position: () => video.currentTime * 1000, seek }, id, muted);
+  attach("stream");
+  const update = (patch: Partial<Instruction>) => receiver.update({ ...receiver.plan, ...patch });
+  return { video, play, emit, readings, started, muted, seek, receiver, update, wake, attach };
+}
+
+test("hold, schedule once, apply live corrections, measure the playhead, then end only the named stream", () => {
+  const { video, play, readings, seek, receiver, update, emit } = player();
+  expect(readings[0]).toMatchObject({
+    ticket: "private",
+    revision: 1,
+    session: "group",
+    state: "ready",
+    playback: "stream",
+    position_ms: 1234,
+    at_ms: 1000,
+  });
+  update({ mode: "play", revision: 2, at_ms: 1500 });
+  vi.advanceTimersByTime(499);
+  update({ rate_per_mille: 1040, status: "catching_up" });
+  expect(play).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1);
+  expect(play).toHaveBeenCalledOnce();
+  expect(video.playbackRate).toBe(1.04);
+  expect(readings.at(-1)).toMatchObject({ state: "playing", at_ms: 1500, rate_per_mille: 1040 });
+  video.currentTime = 1.7869;
+  vi.advanceTimersByTime(500);
+  expect(readings.at(-1)).toMatchObject({ position_ms: 1787, at_ms: 2000 });
+  update({ rate_per_mille: 1000, status: "in_sync" });
+  expect(video.playbackRate).toBe(1);
+  expect(seek).toHaveBeenCalledOnce();
+  vi.advanceTimersByTime(20);
+  emit("waiting");
+  expect(readings.at(-1)?.state).toBe("buffering");
+  vi.advanceTimersByTime(20);
+  emit("playing");
+  receiver.end("other");
+  expect(readings.at(-1)?.state).toBe("playing");
+  vi.advanceTimersByTime(20);
+  receiver.end("stream");
+  expect(readings.at(-1)?.state).toBe("ended");
+  receiver.close();
+  const count = readings.length;
+  emit("playing");
+  vi.advanceTimersByTime(5000);
+  expect(readings).toHaveLength(count);
+});
+
+test("a seek or pause supersedes a start, including across sleep and a delayed timer", () => {
+  const { receiver, video, update, wake, play, readings } = player();
+  update({ mode: "play", revision: 2, at_ms: 1500 });
+  update({ mode: "pause", revision: 3, position_ms: 8000 });
+  update({ mode: "play", revision: 2, position_ms: 0 });
+  vi.advanceTimersByTime(1000);
+  expect(play).not.toHaveBeenCalled();
+  expect(readings.at(-1)).toMatchObject({ revision: 3, state: "ready", position_ms: 8000 });
+  update({ mode: "play", revision: 4, at_ms: 2800 });
+  wake(null);
+  vi.advanceTimersByTime(1200);
+  expect(play).not.toHaveBeenCalled();
+  wake(2000);
+  expect(video.currentTime).toBe(9.4);
+  expect(play).toHaveBeenCalledOnce();
+  update({ mode: "pause", revision: 5, position_ms: 3000 });
+  expect(video.paused).toBe(true);
+  expect(video.currentTime).toBe(3);
+  receiver.close();
+});
+
+test("a late autoplay refusal cannot mute a newer plan, and a real refusal uses the local muted retry", async () => {
+  const { receiver, video, update, play, muted } = player();
+  const denied = new DOMException("", "NotAllowedError");
+  play.mockRejectedValueOnce(denied);
+  update({ mode: "play", revision: 2 });
+  update({ mode: "pause", revision: 3 });
+  await vi.advanceTimersByTimeAsync(10);
+  expect(muted).not.toHaveBeenCalled();
+  play.mockRejectedValueOnce(denied);
+  update({ mode: "play", revision: 4 });
+  await vi.advanceTimersByTimeAsync(10);
+  expect(muted).toHaveBeenCalledOnce();
+  expect(video.muted).toBe(true);
+  expect(play).toHaveBeenCalledTimes(3);
+  receiver.close();
+});

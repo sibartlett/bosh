@@ -310,6 +310,7 @@ function SpeedView(props: {
 }
 
 export function SettingsPanel(props: {
+  synchronized?: boolean;
   view: string;
   onView: (view: string) => void;
   onClose: () => void;
@@ -344,9 +345,11 @@ export function SettingsPanel(props: {
         <Row value={value} onOpen={() => props.onView("quality")}>
           {t("panels.quality")}
         </Row>
-        <Row value={speedLabel(props.rate)} onOpen={() => props.onView("speed")}>
-          {t("panels.speed")}
-        </Row>
+        {!props.synchronized && (
+          <Row value={speedLabel(props.rate)} onOpen={() => props.onView("speed")}>
+            {t("panels.speed")}
+          </Row>
+        )}
         {props.chapters.length > 0 && (
           <Row value={here?.name} onOpen={() => props.onView("chapters")}>
             {t("panels.chapters")}

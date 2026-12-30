@@ -14,6 +14,7 @@ import { STOPPED_EVENT, type StoppedNote } from "../shell/events";
 import { useBesideSubtitles } from "./beside";
 import { keepCuesClear } from "./cueLift";
 import { answers, decodeFailure, saysNothing, type Failed } from "./failures";
+import type { Receiver } from "./synchronized";
 import type { Handle } from "./media";
 import { whyNotLoaded } from "./notLoaded";
 import { canLeaveOut } from "./refused";
@@ -88,6 +89,7 @@ function bufferedEnd(video: HTMLVideoElement): number | null {
 export function Playing(props: {
   decision: Decision;
   active: boolean;
+  receiver?: Receiver;
   /** Where to take over from, in ms, once active. */
   handoff: number | null;
   /** Set, while active, to where it is. */
@@ -189,7 +191,10 @@ export function Playing(props: {
     let loadedTo = 0;
     const partStart = () => (parts ? (parts[current]?.start_ms ?? 0) : 0);
     const position = () =>
-      early ?? (started ? partStart() + (pending ?? Math.round(video.currentTime * 1000)) : decision.start_ms);
+      early ??
+      (started || (props.receiver && video.readyState >= HTMLMediaElement.HAVE_METADATA)
+        ? partStart() + (pending ?? Math.round(video.currentTime * 1000))
+        : decision.start_ms);
     where.current = position;
     /** How far the stream has been read past where it plays, in ms: as the browser has it, else as it last said. */
     const readTo = () => {
@@ -199,7 +204,11 @@ export function Playing(props: {
     };
     // A direct file can present frame zero while it seeks to the saved place.
     // Keep the poster until metadata arrives, then reveal the picture when the seek finishes.
+    // Full-screen native controls can seek without going through the
+    // seek bar. Do not echo the seeks we make for the server's own plans.
+    let placing = false;
     const place = (seconds: number) => {
+      placing = true;
       video.currentTime = seconds;
       if (decision.method === "direct" && video.seeking) video.style.opacity = "0";
     };
@@ -236,6 +245,7 @@ export function Playing(props: {
       }
       // Moved before it played, it plays from there.
       started = true;
+      placing = true;
       if (!parts) {
         const before = video.currentTime;
         video.currentTime = ms / 1000;
@@ -264,12 +274,12 @@ export function Playing(props: {
       else if (at.index === current) video.currentTime = at.offset / 1000;
       else {
         openPart(at.index, at.offset);
-        void video.play()?.catch(() => undefined);
+        if (!props.receiver) void video.play()?.catch(() => undefined);
       }
     };
     const shown = () => on.current.active && !document.hidden;
     const report = (state: State, keepalive = false) => {
-      if (gone || !on.current.active) return;
+      if (gone || !on.current.active || (props.receiver && !props.receiver.active)) return;
       const measures =
         (state === "playing" || state === "buffering") && shown() ? measurer.take(performance.now()) : {};
       const at = position();
@@ -485,7 +495,11 @@ export function Playing(props: {
       measurer.interrupted();
     };
     const seeked = () => {
-      if (!video.seeking) video.style.opacity = "";
+      if (video.seeking) return;
+      video.style.opacity = "";
+      if (props.receiver && on.current.active && !placing && started)
+        void props.receiver.control({ action: "seek", position_ms: Math.round(position()) }).catch(() => {});
+      placing = false;
       report(video.paused ? "paused" : "playing");
     };
     let waitReported = 0;
@@ -499,17 +513,26 @@ export function Playing(props: {
       report("buffering");
     };
     const ended = () => {
+      if (props.receiver && (!on.current.active || !video.ended || video.seeking)) return;
       // A part that ends goes on to the next.
       if (parts && current < parts.length - 1) {
         openPart(current + 1, 0);
         void video.play()?.catch(() => undefined);
         return;
       }
+      if (props.receiver) {
+        props.receiver.end(decision.session);
+        return;
+      }
       report("stopped");
       gone = true;
       on.current.onEnded(position(), "end");
     };
-    const leaving = () => report("stopped", true);
+    // A stopped report releases a reservation, including the one a
+    // synchronized retry needs. The socket owns that lifetime.
+    const leaving = () => {
+      if (!props.receiver) report("stopped", true);
+    };
     video.addEventListener("canplay", canPlay);
     video.addEventListener("playing", playing);
     video.addEventListener("pause", paused);
@@ -525,7 +548,9 @@ export function Playing(props: {
     globalThis.addEventListener("pagehide", leaving);
     // Where it is, for switching profile, which takes its stop report.
     const forgetPosition = notePosition(() =>
-      gone || !on.current.active ? null : { id: decision.session, position_ms: Math.round(position()) },
+      gone || !on.current.active || props.receiver
+        ? null
+        : { id: decision.session, position_ms: Math.round(position()) },
     );
     let pausedFor = 0;
     const every = setInterval(() => {
@@ -596,7 +621,10 @@ export function Playing(props: {
     // The default too: a part's new file starts at it.
     video.defaultPlaybackRate = prefs.rate;
     video.playbackRate = prefs.rate;
-    on.current.onActive({ video, position: () => where.current(), seek: (ms) => seekTo.current(ms) });
+    const handle: Handle = { video, position: () => where.current(), seek: (ms) => seekTo.current(ms) };
+    on.current.onActive(handle);
+    video.muted = prefs.muted || prefs.level === 0;
+    if (props.receiver) return props.receiver.attach(handle, decision.session, () => on.current.onMuted());
     if (props.handoff !== null && Math.abs(where.current() - props.handoff) > 250) {
       seekTo.current(props.handoff, true);
     }
@@ -609,7 +637,6 @@ export function Playing(props: {
       on.current.onMuted();
       void video.play()?.catch(() => undefined);
     };
-    video.muted = prefs.muted || prefs.level === 0;
     try {
       void video.play()?.catch((err: unknown) => {
         if (props.waitsForPress) return;
@@ -624,7 +651,7 @@ export function Playing(props: {
   return (
     <video
       ref={ref}
-      autoPlay={active}
+      autoPlay={active && !props.receiver}
       muted={!active}
       playsInline
       preload="auto"

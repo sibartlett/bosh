@@ -16,7 +16,7 @@ export function QueuePanel(props: {
   problem: string | null;
   nowLine: string | null;
   ownDevice: string | null;
-  onPlay: (entry: Entry) => void;
+  onPlay?: (entry: Entry) => void;
   onClose: () => void;
   say: (text: string) => void;
   onProblem: (message: string) => void;

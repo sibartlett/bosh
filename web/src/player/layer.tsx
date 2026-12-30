@@ -25,7 +25,9 @@ import {
   openLive,
   openPlayer,
   stillOpen,
+  useIncoming,
   usePlaying,
+  type Playing,
   useWatching,
   type Opened,
   type Watching,
@@ -109,8 +111,14 @@ export function PlayerRoute({ profile }: { profile: string }) {
   const { work } = useParams();
   const location = useLocation();
   const opens = useOpens(profile);
+  const home = useHomeInstead();
+  const playing = usePlaying();
+  const opened = location.state as Opened | null;
   useEffect(() => {
-    if (work && opens()) openPlayer(work, (location.state as Opened | null) ?? null);
+    if (opened?.synchronized && (!playing?.receiver || playing.work !== work)) home();
+  }, [playing, location.key]);
+  useEffect(() => {
+    if (work && opens() && !opened?.synchronized) openPlayer(work, opened);
     // Each time the address is opened, with what opened it.
   }, [work, location.key]);
   return null;
@@ -493,14 +501,21 @@ function Opening({ full, close, children }: { full: boolean; close: () => void; 
 
 /** A film's or an episode's player. */
 function FilmLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
-  const playing = usePlaying();
+  const current = usePlaying();
+  const incoming = useIncoming();
+  return [current, incoming].map(
+    (playing) =>
+      playing && <Film key={playing.key} playing={playing} staged={playing === incoming} cameFrom={cameFrom} />,
+  );
+}
+
+function Film({ playing, staged, cameFrom }: { playing: Playing; staged: boolean; cameFrom: RefObject<boolean> }) {
   const location = useLocation();
   const navigate = useNavigate();
   const expand = useExpand("film");
   const at = matchPath(FILM, location.pathname)?.params.work;
-  const full = !!playing && at === playing.work;
-  useSmall(!!playing && !full);
-  if (!playing) return null;
+  const full = !staged && at === playing.work;
+  useSmall(!staged && !full);
   // Back where the player was opened from; else the work's page.
   const back = () => {
     if (cameFrom.current) navigate(-1);
@@ -516,6 +531,8 @@ function FilmLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
         work={playing.work}
         opened={playing.opened}
         list={playing.list}
+        receiver={playing.receiver}
+        staged={staged}
         mini={!full}
         onLeave={back}
         onClose={close}
@@ -523,7 +540,13 @@ function FilmLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
           announce(worded(said));
           close();
         }}
-        onExpand={(title) => expand(playing.key, `/play/${playing.work}`, title ? { title } : null)}
+        onExpand={(title) =>
+          expand(
+            playing.key,
+            `/play/${playing.work}`,
+            playing.receiver ? { synchronized: true } : title ? { title } : null,
+          )
+        }
       />
     </Opening>
   );
