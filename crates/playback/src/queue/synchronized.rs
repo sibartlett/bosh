@@ -30,6 +30,29 @@ impl super::Queue {
 }
 
 impl super::Queues {
+    pub(crate) fn occurrence(&self, id: Uuid, work: Uuid) -> Option<Uuid> {
+        let queue = self.of(id)?;
+        let entry = queue.now.as_ref()?;
+        (queue.held_by == super::HeldBy::Server
+            && queue.kind == QueueKind::Video
+            && !queue.staged
+            && entry.work == work
+            && !self.waiting.iter().any(|(t, _)| t.from_sessions.contains(&id)))
+        .then_some(entry.id)
+    }
+
+    pub(crate) fn move_play(&mut self, from: Uuid, to: Uuid, who: Who, shared: bool) -> bool {
+        let Some(queue) = self.of_mut(from) else { return false };
+        if queue.profile != who.profile || queue.device != who.device || queue.shared == shared {
+            return false;
+        }
+        queue.session = Some(to);
+        queue.shared = shared;
+        queue.before.clear();
+        queue.group.clear();
+        true
+    }
+
     pub(super) fn prepare_group(&mut self, mut take: Takeover, source: Uuid, now: std::time::Duration) {
         take.anew &= self.of(source).and_then(|q| q.now.as_ref()).is_none_or(|entry| entry.work != take.work);
         take.from_sessions.push(source);

@@ -46730,6 +46730,14 @@
             "format": "uuid",
             "description": "Private ticket from this player's synchronized plan. On a retry\nor a change of quality, send it again along with replaces."
           },
+          "tab": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The remote socket tab that can attach to this stream."
+          },
           "work": {
             "type": "string",
             "format": "uuid"
@@ -50045,6 +50053,9 @@
               "type"
             ],
             "properties": {
+              "attachment": {
+                "type": "boolean"
+              },
               "browser": {
                 "oneOf": [
                   {
@@ -50118,6 +50129,103 @@
                 "enum": [
                   "focus"
                 ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "request",
+              "playback",
+              "copy",
+              "position_ms",
+              "at_ms",
+              "type"
+            ],
+            "properties": {
+              "at_ms": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "copy": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "playback": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "position_ms": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "request": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "sample"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "session",
+              "ticket",
+              "playback",
+              "type"
+            ],
+            "properties": {
+              "playback": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "session": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "ticket": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "decline"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "ticket",
+              "playback",
+              "work",
+              "type"
+            ],
+            "properties": {
+              "playback": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "ticket": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "reconnect"
+                ]
+              },
+              "work": {
+                "type": "string",
+                "format": "uuid"
               }
             }
           },
@@ -50262,6 +50370,59 @@
       },
       "RemoteOut": {
         "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "request",
+              "playback",
+              "copy",
+              "type"
+            ],
+            "properties": {
+              "copy": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "playback": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "request": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "sample"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "ticket",
+              "playback",
+              "type"
+            ],
+            "properties": {
+              "playback": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "ticket": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "detached"
+                ]
+              }
+            }
+          },
           {
             "type": "object",
             "description": "Every target the profile sees, by name: first, and again whenever\nthe client may have missed a change.",
@@ -55174,6 +55335,14 @@
             "type": "integer",
             "format": "int64"
           },
+          "attached": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Keep this existing stream when accepting the ticket."
+          },
           "mode": {
             "$ref": "#/components/schemas/SyncMode"
           },
@@ -55185,6 +55354,10 @@
             "type": "integer",
             "format": "int32",
             "description": "1000 is normal speed. Apply until the next plan."
+          },
+          "release": {
+            "type": "boolean",
+            "description": "Retire the matching ticket and keep its stream playing locally."
           },
           "revision": {
             "type": "integer",

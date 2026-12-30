@@ -9,6 +9,18 @@ use uuid::Uuid;
 use crate::{Accounts, AccountsError};
 
 impl Accounts {
+    /// Verify the current profile of a previously authenticated player.
+    pub async fn player_signed_in(&self, id: Uuid, account: Uuid, profile: Uuid) -> Result<bool, AccountsError> {
+        let row=sqlx::query!(
+            r#"SELECT EXISTS (SELECT 1 FROM sessions s JOIN accounts a ON a.id = s.account_id
+                              WHERE s.id = ?1 AND a.disabled = 0 AND s.account_id = ?2 AND s.profile_id = ?3)
+                   OR EXISTS (SELECT 1 FROM jellyfin_tokens t JOIN accounts a ON a.id = t.account_id
+                              WHERE t.id = ?1 AND a.disabled = 0 AND t.account_id = ?2 AND t.profile_id = ?3) AS "holds!: bool""#,
+            id, account, profile
+        ).fetch_one(self.inner.db.read()).await?;
+        Ok(row.holds)
+    }
+
     /// Which of `playing` are over: signed out or ended any other way, or
     /// their account disabled.
     pub async fn sign_ins_over(&self, playing: &HashSet<Uuid>) -> Result<HashSet<Uuid>, AccountsError> {

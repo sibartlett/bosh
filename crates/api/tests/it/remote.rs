@@ -56,6 +56,14 @@ impl ByName {
 }
 
 impl Auth for ByName {
+    fn signed_in<'a>(&'a self, headers: &'a HeaderMap) -> api::SignedInAs<'a> {
+        Box::pin(async move {
+            let viewer = self.viewer(headers).await?;
+            let name = headers.get("x-test-as")?.to_str().ok()?;
+            Some((viewer, Some(device_of(name))))
+        })
+    }
+
     fn viewer<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
         self.2.fetch_add(1, Ordering::SeqCst);
         Box::pin(std::future::ready(self.find(headers)))

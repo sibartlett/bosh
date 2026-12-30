@@ -81,6 +81,7 @@ mod starting;
 mod streams;
 mod subtitles_beside;
 mod synchronized;
+pub use synchronized::Source as PlayingSource;
 mod transfer;
 mod types;
 mod upkeep;
@@ -217,6 +218,9 @@ impl Sending {
 }
 
 struct Session {
+    tab: Option<Uuid>,
+    offer: Uuid,
+    motion: u64,
     /// A ticket binds one device to one title in a synchronized session.
     synchronized: Option<synchronized::Binding>,
     reserved_before_start: u64,

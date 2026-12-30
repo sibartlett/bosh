@@ -105,7 +105,10 @@ impl Playback {
     pub fn sign_ins(&self) -> HashSet<Uuid> {
         let state = self.state();
         let sessions = state.sessions.values().filter(|s| !*s.cut.borrow()).filter_map(|s| s.shown.client.sign_in);
-        sessions.chain(state.sending.iter().filter(|s| s.running()).filter_map(|s| s.sign_in)).collect()
+        sessions
+            .chain(state.slots.values().filter_map(|s| s.sign_in))
+            .chain(state.sending.iter().filter(|s| s.running()).filter_map(|s| s.sign_in))
+            .collect()
     }
 
     /// Ends what plays with `over`, sign-ins that ended, writing its
@@ -113,6 +116,19 @@ impl Playback {
     /// too. How many ended.
     pub fn end_signed_out(&self, over: &HashSet<Uuid>) -> usize {
         let theirs = |sign_in: Option<Uuid>| sign_in.is_some_and(|id| over.contains(&id));
+        // A reserved place may not have opened a stream yet.
+        {
+            let mut state = self.state();
+            let pending: Vec<_> = state
+                .slots
+                .iter()
+                .filter(|(_, s)| s.session.is_none() && theirs(s.sign_in))
+                .map(|(ticket, _)| *ticket)
+                .collect();
+            for ticket in pending {
+                state.remove_player(ticket);
+            }
+        }
         self.cut_short(|s| theirs(s.shown.client.sign_in), |s| theirs(s.sign_in))
     }
 

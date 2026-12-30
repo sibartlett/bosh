@@ -21,7 +21,7 @@ async fn until(condition: impl Fn() -> bool) {
     .unwrap();
 }
 
-async fn advance(s: &Server, steps: usize) {
+pub(super) async fn advance(s: &Server, steps: usize) {
     for _ in 0..steps * 20 {
         let duration = Duration::from_millis(5);
         s.clock.advance(duration);

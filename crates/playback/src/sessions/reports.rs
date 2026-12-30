@@ -48,6 +48,10 @@ impl Playback {
         let now = self.now();
         let (write, mut ended, hold, touch, mut answer, near_end) = 'report: {
             let mut state = self.state();
+            // A queued clock write cannot overwrite a local seek after release.
+            if clock && state.sessions.get(&id).is_none_or(|s| s.synchronized.is_none()) {
+                return Err(PlayError::Gone);
+            }
             // Kept while another, still live, gets ready.
             let handing_over = state.sessions.get(&id).and_then(|s| s.kept).is_some_and(|(by, _)| is_live(&state, by));
             // A device may still send measurements for Automatic, but it
@@ -83,6 +87,9 @@ impl Playback {
                 _ => session.position,
             };
             let seek = (position - expected).abs() >= SEEK_AT_LEAST_MS;
+            if session.synchronized.is_none() && (report.state != session.state || seek) {
+                session.motion += 1;
+            }
             // What it measured counts, even in a report too soon after the
             // last for its position.
             let observed = match report.state {

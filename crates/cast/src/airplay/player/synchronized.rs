@@ -2,6 +2,7 @@
 //! receiver actually moves. Schedule the command on the server's clock,
 //! then measure the movement on that same clock.
 
+mod attachment;
 use super::*;
 use targets::{SyncMode, SyncPlan, SyncState};
 
@@ -29,7 +30,7 @@ struct Release {
 
 impl Release {
     fn delay(&self) -> i64 {
-        self.delays[self.kind].or(self.delays[1]).or(self.delays[0]).unwrap_or(0)
+        self.delays[self.kind].or(self.delays[0]).unwrap_or(0)
     }
 
     fn when(&self, plan: &SyncPlan) -> i64 {
@@ -81,15 +82,19 @@ pub(crate) struct Transport<S> {
 
 impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
     pub fn new(session: Session<S>, media: Media) -> Self {
+        Self::at(session, media.url, media.start_ms)
+    }
+
+    fn at(session: Session<S>, url: String, position: i64) -> Self {
         Self {
             item: uuid(&session.context),
             session,
-            url: media.url,
+            url,
             retired: Default::default(),
             sequence: 0,
             feedback: 0,
             release: Release::default(),
-            position: media.start_ms,
+            position,
             revision: None,
             rate: 0,
             changed: 0,
@@ -243,9 +248,20 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         self.sequence += 1;
         let start = self.now();
         self.session.command(info_request(self.sequence)).await?;
+        // A missing measurement can be abandoned without interrupting
+        // a write or leaving an unread command response in the channel.
+        let deadline = tokio::time::sleep(Duration::from_secs(1));
+        tokio::pin!(deadline);
         loop {
-            let notice =
-                self.session.notices.recv().await.flatten().ok_or_else(|| invalid("event connection closed"))?;
+            let notice = tokio::select! {
+                () = &mut deadline => {
+                    self.last = None;
+                    self.moving = 0;
+                    return Ok(None);
+                }
+                notice = self.session.notices.recv() => notice,
+            };
+            let notice = notice.flatten().ok_or_else(|| invalid("event connection closed"))?;
             let end = self.now();
             let response = notice.get("kind").and_then(Value::as_string) == Some("response");
             let id = notice.get("messageID");
@@ -420,6 +436,8 @@ mod tests {
 
     fn plan() -> SyncPlan {
         SyncPlan {
+            attached: None,
+            release: false,
             session: Uuid::nil(),
             ticket: None,
             work: None,

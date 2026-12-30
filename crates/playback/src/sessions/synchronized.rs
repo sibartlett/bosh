@@ -17,6 +17,8 @@ pub(super) struct Binding {
 
 pub(super) struct Slot {
     pub order: u64,
+    pub(super) sign_in: Option<Uuid>,
+    connection: Option<tokio::sync::watch::Sender<()>>,
     pub group: Uuid,
     pub attempt: bool,
     /// Only the initial selection can authorize replacing another play.
@@ -59,7 +61,10 @@ impl State {
 
 impl Slot {
     fn matches(&self, who: Who, work: Uuid, replaces: Option<Uuid>) -> bool {
-        self.who == who && self.work == work && self.session == replaces
+        self.who == who
+            && self.work == work
+            && self.session == replaces
+            && self.connection.as_ref().is_none_or(|sender| !sender.is_closed())
     }
 }
 
@@ -142,10 +147,11 @@ impl Playback {
     /// A private, random ticket for a single member. A new title needs a
     /// fresh ticket, including when the same work plays twice.
     pub fn reserve_player(&self, group: Uuid, who: Who, work: Uuid, position: i64) -> Uuid {
-        let mut bytes = [0; 16];
-        self.context().random().fill(&mut bytes);
-        let ticket = Uuid::from_bytes(bytes);
-        let mut state = self.state();
+        self.reserve(&mut self.state(), group, who, work, position)
+    }
+
+    fn reserve(&self, state: &mut State, group: Uuid, who: Who, work: Uuid, position: i64) -> Uuid {
+        let ticket = self.player_id();
         state.reservation += 1;
         let order = state.reservation;
         let source = state.selection_source(who);
@@ -155,6 +161,8 @@ impl Playback {
             ticket,
             Slot {
                 order,
+                sign_in: None,
+                connection: None,
                 attempt: replacing || joining,
                 source: source.filter(|_| !joining),
                 idle_join: joining && !replacing,
@@ -257,7 +265,10 @@ impl Playback {
             let slot = state
                 .slots
                 .get(&ticket)
-                .filter(|s| s.matches(who, request.work, request.replaces))
+                .filter(|s| {
+                    s.matches(who, request.work, request.replaces)
+                        && s.sign_in.is_none_or(|id| request.client.sign_in == Some(id))
+                })
                 .ok_or(PlayError::NotFound)?;
             request.start_ms = (!slot.resume || request.replaces.is_some()).then_some(slot.position);
             (slot.group, slot.provisional)
@@ -300,9 +311,7 @@ impl Playback {
     /// Next changes the title, not when the person chose the device.
     /// Keep the membership order across the atomic change of ticket.
     pub fn renew_player(&self, ticket: Uuid, work: Uuid, position: i64) -> Option<Uuid> {
-        let mut bytes = [0; 16];
-        self.context().random().fill(&mut bytes);
-        let next = Uuid::from_bytes(bytes);
+        let next = self.player_id();
         let mut state = self.state();
         let slot = state.slots.remove(&ticket)?;
         state.redirect_kept(slot.session.unwrap_or(ticket), Some(next));
@@ -380,5 +389,199 @@ impl Playback {
             let this = self.clone();
             tokio::spawn(async move { this.finish(ended).await });
         }
+    }
+}
+
+/// Snapshot of one ordinary, server-owned video, without a key or a URL.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Source {
+    pub who: Who,
+    pub media: Uuid,
+    pub work: Uuid,
+    pub copy: Uuid,
+    pub entry: Uuid,
+    pub offer: Uuid,
+    motion: u64,
+    pub duration: i64,
+    pub position: i64,
+    /// Sign-in and tab for a browser. AirPlay has its own connection.
+    pub browser: Option<(Uuid, Uuid)>,
+}
+
+impl State {
+    fn source(&self, media: Uuid) -> Option<Source> {
+        let s = self.sessions.get(&media)?;
+        let who = Who { profile: s.profile, device: s.device };
+        if s.ended.is_some()
+            || s.synchronized.is_some()
+            || s.kept.is_some()
+            || s.follower
+            || s.record.handed
+            || !s.played
+            || s.state != PlayState::Playing
+            || s.position >= s.duration?
+            || self.slots.values().any(|slot| slot.who == who)
+            || self
+                .sessions
+                .values()
+                .any(|other| other.id != media && other.ended.is_none() && super::is_replaced(other, who, None))
+            || self.transfers.iter().any(|t| t.source == media)
+        {
+            return None;
+        }
+        let browser = match s.shown.client.kind {
+            crate::ClientKind::Browser => Some((s.shown.client.sign_in?, s.tab?)),
+            crate::ClientKind::AirPlay => None,
+            _ => return None,
+        };
+        Some(Source {
+            who,
+            media,
+            work: s.work,
+            copy: s.copy,
+            entry: self.queues.occurrence(media, s.work)?,
+            duration: s.duration?,
+            position: s.position,
+            offer: s.offer,
+            motion: s.motion,
+            browser,
+        })
+    }
+
+    fn settled(&self, group: Uuid) -> bool {
+        !self.awaiting_transfer(group) && !self.transfers.iter().any(|t| t.source == group)
+    }
+}
+
+impl Playback {
+    pub fn player_id(&self) -> Uuid {
+        let mut bytes = [0; 16];
+        self.context().random().fill(&mut bytes);
+        Uuid::from_bytes(bytes)
+    }
+
+    pub fn playing_tab(&self, media: Uuid, sign_in: Uuid, tab: Uuid) {
+        if let Some(s) = self.state().sessions.get_mut(&media)
+            && s.shown.client.sign_in == Some(sign_in)
+        {
+            s.tab = Some(tab);
+        }
+    }
+
+    /// A selection made on the old socket cannot transfer a play from its replacement.
+    pub fn replace_socket(&self, who: Who, sign_in: Uuid, tab: Uuid) {
+        for s in self.state().sessions.values_mut() {
+            if s.profile == who.profile
+                && s.device == who.device
+                && s.tab == Some(tab)
+                && s.shown.client.sign_in == Some(sign_in)
+                && s.synchronized.is_none()
+                && s.ended.is_none()
+            {
+                s.offer = self.player_id();
+            }
+        }
+    }
+
+    pub fn sources(&self, profile: Uuid) -> Vec<Source> {
+        let state = self.state();
+        state
+            .sessions
+            .values()
+            .filter(|s| s.profile == profile && s.ended.is_none())
+            .filter_map(|s| state.source(s.id))
+            .collect()
+    }
+
+    pub fn group_entry(&self, group: Uuid, work: Uuid) -> Option<Uuid> {
+        let state = self.state();
+        state.settled(group).then(|| state.queues.occurrence(group, work)).flatten()
+    }
+
+    pub fn can_join(&self, who: Who, queue: Uuid, streams: usize) -> bool {
+        self.check_streams(who, None, streams, Some(queue)).is_ok()
+    }
+
+    /// Reserve only an idle device. Validate both ends and move the live
+    /// queue, writer and stream count in the same critical section.
+    #[allow(clippy::too_many_arguments)]
+    pub fn join_player(
+        &self,
+        group: Uuid,
+        who: Who,
+        sign_in: Uuid,
+        connection: tokio::sync::watch::Sender<()>,
+        work: Uuid,
+        entry: Uuid,
+        streams: usize,
+        position: i64,
+        original: Option<(Source, i64)>,
+    ) -> Option<(Uuid, Option<Uuid>)> {
+        let _count = self.inner.counting.hold();
+        let other = self.other_streams(who);
+        let mut state = self.state();
+        let queue = original.map_or(group, |(s, _)| s.media);
+        if state.selection_source(who).is_some()
+            || state.slots.values().any(|s| s.who == who)
+            || !state.settled(queue)
+            || state.queues.occurrence(queue, work) != Some(entry)
+            || !matches!(super::counts::streams_limit(&state, who, None, streams, &other, Some(queue)), Ok(None))
+        {
+            return None;
+        }
+        let attached = if let Some((source, at)) = original {
+            if (Source { position: source.position, ..state.source(source.media)? }) != source
+                || source.who.profile != who.profile
+                || source.work != work
+                || !(0..source.duration).contains(&at)
+                || !state.queues.move_play(source.media, group, source.who, true)
+            {
+                return None;
+            }
+            let ticket = self.reserve(&mut state, group, source.who, work, at);
+            let slot = state.slots.get_mut(&ticket)?;
+            slot.attempt = false;
+            slot.started = true;
+            slot.session = Some(source.media);
+            slot.state = PlayState::Playing;
+            slot.sign_in = source.browser.map(|(id, _)| id);
+            state.sessions.get_mut(&source.media)?.synchronized =
+                Some(Binding { ticket, group, implicit_retry: false });
+            Some(ticket)
+        } else {
+            if !state.group_started(group) {
+                return None;
+            }
+            None
+        };
+        let ticket = self.reserve(&mut state, group, who, work, position);
+        let slot = state.slots.get_mut(&ticket)?;
+        slot.sign_in = Some(sign_in);
+        slot.connection = Some(connection);
+        Some((ticket, attached))
+    }
+
+    pub fn restore_player(&self, ticket: Uuid, media: Uuid, position: i64, paused: bool, offer: Uuid) -> bool {
+        let mut state = self.state();
+        let Some(slot) = state.slots.get(&ticket) else { return false };
+        let (group, who) = (slot.group, slot.who);
+        if slot.session != Some(media)
+            || !state.settled(group)
+            || state.slots.values().any(|s| s.group == group && s.who != who)
+            || state.sessions.get(&media).is_none_or(|s| s.ended.is_some() || s.kept.is_some() || s.follower)
+            || !state.queues.move_play(group, media, who, false)
+        {
+            return false;
+        }
+        state.remove_player(ticket);
+        if let Some(s) = state.sessions.get_mut(&media) {
+            s.synchronized = None;
+            s.offer = offer;
+            s.state = if paused { PlayState::Paused } else { PlayState::Playing };
+            s.position = position;
+            s.last_report = self.now();
+            s.dirty = true;
+        }
+        true
     }
 }

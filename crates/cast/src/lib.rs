@@ -377,6 +377,7 @@ pub(crate) struct State {
     /// stream's key, while they start and play.
     subtitled: HashMap<String, casts::Subbed>,
     synchronized: HashMap<u64, synchronized::Route>,
+    sources: HashMap<Uuid, airplay::player::Player>,
     next_cast: u64,
     /// How many times casting was turned off: a cast starting meanwhile
     /// gives up.

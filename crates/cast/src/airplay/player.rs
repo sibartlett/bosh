@@ -359,6 +359,7 @@ fn read_notice(notice: &Dictionary) -> Told {
 
 /// What the remotes ask of the player.
 enum Command {
+    Probe(crate::synchronized::Probe),
     Status,
     Rate(f64),
     Seek(i64),
@@ -366,6 +367,7 @@ enum Command {
 }
 
 /// The device's player, playing a cast's stream.
+#[derive(Clone)]
 pub struct Player {
     commands: mpsc::Sender<Command>,
 }
@@ -451,7 +453,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
         started: oneshot::Sender<Result<(), Failure>>,
         taken: Arc<AtomicBool>,
     ) {
-        let mut started = Some(started);
+        let mut started = (!taken.load(Ordering::SeqCst)).then_some(started);
         let mut feedback = tokio::time::interval(FEEDBACK_EVERY);
         let mut asking = tokio::time::interval(ASK_WHILE_STARTING);
         let mut asked = 0u64;
@@ -468,6 +470,16 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
                                 self.end().await;
                             }
                             return;
+                        }
+                        Some(Command::Probe(probe)) => {
+                            let mut tv = synchronized::Transport::running(self,&playing,&url,asked);
+                            let result = tv.follow(probe,&mut commands).await;
+                            (self,asked) = tv.return_to(&mut playing);
+                            match result {
+                                Ok(true) => Ok(()),
+                                Ok(false) => break Ended::Stopped,
+                                Err(_) => break Ended::Lost,
+                            }
                         }
                         Some(Command::Status) => {
                             asked += 1;
@@ -646,6 +658,10 @@ impl Playing {
 }
 
 impl Player {
+    pub(crate) fn probe(&self, probe: crate::synchronized::Probe) -> Option<()> {
+        self.commands.try_send(Command::Probe(probe)).ok()
+    }
+
     /// Asks where it is: the answer comes as an [`Event::Status`].
     pub async fn status(&self) -> bool {
         self.commands.send(Command::Status).await.is_ok()
