@@ -84,6 +84,12 @@ entity after restarting the server APIs, loss and return of playback
 controls as the players reconnect, removal of playback details after a
 profile limit changes, and an unavailable entity after deletion.
 
+The same command also tests a browser and a simulated Apple TV together
+through the Jellyfin API. The TV answers AirPlay commands in memory.
+The checks cover shared controls, loss of household access during a
+handoff, another household account stopping just the TV, and cancellation
+when the TV can't load or never starts.
+
 The simulated players use the real socket, tickets and playback routes.
 They don't decode video. The check doesn't cover physical synchronization,
 automations or when the frontend refreshes a cached device name. See

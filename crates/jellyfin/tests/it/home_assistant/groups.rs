@@ -2,6 +2,8 @@
 
 use super::*;
 
+pub(super) mod airplay;
+
 const GROUPS: &str = "/api/v1/playback/groups";
 const RUNNING: &str = "/api/v1/playback/synchronized-sessions";
 

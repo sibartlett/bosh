@@ -42,6 +42,7 @@ uuid.workspace = true
 
 [dev-dependencies]
 api.workspace = true
+cast = { workspace = true, features = ["test-util"] }
 catalog = { workspace = true, features = ["test-util"] }
 context = { workspace = true, features = ["test-util"] }
 db = { workspace = true, features = ["test-util"] }

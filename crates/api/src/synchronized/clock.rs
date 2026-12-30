@@ -130,7 +130,7 @@ impl Player {
 
     // A TV keeps following the play on screen until its replacement
     // starts. A browser may be using the same link for both plans.
-    fn follows_plan(&self) -> bool {
+    pub(super) fn follows_plan(&self) -> bool {
         self.replacing.is_none() || (self.tv.is_some() && self.another_tab)
     }
 

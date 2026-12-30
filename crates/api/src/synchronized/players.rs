@@ -127,8 +127,10 @@ async fn players(state: &AppState, viewer: Viewer, saved: Vec<groups::Group>) ->
                 duration_ms: g.duration,
                 paused: g.paused(),
             };
+            // A TV still following this plan during a handoff needs
+            // the same household access as before the replacement.
             let allowed = g.owner.profile == viewer.profile
-                && g.players.iter().filter(|p| p.replacing.is_none()).all(|p| devices.allows(p.target));
+                && g.players.iter().filter(|p| p.follows_plan()).all(|p| devices.allows(p.target));
             running.insert(id, (allowed, current));
         }
     }

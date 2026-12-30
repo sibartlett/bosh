@@ -2235,7 +2235,10 @@ SyncPlay support. The players in the group still have to support
   including one started in Bosh. If several are running, the newest
   takes precedence. A one-time choice of the same devices stays separate.
   Only the starting profile with access to the current work gets
-  the item, artwork, place, queue and controls. The group reports the shared
+  the item, artwork, place, queue and controls. The account must still
+  have access to each TV playing in the group, including a TV waiting
+  for a new selection to start. A different home account can stop
+  [that TV alone](casting.md#targets). The group reports the shared
   clock. Pause, resume, toggle, seek, rewind, fast-forward, next, previous
   and stop use that clock too. Previous returns to the start of the title.
 - `PlayNext` and `PlayLast` add to the live shared queue under the same

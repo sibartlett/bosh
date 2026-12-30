@@ -84,6 +84,10 @@ fn png(width: u32, height: u32, mark: u8) -> Vec<u8> {
 /// A server with two accounts, one movie, matched with a poster and a
 /// backdrop, and one episode, serving on a port of its own.
 async fn server() -> Server {
+    server_with(None).await
+}
+
+async fn server_with(screens: Option<cast::airplay::player::fake::Receivers>) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::migrated(&dir.path().join("bosh.db")).await;
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
@@ -225,6 +229,8 @@ async fn server() -> Server {
     let profile_limits = limits::ProfileLimits::new(context.clone(), db.clone());
     let rebuild = {
         let db = db.clone();
+        let context = context.clone();
+        let catalog = catalog.clone();
         let profile_limits = profile_limits.clone();
         move || {
             let jobs = jobs::Jobs::builder(context.clone(), db.clone()).build();
@@ -249,7 +255,7 @@ async fn server() -> Server {
                 context.clone(),
                 accounts.clone(),
                 catalog.clone(),
-                playback,
+                playback.clone(),
                 Some(blobs.clone()),
                 limits::Seer::new(profile_limits.clone(), Arc::new(accounts.clone())),
                 &[5; 32],
@@ -257,10 +263,10 @@ async fn server() -> Server {
             )
             .with_targets(api.targets().clone())
             .with_group_players(api.group_players());
-            api.with_front(Arc::new(move |router| jellyfin.in_front_of(router)))
+            (api.with_front(Arc::new(move |router| jellyfin.in_front_of(router))), playback)
         }
     };
-    let api = rebuild();
+    let (api, playback) = rebuild();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let serving = tokio::spawn(api.serve(listener));
@@ -271,7 +277,7 @@ async fn server() -> Server {
         router: api.router(),
         api,
         serving,
-        rebuild: Box::new(rebuild),
+        rebuild: Box::new(move || rebuild().0),
         clock,
         address,
         sam,
@@ -284,6 +290,9 @@ async fn server() -> Server {
         limits: profile_limits,
     };
     server.join("alex").await;
+    if let Some(screens) = screens {
+        groups::airplay::attach(&server, context, catalog, playback, screens).await;
+    }
     server
 }
 
