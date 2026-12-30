@@ -679,7 +679,7 @@ async fn job_file(
             .and_then(|s| u128::from_str_radix(s, 16).ok())
             .ok_or_else(|| ApiError::BadRequest("invalid HLS reader".into()))?,
     };
-    let (rendition, handle) = state.jobs.open_segment(&job, k, n, reader).await?;
+    let (rendition, _, handle) = state.jobs.open_segment(&job, k, n, reader).await?;
     let len = handle.metadata().await?.len();
     rendition.record_served(len);
     Metrics::inc(&state.metrics.segments_served);
