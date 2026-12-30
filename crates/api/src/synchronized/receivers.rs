@@ -98,7 +98,7 @@ async fn control_tv(
     act(state, viewer, id, action, Origin::Remote(epoch)).await.map_err(|_| TargetError::Refused)
 }
 
-fn receive(state: &AppState, viewer: Viewer, target: Uuid, mut events: tokio::sync::mpsc::Receiver<Event>) {
+pub(super) fn receive(state: &AppState, viewer: Viewer, target: Uuid, mut events: tokio::sync::mpsc::Receiver<Event>) {
     let weak = Arc::downgrade(&state.0);
     tokio::spawn(async move {
         while let Some(event) = events.recv().await {

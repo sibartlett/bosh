@@ -2,6 +2,7 @@
 //! receiver actually moves. Schedule the command on the server's clock,
 //! then measure the movement on that same clock.
 
+mod attachment;
 use super::*;
 use targets::{SyncMode, SyncPlan, SyncState};
 
@@ -29,7 +30,7 @@ struct Release {
 
 impl Release {
     fn delay(&self) -> i64 {
-        self.delays[self.kind].or(self.delays[1]).or(self.delays[0]).unwrap_or(0)
+        self.delays[self.kind].or(self.delays[0]).unwrap_or(0)
     }
 
     fn when(&self, plan: &SyncPlan) -> i64 {
@@ -59,7 +60,7 @@ pub(crate) struct Transport<S> {
     item: String,
     url: String,
     retired: std::collections::VecDeque<String>,
-    sequence: u64,
+    requests: Requests,
     feedback: i64,
     release: Release,
     position: i64,
@@ -81,15 +82,19 @@ pub(crate) struct Transport<S> {
 
 impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
     pub fn new(session: Session<S>, media: Media) -> Self {
+        Self::at(session, media.url, media.start_ms)
+    }
+
+    fn at(session: Session<S>, url: String, position: i64) -> Self {
         Self {
             item: uuid(&session.context),
             session,
-            url: media.url,
+            url,
             retired: Default::default(),
-            sequence: 0,
+            requests: Requests::default(),
             feedback: 0,
             release: Release::default(),
-            position: media.start_ms,
+            position,
             revision: None,
             rate: 0,
             changed: 0,
@@ -225,7 +230,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
                 let notice = notice.ok_or_else(|| invalid("event connection closed"))?;
                 // A final playbackInfo response can follow the item
                 // being cleared. Only unsolicited notices matter now.
-                if notice.get("kind").and_then(Value::as_string) == Some("response") || notice.contains_key("info") {
+                if self.requests.reply(&notice).is_some() || notice.contains_key("info") {
                     continue;
                 }
                 let told = read_notice(&notice);
@@ -240,19 +245,28 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             }
             return Ok(Some(self.end_sample(now)));
         }
-        self.sequence += 1;
         let start = self.now();
-        self.session.command(info_request(self.sequence)).await?;
+        self.session.command(self.requests.next(self.session.context.clock().elapsed())).await?;
+        // A missing measurement can be abandoned without interrupting
+        // a write or leaving an unread command response in the channel.
+        let deadline = tokio::time::sleep(Duration::from_secs(1));
+        tokio::pin!(deadline);
         loop {
-            let notice =
-                self.session.notices.recv().await.flatten().ok_or_else(|| invalid("event connection closed"))?;
+            let notice = tokio::select! {
+                () = &mut deadline => {
+                    self.last = None;
+                    self.moving = 0;
+                    return Ok(None);
+                }
+                notice = self.session.notices.recv() => notice,
+            };
+            let notice = notice.flatten().ok_or_else(|| invalid("event connection closed"))?;
             let end = self.now();
-            let response = notice.get("kind").and_then(Value::as_string) == Some("response");
-            let id = notice.get("messageID");
-            if id.is_some_and(|v| v.as_unsigned_integer() != Some(self.sequence)) {
-                continue;
-            }
-            let answer = response || (id.is_some() && notice.contains_key("info"));
+            let answer = match self.requests.reply(&notice) {
+                Some(false) => continue,
+                Some(true) => true,
+                None => false,
+            };
             if answer && end - start >= MAX_ROUND_TRIP {
                 self.last = None;
                 self.moving = 0;
@@ -420,6 +434,8 @@ mod tests {
 
     fn plan() -> SyncPlan {
         SyncPlan {
+            attached: None,
+            release: false,
             session: Uuid::nil(),
             ticket: None,
             work: None,
@@ -566,7 +582,14 @@ mod tests {
             assert!(tv.poll(&plan).await.unwrap().is_none());
             assert_eq!(tv.last_good, 17000);
             tv.ended = true;
+            let time = Duration::from_secs(17);
+            tv.requests.next(time);
+            let reply = super::super::tests::info(600., 600., 0.);
+            tell.send(Some(reply.clone())).await.unwrap();
             assert_eq!(tv.poll(&plan).await.unwrap().unwrap().state, SyncState::Ended);
+            // A seek back can now measure the same receiver again.
+            tv.requests.next(time);
+            assert_eq!(tv.requests.reply(&reply), Some(true));
             drop(tell);
             assert!(tv.poll(&plan).await.is_err());
         };

@@ -361,6 +361,9 @@ impl Playback {
         let first = &parts[0];
         let now = self.now();
         let session = Session {
+            tab: None,
+            offer: self.player_id(),
+            motion: 0,
             synchronized: None,
             reserved_before_start: 0,
             follower: false,

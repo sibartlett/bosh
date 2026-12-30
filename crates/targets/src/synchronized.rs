@@ -36,6 +36,12 @@ pub enum SyncStatus {
 /// status or speed change. All times use the server's monotonic clock.
 #[derive(Debug, Clone, Serialize, ToSchema, PartialEq, Eq)]
 pub struct SyncPlan {
+    /// Keep this existing stream when accepting the ticket.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attached: Option<Uuid>,
+    /// Retire the matching ticket and keep its stream playing locally.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub release: bool,
     pub session: Uuid,
     pub revision: u64,
     pub mode: SyncMode,

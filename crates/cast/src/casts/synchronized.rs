@@ -93,7 +93,7 @@ impl Casting {
         let (plans, receive) = watch::channel(None);
         let (events, read) = mpsc::channel(16);
         let player = Receiver { casting: self.clone(), target, device, caster, who, events };
-        tokio::spawn(player.run(receive));
+        tokio::spawn(player.run(receive, None));
         Some((SyncLink { device: who.device, plans }, read))
     }
 }
@@ -109,24 +109,74 @@ struct Receiver {
     events: mpsc::Sender<Event>,
 }
 
+impl Live {
+    fn measured(&mut self, sample: Sample) -> bool {
+        let previous = self.state;
+        self.state = match sample.state {
+            SyncState::Playing => Playing::Playing,
+            SyncState::Ready => Playing::Paused,
+            _ => Playing::Buffering,
+        };
+        if previous == self.state && self.position_ms.abs_diff(sample.position) < 1000 {
+            return false;
+        }
+        self.position_ms = sample.position;
+        true
+    }
+}
+
+impl Sample {
+    pub(crate) fn reading(self, plan: &SyncPlan, ticket: Uuid, media: Uuid) -> SyncReading {
+        SyncReading {
+            session: plan.session,
+            revision: plan.revision,
+            ticket,
+            playback: Some(media),
+            state: self.state,
+            at_ms: self.at,
+            position_ms: self.position,
+            delay_ms: Some(self.delay),
+            rate_per_mille: Some(self.rate),
+        }
+    }
+}
+
 impl Receiver {
-    async fn run(self, mut plans: Plans) {
+    async fn run(self, mut plans: Plans, mut joined: Option<u64>) {
         if plans.changed().await.is_err() {
             return;
         }
-        let mut joined = None;
         loop {
             let Some(plan) = plans.borrow_and_update().clone() else { break };
+            if plan.release {
+                break;
+            }
             let (Some(ticket), Some(work)) = (plan.ticket, plan.work) else { break };
             let asked = Noted::title(&self.casting, &self.device.key(), self.caster.profile, None);
             let order = *joined.get_or_insert(asked.id);
-            let mut registration =
-                Registration { receiver: &self, asked, order, stream: None, live: None, remember_basic: false };
+            let mut registration = Registration {
+                receiver: &self,
+                asked,
+                order,
+                stream: None,
+                live: None,
+                handed_back: false,
+                remember_basic: false,
+            };
             let mut current = plans.clone();
+            let replaced = async {
+                let changed = plans.wait_for(|p| p.as_ref().and_then(|p| p.ticket) != Some(ticket)).await.is_ok();
+                // The last sender retires on release. Let the player
+                // finish settling that ticket on the same connection.
+                if !changed && plans.borrow().as_ref().is_some_and(|p| p.release) {
+                    std::future::pending::<()>().await;
+                }
+                changed
+            };
             let outcome = tokio::select! {
                 biased;
-                change = plans.wait_for(|p| p.as_ref().and_then(|p| p.ticket) != Some(ticket)) => {
-                    if change.is_err() { break; }
+                changed = replaced => {
+                    if !changed { break; }
                     continue;
                 }
                 _ = registration.asked.ours.clone().cancelled_owned() => Err(CastError::Superseded),
@@ -166,6 +216,7 @@ struct Registration<'a> {
     receiver: &'a Receiver,
     asked: Noted,
     order: u64,
+    handed_back: bool,
     remember_basic: bool,
     stream: Option<String>,
     live: Option<Uuid>,
@@ -173,6 +224,9 @@ struct Registration<'a> {
 
 impl Drop for Registration<'_> {
     fn drop(&mut self) {
+        if self.handed_back {
+            return;
+        }
         let key = self.receiver.device.key();
         let mut state = self.receiver.casting.state();
         let id = self.asked.id;
@@ -251,6 +305,7 @@ impl Registration<'_> {
             state.sessions.insert(
                 played.session,
                 Live {
+                    airplay: None,
                     caster: self.receiver.caster,
                     playback_device: Some(self.receiver.who.device),
                     asked: id,
@@ -281,14 +336,7 @@ impl Registration<'_> {
             }
         }
         let live = state.sessions.get_mut(&played.session).ok_or(CastError::Superseded)?;
-        let previous = live.state;
-        live.state = match sample.state {
-            SyncState::Playing => Playing::Playing,
-            SyncState::Ready => Playing::Paused,
-            _ => Playing::Buffering,
-        };
-        if previous != live.state || live.position_ms.abs_diff(sample.position) >= 1000 {
-            live.position_ms = sample.position;
+        if live.measured(sample) {
             menu::changed(&state, &key);
         }
         Ok(())
@@ -448,6 +496,36 @@ impl Registration<'_> {
             if plan.ticket != Some(ticket) {
                 return Ok(());
             }
+            if plan.release {
+                tv.settle(&plan).await.map_err(timing_error)?;
+                let (player, events) = closing.0.take().ok_or(CastError::Stopped)?.ordinary();
+                let (commands, rx) = mpsc::channel(COMMANDS_AT_MOST);
+                let r = self.receiver;
+                let mut state = r.casting.state();
+                let live = state.sessions.get_mut(&played.session).ok_or(CastError::Stopped)?;
+                live.position_ms = plan.position_ms;
+                live.commands = Some(commands);
+                state.synchronized.remove(&self.asked.id);
+                let following = Following {
+                    casting: r.casting.clone(),
+                    caster: r.caster,
+                    session: played.session,
+                    key: played.key,
+                    device: r.device.clone(),
+                    duration_ms: played.duration_ms,
+                    start_ms: plan.position_ms,
+                    cast_id: self.asked.id,
+                };
+                self.handed_back = true;
+                tokio::spawn(following.follow(
+                    Player::AirPlay(player),
+                    events,
+                    rx,
+                    self.asked.ours.clone(),
+                    self.asked.given_up.clone(),
+                ));
+                return Ok(());
+            }
             tv.apply(&plan).await.map_err(timing_error)?;
             tokio::select! {
                 biased;
@@ -465,17 +543,7 @@ impl Registration<'_> {
             self.report(&played, left_out, sample)?;
             self.receiver
                 .events
-                .send(Event::Reading(SyncReading {
-                    session: plan.session,
-                    revision: plan.revision,
-                    ticket,
-                    playback: Some(played.session),
-                    state: sample.state,
-                    at_ms: sample.at,
-                    position_ms: sample.position,
-                    delay_ms: Some(sample.delay),
-                    rate_per_mille: Some(sample.rate),
-                }))
+                .send(Event::Reading(sample.reading(&plan, ticket, played.session)))
                 .await
                 .map_err(|_| CastError::Stopped)?;
         }
@@ -522,3 +590,7 @@ mod tests {
         }
     }
 }
+
+mod attachment;
+pub use attachment::Adoption;
+pub(crate) use attachment::Probe;

@@ -260,6 +260,8 @@ pub struct PlayingCast {
 
 /// A cast the server follows.
 pub(crate) struct Live {
+    /// A running receiver and the number of ordinary controls queued for it.
+    pub airplay: Option<(crate::airplay::player::Player, u64)>,
     /// Playback identity to transfer when this TV joins a group.
     pub playback_device: Option<Uuid>,
     pub caster: Caster,
@@ -834,6 +836,7 @@ impl Casting {
                     state.sessions.insert(
                         played.session,
                         Live {
+                            airplay: None,
                             playback_device: started
                                 .lock()
                                 .unwrap_or_else(PoisonError::into_inner)
@@ -1076,6 +1079,10 @@ impl Casting {
     /// Whether the server may play on an AirPlay device: paired, or open
     /// to everyone on the network (a transient pairing).
     async fn airplay_ready(&self, device: &Found) -> Result<(), Tried> {
+        #[cfg(feature = "test-util")]
+        if self.inner.fake_receiver.get().is_some() {
+            return Ok(());
+        }
         let key = device.key();
         if self.state().open.contains(&key) {
             return Ok(());
@@ -1613,6 +1620,15 @@ impl Attempt<'_> {
             }
             None => None,
         };
+        #[cfg(feature = "test-util")]
+        if let Some(screens) = self.casting.inner.fake_receiver.get() {
+            if device.protocol != Protocol::AirPlay || !device.address.ip().is_loopback() {
+                return Err(Tried::Lost);
+            }
+            let air = screens.open(self.casting.inner.context.clone(), device, false);
+            let (player, events) = air.start(&media).await.map_err(|_| Tried::Failed)?;
+            return Ok(Loaded { player: Player::AirPlay(player), events, played, left_out, then });
+        }
         let started = match self.casting.connect(device).await {
             Ok(connected) => connected.start(&media, self.launched).await,
             Err(failure) => Err(failure),
@@ -1695,6 +1711,12 @@ impl Following {
     ) {
         let Following { casting, caster, session, key, device, duration_ms, start_ms, cast_id } = self;
         let end = duration_ms.filter(|d| *d > 0).unwrap_or(i64::MAX);
+        if let Player::AirPlay(air) = &player
+            && device.group_tv()
+            && let Some(live) = casting.state().sessions.get_mut(&session)
+        {
+            live.airplay = Some((air.clone(), 0));
+        }
         let mut ask = tokio::time::interval(ASK_EVERY);
         player.ask_volume().await;
         // A cast that ends before the device says where it is keeps the
@@ -1773,7 +1795,9 @@ impl Following {
         commands.close();
         let position = match ended {
             Some(Ended::Finished) => duration_ms.unwrap_or(last),
-            _ => last,
+            // During attachment, measurements go to the group and the
+            // live cast. The last ordinary status can be hours old.
+            _ => casting.state().sessions.get(&session).map_or(last, |live| live.position_ms),
         };
         // Its place is kept however it ended, unless it ended in Bosh.
         if !gone {
@@ -1781,6 +1805,7 @@ impl Following {
         }
         let mut state = casting.state();
         state.sessions.remove(&session);
+        state.synchronized.remove(&cast_id);
         menu::changed(&state, &device.key());
         state.subtitled.remove(&key);
         let ours = device.key();

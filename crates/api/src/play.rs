@@ -38,6 +38,8 @@ pub struct PlayBody {
     /// Private ticket from this player's synchronized plan. On a retry
     /// or a change of quality, send it again along with replaces.
     sync_ticket: Option<Uuid>,
+    /// The remote socket tab that can attach to this stream.
+    tab: Option<Uuid>,
     work: Uuid,
     /// The copy to play; left out, the server chooses.
     copy: Option<Uuid>,
@@ -854,6 +856,9 @@ pub(crate) async fn play(
     };
     match played {
         Ok(played) => {
+            if let (Some(tab), Some(sign_in)) = (body.tab, sign_in) {
+                playback.playing_tab(played.session, sign_in, tab);
+            }
             // One thing plays on a device: the channel it watched ends.
             if let Some(tuning) = state.tuning.get() {
                 tuning.end_device(viewer.profile, body.device);

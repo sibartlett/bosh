@@ -12,6 +12,8 @@ pub struct Receivers(Arc<Mutex<HashMap<String, Screen>>>);
 #[derive(Default, Clone)]
 pub struct Screen {
     pub sleeping: bool,
+    /// Report the requested rate and readiness but keep the same position.
+    pub frozen: bool,
     pub reject_rates: bool,
     pub refuse_once: bool,
     pub ignore_play: bool,
@@ -48,7 +50,11 @@ impl Receivers {
             let mut ready_at = 0;
             while let Ok(request) = device.read().await {
                 let now = context::ms(clock.clock().elapsed());
-                position += (now - last) * speed;
+                screens.update(&id, |s| {
+                    if !s.frozen {
+                        position += (now - last) * speed;
+                    }
+                });
                 last = now;
                 let mut response = None;
                 let mut status = "HTTP/1.1 200 OK";

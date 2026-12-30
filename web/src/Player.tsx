@@ -41,6 +41,7 @@ import { commandFor, type Command } from "./player/keys";
 import { inIntro, SkipIntro, UpNext, useMarkers, useNextUp, useSkipAlone, useUpNext } from "./player/markers";
 import { QueuePanel } from "./player/QueuePanel";
 import { useMedia, type Handle } from "./player/media";
+import { localPause, localSeek, playingHere } from "./player/attachment";
 import type { Receiver } from "./player/synchronized";
 import { useMediaSession, type SessionActions } from "./player/mediaSession";
 import { MiniBar } from "./player/MiniBar";
@@ -598,11 +599,13 @@ export function PlayerPage(props: {
 
   // ---- The work's timeline: its intro, credits and chapters, and the seek bar's pictures once made ----
   const mine = useRemote().own?.queue;
-  const session = receiver
-    ? !staged && mine?.session === receiver.plan.session
-      ? mine.session
-      : null
-    : (decision?.session ?? null);
+  const session = receiver?.plan.attached
+    ? receiver.plan.session
+    : receiver
+      ? !staged && mine?.session === receiver.plan.session
+        ? mine.session
+        : null
+      : (decision?.session ?? null);
   holds.current = decision?.session ?? null;
   const shared = (action: Parameters<Receiver["control"]>[0]) => {
     void receiver?.control(action).catch((error: Error) => setNotice(asSaid(error.message)));
@@ -781,6 +784,14 @@ export function PlayerPage(props: {
 
   // ---- What's shown over the picture ----
   const firstStream = handoff === null && !replaced;
+  const muted = () => {
+    setVolumeNow((v) => ({ ...v, muted: true }));
+    setNotice(sentence((t) => t(firstStream ? "player:ui.soundOffToStart" : "player:ui.soundTurnedOff")));
+  };
+  useEffect(() => {
+    if (decision?.seekable && handle && !staged)
+      return playingHere(handle, decision.session, decision.copy, () => changing.current, muted);
+  }, [decision, handle, staged]);
   let card = null;
   if (prompt) {
     card = (
@@ -895,6 +906,7 @@ export function PlayerPage(props: {
     if (cast.play()) return;
     if (nothingPlays) return;
     const { video } = handle;
+    localPause(video, !video.paused);
     if (video.paused) void video.play()?.catch(() => undefined);
     else video.pause();
   };
@@ -909,6 +921,7 @@ export function PlayerPage(props: {
     const to = Math.max(0, length > 0 ? Math.min(ms, length - 1000) : ms);
     if (receiver) shared({ action: "seek", position_ms: Math.round(to) });
     else {
+      localSeek(decision.session);
       handle.seek(to);
       media.refresh();
     }
@@ -1334,10 +1347,7 @@ export function PlayerPage(props: {
               touched={touched}
               onReady={ready}
               waitsForPress={active && d.session === autoplayed}
-              onMuted={() => {
-                setVolumeNow((v) => ({ ...v, muted: true }));
-                setNotice(sentence((t) => t(firstStream ? "player:ui.soundOffToStart" : "player:ui.soundTurnedOff")));
-              }}
+              onMuted={muted}
             />
           );
         })}

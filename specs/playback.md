@@ -1688,8 +1688,7 @@ it or **Edit** to rename it, change its devices or delete it.
   for every player to say it's ready,
   up to 10 seconds, then plays without the late ones, which catch up when
   they're ready. A player that buffers mid-play holds the group up to 10
-  seconds, then is left to catch up. When a player [joins a running play](#joining-a-running-play)
-  under the proposal below, only the newcomer prepares.
+  seconds, then is left to catch up. When a player [joins a running play](#joining-a-running-play), only the newcomer prepares.
 - **Drift**: players report their place. With the usual SyncPlay timing,
   a player over 100 ms behind or ahead adjusts its speed by up to 5%
   until back within 100 ms. At 2 seconds or more it seeks.
@@ -1712,13 +1711,15 @@ two readings on the same side of the clock for a browser, or five
 for an Apple TV, aiming for each device within 10 ms. It requires fresh readings at normal speed throughout
 three seconds before reporting the group in sync. A silent player
 leaves after 90 seconds. Closing the socket or switching profiles
-ends that membership. The proposed [attachment](api.md#attaching-to-a-running-browser)
+ends that membership. The [attachment](api.md#attaching-to-a-running-browser)
 allows a brief socket interruption on the original browser. Rejoining
 after membership ends requires an explicit choice.
 
 ### Joining a running play
 
-**Proposed for phase 1e.** A person watching a movie on a TV can open
+**Phase 1e.** The shared operations and source players are in place.
+No public client can request a join yet. With the planned adapter,
+a person watching a movie on a TV can open
 a player on another device, choose the TV and start watching at the
 same place. The TV keeps playing. Joining adds the device making the
 request. Casting or remote control directs playback to another device.
@@ -1891,7 +1892,7 @@ choices.
   A refusal or missing timing support ends that attempt. The remote
   gets a problem on the affected TV. Single-device casting stays
   available. A device that drops out needs an explicit join.
-- **Joining an ordinary cast** (proposed for phase 1e) skips the
+- **Joining an ordinary cast** skips the
   preflight rate and pause commands. Verify normal, advancing playback
   from fresh readings on the existing connection. If that fails, refuse
   the join and leave the cast alone. If the TV later refuses a temporary

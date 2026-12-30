@@ -19,7 +19,7 @@ export class Receiver {
   private readonly heartbeat: ReturnType<typeof setInterval>;
   private schedule?: ReturnType<typeof setTimeout>;
   private media?: Handle;
-  private detach?: () => void;
+  private detach?: (preserve?: boolean) => void;
   private playback?: string;
   private last = -1;
   private delay = 0;
@@ -33,6 +33,8 @@ export class Receiver {
   // Explicit local sound choices survive a ticket renewal without storage.
   volume?: Volume;
   staged = false;
+  // Preserve the ordinary page's reload behavior across queue advances.
+  original = false;
 
   // The video is paused during preparation even when the next action
   // should pause the shared timeline.
@@ -93,6 +95,7 @@ export class Receiver {
     private started: () => void,
     clock = followClock,
   ) {
+    this.original = !!plan.attached;
     this.stopClock = clock((offset) => {
       this.offset = offset;
       this.scheduleStart();
@@ -118,7 +121,7 @@ export class Receiver {
 
   // Attach only once the stream takes over. A detached element can still
   // settle a play promise, or deliver an error from its last source.
-  attach(handle: Handle, playback: string, muted: () => void) {
+  attach(handle: Handle, playback: string, muted: () => void, keepPlaying = false) {
     if (!this.active) return;
     this.detach?.();
     this.media = handle;
@@ -168,17 +171,21 @@ export class Receiver {
       ratechange: () => this.rate(),
     };
     for (const [name, listener] of Object.entries(events)) video.addEventListener(name, listener);
-    this.detach = () => {
+    this.detach = (preserve) => {
       for (const [name, listener] of Object.entries(events)) video.removeEventListener(name, listener);
       clearTimeout(this.schedule);
       clearTimeout(this.retryReport);
       this.media = undefined;
       this.muted = undefined;
       this.detach = undefined;
-      video.pause();
+      if (!preserve) video.pause();
       video.playbackRate = 1;
     };
-    this.prepare();
+    if (keepPlaying) {
+      this.requested = performance.now();
+      this.running = true;
+      this.report();
+    } else this.prepare();
     return () => {
       if (this.media === handle) this.detach?.();
     };
@@ -189,6 +196,10 @@ export class Receiver {
     const { video } = this.media;
     const rate = this.plan.rate_per_mille / 1000;
     if (Math.round(video.playbackRate * 1000) !== this.plan.rate_per_mille) video.playbackRate = rate;
+  }
+
+  retryPlan() {
+    if (this.active) this.prepare();
   }
 
   private prepare() {
@@ -398,10 +409,14 @@ export class Receiver {
     if (state === "playing") this.started();
   }
 
-  close() {
+  held() {
+    return this.plan.mode !== "play" || this.requested === null;
+  }
+
+  close(preserve = false) {
     if (this.closed) return;
     this.closed = true;
-    this.detach?.();
+    this.detach?.(preserve);
     clearInterval(this.heartbeat);
     clearTimeout(this.schedule);
     clearTimeout(this.retryReport);

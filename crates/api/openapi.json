@@ -25430,7 +25430,7 @@
           "remote"
         ],
         "summary": "The remote control socket (upgraded from `GET`): players announce\nthemselves and report their state; remotes list the account's players\nand send them commands. Messages are JSON, each with a `type`: the\nclient's are `RemoteIn`, the server's `RemoteOut` (`x-websockets`).",
-        "description": "Only the account's own players are listed and reached; of those, a\nplayer on another profile is listed but refused (`other_profile`)\nuntil switching profile lands. A session that switches profile switches\nits sockets in place (`profile`). The socket closes with code 4401 when\nthe sign-in ends, 4408 when the client stops answering pings, 4409 when\nanother socket of its tab announced the player in its place, and 1001\nwhen the server stops.",
+        "description": "Only the account's own players are listed and reached; of those, a\nplayer on another profile is listed but refused (`other_profile`)\nuntil switching profile lands. A session that switches profile switches\nits sockets in place (`profile`). The socket closes with code 4401 when\nthe sign-in ends, 4408 for missed pings or an unavailable reconnect check, 4409 when\nanother socket of its tab announced the player in its place, and 1001\nwhen the server stops.",
         "operationId": "remote",
         "responses": {
           "101": {
@@ -46730,6 +46730,14 @@
             "format": "uuid",
             "description": "Private ticket from this player's synchronized plan. On a retry\nor a change of quality, send it again along with replaces."
           },
+          "tab": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The remote socket tab that can attach to this stream."
+          },
           "work": {
             "type": "string",
             "format": "uuid"
@@ -50045,6 +50053,9 @@
               "type"
             ],
             "properties": {
+              "attachment": {
+                "type": "boolean"
+              },
               "browser": {
                 "oneOf": [
                   {
@@ -50118,6 +50129,107 @@
                 "enum": [
                   "focus"
                 ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "request",
+              "playback",
+              "copy",
+              "type"
+            ],
+            "properties": {
+              "at_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "copy": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "playback": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "position_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "request": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "sample"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "session",
+              "ticket",
+              "playback",
+              "type"
+            ],
+            "properties": {
+              "playback": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "session": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "ticket": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "decline"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "ticket",
+              "playback",
+              "work",
+              "type"
+            ],
+            "properties": {
+              "playback": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "ticket": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "reconnect"
+                ]
+              },
+              "work": {
+                "type": "string",
+                "format": "uuid"
               }
             }
           },
@@ -50262,6 +50374,59 @@
       },
       "RemoteOut": {
         "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "request",
+              "playback",
+              "copy",
+              "type"
+            ],
+            "properties": {
+              "copy": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "playback": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "request": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "sample"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "ticket",
+              "playback",
+              "type"
+            ],
+            "properties": {
+              "playback": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "ticket": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "detached"
+                ]
+              }
+            }
+          },
           {
             "type": "object",
             "description": "Every target the profile sees, by name: first, and again whenever\nthe client may have missed a change.",
@@ -55174,6 +55339,14 @@
             "type": "integer",
             "format": "int64"
           },
+          "attached": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Keep this existing stream when accepting the ticket."
+          },
           "mode": {
             "$ref": "#/components/schemas/SyncMode"
           },
@@ -55185,6 +55358,10 @@
             "type": "integer",
             "format": "int32",
             "description": "1000 is normal speed. Apply until the next plan."
+          },
+          "release": {
+            "type": "boolean",
+            "description": "Retire the matching ticket and keep its stream playing locally."
           },
           "revision": {
             "type": "integer",
@@ -57702,7 +57879,7 @@
         "1001": "The server is stopping",
         "1008": "Too many messages",
         "4401": "The sign-in ended",
-        "4408": "The client stopped answering pings",
+        "4408": "The client stopped answering pings or a reconnect check was unavailable",
         "4409": "Another socket of the same tab announced its player"
       },
       "server": {

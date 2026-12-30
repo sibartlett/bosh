@@ -979,7 +979,19 @@ impl Casting {
             }
             live.commands.clone().ok_or(CastError::NotFound)?
         };
-        sender.send(control).await.map_err(|_| CastError::NotFound)
+        let permit = sender.reserve().await.map_err(|_| CastError::NotFound)?;
+        let mut state = self.state();
+        let live = state.sessions.get(&session).ok_or(CastError::NotFound)?;
+        if state.route(&live.device.key()).is_some()
+            || !live.commands.as_ref().is_some_and(|tx| tx.same_channel(&sender))
+        {
+            return Err(CastError::NotFound);
+        }
+        if let Some((_, generation)) = state.sessions.get_mut(&session).and_then(|live| live.airplay.as_mut()) {
+            *generation = generation.wrapping_add(1);
+        }
+        permit.send(control);
+        Ok(())
     }
 
     /// The subtitled playlists of an AirPlay cast playing with the stream

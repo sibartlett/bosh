@@ -178,7 +178,11 @@ impl Playback {
                     } else {
                         // An independent play also supersedes a preparation
                         // still waiting for the device's first request.
-                        if state.newer_reservation(who, session.reserved_before_start) {
+                        if state.newer_reservation(who, session.reserved_before_start)
+                            || replaces
+                                .and_then(|id| state.sessions.get(&id))
+                                .is_some_and(|s| s.synchronized.is_some() && s.ended.is_none())
+                        {
                             return Err(NotHeld::Refused(PlayError::Gone));
                         }
                         state.cancel_unloaded(who);

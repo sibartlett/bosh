@@ -69,6 +69,7 @@ use uuid::Uuid;
 use crate::auth::Unchecked;
 use crate::error::{ApiError, ErrorCode};
 use crate::language::Lang;
+use crate::synchronized::browser;
 use crate::{AppState, Viewer};
 use pace::{BURST, Pace, Refusals, peek_command_id};
 pub(crate) use player::ANSWER_WITHIN;
@@ -82,8 +83,8 @@ pub const CLOSE_SIGNED_OUT: u16 = 4401;
 /// announced in its place: a tab that was duplicated, whose copy connects
 /// again as a tab of its own.
 pub const CLOSE_REPLACED: u16 = 4409;
-/// The close code for a client that stopped answering: it connects again
-/// when it's back.
+/// A missed ping or a temporary failure to check access on reconnect.
+/// The client retries the connection.
 pub const CLOSE_NO_ANSWER: u16 = 4408;
 /// The close code when the server stops.
 const CLOSE_GOING_AWAY: u16 = 1001;
@@ -130,7 +131,7 @@ pub(crate) fn described() -> Value {
                 "1001": "The server is stopping",
                 "1008": "Too many messages",
                 "4401": "The sign-in ended",
-                "4408": "The client stopped answering pings",
+                "4408": "The client stopped answering pings or a reconnect check was unavailable",
                 "4409": "Another socket of the same tab announced its player",
             },
         }
@@ -171,11 +172,30 @@ pub(crate) enum RemoteIn {
         /// Accept scheduled plans and report against the server clock.
         #[serde(default)]
         synchronized: bool,
+        #[serde(default)]
+        attachment: bool,
     },
     /// The player's tab was focused or shown, after `hello`: of its
     /// browser's tabs, the one focused last that doesn't play is sent the
     /// browser's commands while none plays.
     Focus,
+    Sample {
+        request: Uuid,
+        playback: Uuid,
+        copy: Uuid,
+        position_ms: Option<i64>,
+        at_ms: Option<i64>,
+    },
+    Decline {
+        session: Uuid,
+        ticket: Uuid,
+        playback: Uuid,
+    },
+    Reconnect {
+        ticket: Uuid,
+        playback: Uuid,
+        work: Uuid,
+    },
     Sync {
         reading: targets::SyncReading,
     },
@@ -333,6 +353,15 @@ impl TargetInfo {
 #[derive(Serialize, ToSchema, Debug)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum RemoteOut {
+    Sample {
+        request: Uuid,
+        playback: Uuid,
+        copy: Uuid,
+    },
+    Detached {
+        ticket: Uuid,
+        playback: Uuid,
+    },
     /// Every target the profile sees, by name: first, and again whenever
     /// the client may have missed a change.
     Targets {
@@ -512,7 +541,7 @@ pub fn same_origin(headers: &HeaderMap, asked: &proxies::Client) -> bool {
 /// player on another profile is listed but refused (`other_profile`)
 /// until switching profile lands. A session that switches profile switches
 /// its sockets in place (`profile`). The socket closes with code 4401 when
-/// the sign-in ends, 4408 when the client stops answering pings, 4409 when
+/// the sign-in ends, 4408 for missed pings or an unavailable reconnect check, 4409 when
 /// another socket of its tab announced the player in its place, and 1001
 /// when the server stops.
 #[utoipa::path(
@@ -566,6 +595,10 @@ struct Remote {
     player: Option<(Registration, Arc<SocketPlayer>)>,
     plans: watch::Receiver<Option<targets::SyncPlan>>,
     ticket: Option<Uuid>,
+    attachment: Option<(Uuid, Uuid)>,
+    probes: Option<mpsc::Receiver<browser::Query>>,
+    query: Option<browser::Query>,
+    revoked: bool,
     /// The targets this client was told of, so it's told when one goes.
     shown: HashSet<Uuid>,
     pace: Pace,
@@ -624,6 +657,10 @@ impl Remote {
             player: None,
             plans: watch::channel(None).1,
             ticket: None,
+            attachment: None,
+            probes: None,
+            query: None,
+            revoked: false,
             shown: HashSet::new(),
             pace: Pace { tokens: BURST, at: now },
             refused: Refusals::default(),
@@ -725,6 +762,14 @@ impl Remote {
                 } else {
                     return;
                 },
+                Some(query) = async { match &mut self.probes {
+                    Some(rx) => rx.recv().await,
+                    None => std::future::pending().await,
+                }} => {
+                    let out = RemoteOut::Sample {request:query.request,playback:query.source.media,copy:query.source.copy};
+                    self.query = Some(query);
+                    Next::say(out)
+                }
                 Ok(()) = self.plans.changed() => self.plan().await,
                 Some(answer) = answers.join_next() => match answer {
                     Ok(answer) => Next::say(answer),
@@ -918,7 +963,10 @@ impl Remote {
                 self.viewer = now;
                 Next::Carry
             }
-            Ok(_) => Next::Close(CLOSE_SIGNED_OUT, "Signed out."),
+            Ok(_) => {
+                self.revoked = true;
+                Next::Close(CLOSE_SIGNED_OUT, "Signed out.")
+            }
         }
     }
 
@@ -928,11 +976,20 @@ impl Remote {
     fn switch(&mut self, now: Viewer) {
         self.who = Who { account: now.account, profile: now.profile };
         if let Some((registration, player)) = &self.player {
+            let link = player.link();
+            if let Some(link) = link {
+                browser::lost(&self.state, &link, true);
+            }
+            self.query = None;
+            self.probes = None;
             // Drop the old receive end even if the profile switches back
             // before the next tick. Never transfer a plan across profiles.
             if let Some(plans) = player.switch(self.who) {
                 self.plans = plans;
                 self.ticket = None;
+                if let Some((sign_in, tab)) = self.attachment {
+                    self.probes = self.state.synchronized.browsers.register(self.who, sign_in, tab, player);
+                }
             }
             registration.changed();
         }
@@ -990,7 +1047,7 @@ impl Remote {
             None => return Next::say(RemoteOut::error(self.language, None, ErrorCode::BadRequest, "remote.notJson")),
         };
         match message {
-            RemoteIn::Hello { device, tab, name, browser, system, can, synchronized } => {
+            RemoteIn::Hello { device, tab, name, browser, system, can, synchronized, attachment } => {
                 match self.still_signed_in(true).await {
                     Next::Carry => {
                         let code = |code: Option<String>| code.filter(|c| c.len() <= CODE_AT_MOST);
@@ -1000,8 +1057,18 @@ impl Remote {
                             name: targets::cut(name.unwrap_or_default().trim().to_owned()),
                             browser: code(browser).as_deref().and_then(Browser::of),
                             system: code(system).as_deref().and_then(System::of),
-                            can,
                             synchronized,
+                            sign_in: if attachment && synchronized && tab.is_some() && can.contains(&Capability::Play) {
+                                self.state
+                                    .auth
+                                    .signed_in(&self.headers)
+                                    .await
+                                    .filter(|(v, _)| *v == self.viewer)
+                                    .and_then(|(_, id)| id)
+                            } else {
+                                None
+                            },
+                            can,
                             used: 0,
                             naming: None,
                             open: None,
@@ -1020,8 +1087,53 @@ impl Remote {
                     close => close,
                 }
             }
+            RemoteIn::Sample { request, playback, copy, at_ms, position_ms } => {
+                if self
+                    .query
+                    .as_ref()
+                    .is_some_and(|q| q.request == request && q.source.media == playback && q.source.copy == copy)
+                {
+                    if let close @ Next::Close(..) = self.still_signed_in(false).await {
+                        return close;
+                    }
+                    if !self.unchecked.pending()
+                        && let Some(q) = self.query.take()
+                        && let (Some(at_ms), Some(position_ms)) = (at_ms, position_ms)
+                    {
+                        let _ = q.answer.send((at_ms, position_ms));
+                    }
+                }
+                Next::Carry
+            }
+            RemoteIn::Decline { session, ticket, playback } => {
+                if let Some(link) = self.player.as_ref().and_then(|(_, p)| p.link()) {
+                    browser::decline(&self.state, &link, session, ticket, playback);
+                }
+                Next::Carry
+            }
+            RemoteIn::Reconnect { ticket, playback, work } => {
+                if let close @ Next::Close(..) = self.still_signed_in(false).await {
+                    return close;
+                }
+                let link = self.player.as_ref().and_then(|(_, p)| p.link());
+                if self.unchecked.pending() {
+                    return Next::Close(CLOSE_NO_ANSWER, "Please reconnect.");
+                }
+                if let Err(error) = crate::profile_limits::seen(&self.state, &self.viewer, work).await {
+                    if error.status() == axum::http::StatusCode::NOT_FOUND {
+                        return Next::say(RemoteOut::Detached { ticket, playback });
+                    }
+                    return Next::Close(CLOSE_NO_ANSWER, "Please reconnect.");
+                }
+                if let Some(link) = link
+                    && browser::reconnect(&self.state, self.viewer, &link, ticket, playback, work)
+                {
+                    return Next::Carry;
+                }
+                Next::say(RemoteOut::Detached { ticket, playback })
+            }
             RemoteIn::Sync { reading } => {
-                let link = self.player.as_ref().and_then(|(_, p)| p.owned().synchronization.clone());
+                let link = self.player.as_ref().and_then(|(_, p)| p.link());
                 if let Some(link) = link {
                     crate::synchronized::reading(&self.state, self.viewer, &link, reading).await;
                 }
@@ -1220,6 +1332,14 @@ impl Remote {
                 .add_if_free(stable, player.clone())
                 .unwrap_or_else(|| targets.add(self.state.context.new_id(), player.clone()))
         };
+        let link = player.link();
+        if let (Some(sign_in), Some(tab), Some(link)) = (hello.sign_in, hello.tab, link) {
+            self.attachment = Some((sign_in, tab));
+            if let Some(playback) = self.state.playback.get() {
+                playback.replace_socket(playback::Who { profile: self.who.profile, device: link.device }, sign_in, tab);
+            }
+            self.probes = self.state.synchronized.browsers.register(self.who, sign_in, tab, &player);
+        }
         let device = player.device;
         if let Some(naming) = hello.naming {
             targets.name_device(device, naming.chosen, naming.version);
@@ -1245,6 +1365,11 @@ impl Remote {
             return Next::say(RemoteOut::error(self.language, None, ErrorCode::BadRequest, "remote.helloFirst"));
         };
         let state = state.bounded();
+        if self.query.as_ref().is_some_and(|q| {
+            state.playing != targets::Playing::Playing || state.work != Some(q.source.work) || state.channel.is_some()
+        }) {
+            self.query = None;
+        }
         // Remotes are told when it was last used, now and then, even when
         // what it plays is the same.
         let used = state.playing != targets::Playing::Idle && player.use_now();
@@ -1269,6 +1394,12 @@ impl Drop for Remote {
         // Commands still waiting on this player's answer never get one,
         // and a socket of its tab asking whether it's there learns it isn't.
         if let Some((_, player)) = &self.player {
+            let link = player.link();
+            if self.probes.is_some()
+                && let Some(link) = link
+            {
+                browser::lost(&self.state, &link, self.revoked);
+            }
             player.went();
             player.ended.store(true, Ordering::SeqCst);
             player.gone.notify_waiters();
@@ -1278,6 +1409,7 @@ impl Drop for Remote {
 
 /// What a `hello` says, read.
 struct Hello {
+    sign_in: Option<Uuid>,
     synchronized: bool,
     device: Uuid,
     tab: Option<Uuid>,

@@ -56,6 +56,14 @@ impl ByName {
 }
 
 impl Auth for ByName {
+    fn signed_in<'a>(&'a self, headers: &'a HeaderMap) -> api::SignedInAs<'a> {
+        Box::pin(async move {
+            let viewer = self.viewer(headers).await?;
+            let name = headers.get("x-test-as")?.to_str().ok()?;
+            Some((viewer, Some(device_of(name))))
+        })
+    }
+
     fn viewer<'a>(&'a self, headers: &'a HeaderMap) -> Pin<Box<dyn Future<Output = Option<Viewer>> + Send + 'a>> {
         self.2.fetch_add(1, Ordering::SeqCst);
         Box::pin(std::future::ready(self.find(headers)))
@@ -92,6 +100,7 @@ struct Server {
     /// For a server that keeps the account's devices.
     downloads: Option<playback::Downloads>,
     films: Vec<Uuid>,
+    receiver: Option<(cast::Casting, playback::Playback)>,
 }
 
 /// A server whose sockets check their sign-in and ping every second.
@@ -159,6 +168,7 @@ async fn server_made(every: Duration, devices: Devices) -> Server {
         vec![]
     };
     let mut kept = None;
+    let mut receiver = None;
     if !matches!(devices, Devices::None) {
         for (viewer, name, main) in [(SAM, "Sam", 1), (SAMS_CHILD, "Robin", 0), (ALEX, "Alex", 1)] {
             let mut tx = db.write().await.unwrap();
@@ -189,7 +199,9 @@ async fn server_made(every: Duration, devices: Devices) -> Server {
         );
         if matches!(devices, Devices::BrowsersAndTvs | Devices::Screens(_)) {
             let screens = if let Devices::Screens(screens) = devices { Some(screens) } else { None };
-            api = groups::with_tvs(api, context, &db, catalog, playback.clone(), screens).await;
+            let (with_tvs, casting) = groups::with_tvs(api, context, &db, catalog, playback.clone(), screens).await;
+            api = with_tvs;
+            receiver = Some((casting, playback.clone()));
         }
         let downloads = playback::Downloads::new(playback.clone(), dir.path().join("conversions"));
         kept = Some(downloads.clone());
@@ -201,7 +213,7 @@ async fn server_made(every: Duration, devices: Devices) -> Server {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(api.serve(listener));
-    Server { _dir: dir, db, api: api.into(), address, auth, clock, downloads: kept, films }
+    Server { _dir: dir, db, api: api.into(), address, auth, clock, downloads: kept, films, receiver }
 }
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;

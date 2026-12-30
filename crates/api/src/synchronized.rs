@@ -2,7 +2,9 @@
 //! the group revision again when committing it. No coordinator lock is held
 //! over catalog reads, media startup, socket writes or converter shutdown.
 
+pub(crate) mod browser;
 mod clock;
+mod joining;
 mod players;
 mod receivers;
 
@@ -26,11 +28,28 @@ use crate::{AppState, Viewer};
 use clock::Group;
 
 #[derive(Default)]
-pub(crate) struct Sessions(Mutex<HashMap<Uuid, Group>>);
+pub(crate) struct Sessions {
+    groups: Mutex<HashMap<Uuid, Group>>,
+    pub(crate) browsers: browser::Browsers,
+    gates: Mutex<HashMap<Uuid, std::sync::Weak<tokio::sync::Mutex<()>>>>,
+}
+
+const MAX_PLAYERS: usize = 10;
 
 impl Sessions {
+    fn gate(&self, id: Uuid) -> Arc<tokio::sync::Mutex<()>> {
+        let mut gates = self.gates.lock().unwrap_or_else(PoisonError::into_inner);
+        gates.retain(|_, gate| gate.strong_count() > 0);
+        if let Some(gate) = gates.get(&id).and_then(std::sync::Weak::upgrade) {
+            return gate;
+        }
+        let gate = Arc::new(tokio::sync::Mutex::new(()));
+        gates.insert(id, Arc::downgrade(&gate));
+        gate
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Uuid, Group>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.groups.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -143,7 +162,7 @@ async fn selected(
     selection: &StartSynchronizedSession,
 ) -> Result<Vec<(Uuid, receivers::Choice)>, ApiError> {
     let min = if selection.group.is_some() { 1 } else { 2 };
-    if !(min..=10).contains(&selection.members.len())
+    if !(min..=MAX_PLAYERS).contains(&selection.members.len())
         || selection.members.iter().collect::<HashSet<_>>().len() != selection.members.len()
     {
         return Err(invalid());
@@ -292,6 +311,7 @@ async fn begin(
         return Err(conflict());
     }
     let mut group = Group::new(id, viewer.account, owner, body.work, play.duration, play.position, at);
+    group.offer = playback.player_id();
     group.saved = saved;
     if require_all {
         group.required = body.members;
@@ -340,20 +360,28 @@ enum Origin {
     Control,
     Remote(u64),
     Ended(u64),
+    Member(u64, targets::joining::Connection, targets::joining::Membership),
 }
 
 async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin: Origin) -> Result<(), ApiError> {
     let playback = playback(state)?;
-    let (epoch, work, owner, profiles, has_tv) = {
+    let (epoch, work, owner, profiles, has_tv, guests) = {
         let mut groups = state.synchronized.lock();
         if !tick(&mut groups, playback, id, now(state)) {
             return Err(ApiError::not_found());
         }
         let g = groups.get(&id).filter(|g| g.account == viewer.account).ok_or_else(ApiError::not_found)?;
-        (g.epoch, g.work, g.owner, g.players.iter().map(|p| p.who.profile).collect::<HashSet<_>>(), g.has_tv())
+        (
+            g.epoch,
+            g.work,
+            g.owner,
+            g.players.iter().map(|p| p.who.profile).collect::<HashSet<_>>(),
+            g.has_tv(),
+            g.players.iter().filter_map(|p| Some((p.target, p.connection()?.clone()))).collect::<Vec<_>>(),
+        )
     };
     let automatic = matches!(origin, Origin::Ended(_));
-    if matches!(origin, Origin::Remote(e) | Origin::Ended(e) if e != epoch) {
+    if matches!(origin, Origin::Remote(e) | Origin::Ended(e) | Origin::Member(e, ..) if e != epoch) {
         return Err(conflict());
     }
     if !matches!(action, Control::Stop | Control::Pause | Control::Resume)
@@ -390,6 +418,18 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
     // Losing household access leaves the existing cast alone. A
     // browser may still leave, but cannot control a hidden receiver.
     let lost_home = has_tv && !automatic && !state.accounts.is_home(viewer.account).await.map_err(failed)?;
+    let mut refused = HashSet::new();
+    if let Some((_, work, _, _)) = &next {
+        for (target, c) in &guests {
+            match joining::check_next(state, c, id, *work).await {
+                Ok(()) => {}
+                Err(targets::joining::Error::NotFound) => {
+                    refused.insert(*target);
+                }
+                Err(_) => return Err(conflict()),
+            }
+        }
+    }
     let mut groups = state.synchronized.lock();
     let at = now(state);
     if !tick(&mut groups, playback, id, at) {
@@ -407,6 +447,13 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
         }
     }
     let g = groups.get_mut(&id).filter(|g| g.epoch == epoch).ok_or_else(conflict)?;
+    if let Origin::Member(_, caller, member) = &origin
+        && !g.players.iter().any(|p| {
+            p.member(caller) == Some(*member) && !refused.contains(&p.target) && !p.pending() && p.replacing.is_none()
+        })
+    {
+        return Err(conflict());
+    }
     if lost_home && !matches!(action, Control::Leave { .. }) {
         return Err(ApiError::not_found());
     }
@@ -417,7 +464,7 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
         Control::Pause | Control::Resume => {}
         Control::Seek { position_ms } => g.seek(playback, position_ms.max(0), at),
         Control::Join { target } => {
-            if g.players.len() >= 10 {
+            if g.players.len() >= MAX_PLAYERS {
                 return Err(invalid());
             }
             g.add(playback, viewer.profile, target, joining.ok_or_else(conflict)?.1, at);
@@ -447,8 +494,12 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
                 if !playback.advance_group_queue(play, entry, version, automatic) {
                     return Err(conflict());
                 }
-                let out: Vec<_> =
-                    g.players.iter().filter(|p| unavailable.contains(&p.who.profile)).map(|p| p.target).collect();
+                let out: Vec<_> = g
+                    .players
+                    .iter()
+                    .filter(|p| unavailable.contains(&p.who.profile) || refused.contains(&p.target))
+                    .map(|p| p.target)
+                    .collect();
                 for target in out {
                     g.remove(playback, target, at, true);
                 }
@@ -469,30 +520,31 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
     Ok(())
 }
 
-pub(crate) async fn reading(state: &AppState, viewer: Viewer, link: &SyncLink, mut reading: SyncReading) {
-    let Some(playback) = state.playback.get() else { return };
+pub(crate) async fn reading(state: &AppState, viewer: Viewer, link: &SyncLink, mut reading: SyncReading) -> bool {
+    let Some(playback) = state.playback.get() else { return false };
     let id = reading.session;
     let epoch = {
         let mut groups = state.synchronized.lock();
         let at = now(state);
-        let Some(g) = groups.get_mut(&id).filter(|g| g.account == viewer.account) else { return };
+        let Some(g) = groups.get_mut(&id).filter(|g| g.account == viewer.account) else { return false };
         // Asymmetric round trips can put the estimated clock slightly
         // ahead. Never project a reading into the future.
         if reading.at_ms > at.saturating_add(100) {
-            return;
+            return false;
         }
         reading.at_ms = reading.at_ms.min(at);
-        let ended = g.read(playback, &state.targets, viewer, link, &reading, at);
+        let outcome = g.read(playback, &state.targets, viewer, link, &reading, at);
         let epoch = g.epoch;
         tick(&mut groups, playback, id, at);
-        if !ended {
-            return;
+        match outcome {
+            clock::Reading::Refused => return false,
+            clock::Reading::Taken => return true,
+            clock::Reading::Ended => epoch,
         }
-        epoch
     };
     for attempt in 0..3 {
         match act(state, viewer, id, Control::Next, Origin::Ended(epoch)).await {
-            Ok(()) => return,
+            Ok(()) => return true,
             Err(err) if attempt < 2 && matches!(err.code, ErrorCode::Conflict | ErrorCode::Internal) => {
                 tokio::task::yield_now().await;
                 continue;
@@ -507,8 +559,9 @@ pub(crate) async fn reading(state: &AppState, viewer: Viewer, link: &SyncLink, m
             g.abort(playback, at);
             tick(&mut groups, playback, id, at);
         }
-        return;
+        break;
     }
+    true
 }
 
 /// Transport commands from an existing remote operate on the whole group.

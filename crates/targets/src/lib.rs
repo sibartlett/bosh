@@ -37,6 +37,7 @@
 //! cast is a playback session of the caster's profile), so the place and
 //! watched state are kept by the session's reports, as for anything else.
 
+pub mod joining;
 mod synchronized;
 pub use synchronized::{SyncLink, SyncMode, SyncPlan, SyncReading, SyncState, SyncStatus};
 

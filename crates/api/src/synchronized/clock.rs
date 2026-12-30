@@ -2,6 +2,8 @@
 //! Readings are compared at the instant they were sampled. A member's
 //! correction never moves the anchor seen by its peers.
 
+mod joining;
+
 use playback::{PlayState, Playback, Who};
 use targets::{SyncLink, SyncMode, SyncPlan, SyncReading, SyncState, SyncStatus};
 use uuid::Uuid;
@@ -9,7 +11,7 @@ use uuid::Uuid;
 use super::{MemberInfo, SavedGroupSnapshot, SessionInfo, Viewer};
 
 const WAIT: i64 = 10_000;
-const FRESH: i64 = 2_000;
+pub(super) const FRESH: i64 = 2_000;
 const QUIET: i64 = 90_000;
 const PAUSED: i64 = 15 * 60_000;
 const NORMAL: i32 = 1000;
@@ -21,8 +23,18 @@ enum Confirmation {
     Played,
 }
 
+pub(super) enum Reading {
+    Refused,
+    Taken,
+    Ended,
+}
+
 pub(super) struct Player {
     pub target: Uuid,
+    guest: Option<joining::Guest>,
+    pub(super) original: bool,
+    browser: Option<super::browser::Attachment>,
+    away: Option<i64>,
     pub who: Who,
     pub link: SyncLink,
     tv: Option<cast::synchronized::Correction>,
@@ -68,6 +80,8 @@ impl Player {
         ticket: Uuid,
     ) -> Self {
         let plan = SyncPlan {
+            attached: None,
+            release: false,
             session: group,
             revision: 0,
             work: Some(work),
@@ -80,6 +94,10 @@ impl Player {
         };
         Self {
             target,
+            guest: None,
+            original: false,
+            browser: None,
+            away: None,
             who,
             link: choice.link,
             tv: choice.tv.then(Default::default),
@@ -134,6 +152,9 @@ impl Player {
     fn current(&mut self, playback: &Playback) -> bool {
         let Some(media) = playback.reserved_session(self.ticket) else { return false };
         if media != self.media {
+            if self.original {
+                self.plan.attached = media;
+            }
             self.media = media;
             self.confirmed = false;
             self.membership = Confirmation::Pending;
@@ -179,13 +200,15 @@ impl Player {
         if !self.follows_plan() {
             return;
         }
-        self.link.plans.send_if_modified(|last| {
+        if self.link.plans.send_if_modified(|last| {
             if last.as_ref() == Some(&self.plan) {
                 return false;
             }
             *last = Some(self.plan.clone());
             true
-        });
+        }) {
+            self.notify();
+        }
     }
 
     /// An explicit Leave or Stop also withdraws the device from any
@@ -205,6 +228,7 @@ impl Player {
             playback.release_player(self.ticket);
         }
         self.instruct(if unavailable { SyncMode::Unavailable } else { SyncMode::Stop }, 0, now, now);
+        self.plan.attached = None;
         self.plan.ticket = None;
         self.plan.work = None;
         self.plan.status = SyncStatus::Waiting;
@@ -247,6 +271,7 @@ impl Player {
 
 pub(super) struct Group {
     pub id: Uuid,
+    pub offer: Uuid,
     pub account: Uuid,
     pub owner: Who,
     pub saved: Option<SavedGroupSnapshot>,
@@ -276,6 +301,7 @@ impl Group {
     ) -> Self {
         Self {
             id,
+            offer: id,
             account,
             owner,
             saved: None,
@@ -326,12 +352,14 @@ impl Group {
         self.mode = if paused { SyncMode::Pause } else { SyncMode::Prepare };
         self.aligned = None;
         for p in &mut self.players {
+            p.preparing(now);
             p.confirmed_start = false;
             p.instruct(self.mode, self.position, now, now);
         }
     }
 
     pub fn change_title(&mut self, playback: &Playback, work: Uuid, duration: Option<i64>, start: i64, now: i64) {
+        self.offer = playback.player_id();
         self.work = work;
         self.duration = duration;
         // Don't start a new title on a player handed to another group.
@@ -342,6 +370,7 @@ impl Group {
         for p in &mut self.players {
             let Some(ticket) = playback.renew_player(p.ticket, work, start) else { continue };
             p.ticket = ticket;
+            p.plan.attached = None;
             if let Some((copy, resume)) = self.reference {
                 playback.prepare_copy(p.ticket, copy, resume && p.who.profile == self.owner.profile);
             }
@@ -431,7 +460,13 @@ impl Group {
         playback.set_queue_group(self.id, self.players.iter().map(|p| p.who.profile).collect());
     }
 
-    /// Returns true only for a current end-of-media reading.
+    fn remove_pending(&mut self, playback: &Playback, now: i64) {
+        let pending: Vec<_> = self.players.iter().filter(|p| p.unstarted()).map(|p| p.target).collect();
+        for target in pending {
+            self.remove(playback, target, now, false);
+        }
+    }
+
     pub fn read(
         &mut self,
         playback: &Playback,
@@ -440,14 +475,14 @@ impl Group {
         link: &SyncLink,
         r: &SyncReading,
         now: i64,
-    ) -> bool {
+    ) -> Reading {
         if r.at_ms < 0 || now - r.at_ms > FRESH {
-            return false;
+            return Reading::Refused;
         }
         let expected = self.position(r.at_ms);
         let position = self.position(now);
         let Some(index) = self.players.iter().position(|p| p.link.plans.same_channel(&link.plans)) else {
-            return false;
+            return Reading::Refused;
         };
         let projected = self.position(now + self.players[index].delay);
         // A corrective seek clears the latest sample. Give the peer a
@@ -459,7 +494,9 @@ impl Group {
                 && (now - p.plan.at_ms <= FRESH || (p.playing && now - p.heard <= 2 * FRESH))
         });
         let p = &mut self.players[index];
-        if !p.follows_plan()
+        if p.away.is_some()
+            || p.expires(now)
+            || !p.follows_plan()
             || !p.current(playback)
             || r.revision != p.plan.revision
             || now - p.heard >= QUIET
@@ -470,12 +507,23 @@ impl Group {
             || p.media != r.playback
             || (r.playback.is_none() && r.state != SyncState::Failed)
         {
-            return false;
+            return Reading::Refused;
         }
         if matches!(r.state, SyncState::Playing | SyncState::Ended)
             && (p.plan.mode != SyncMode::Play || r.at_ms < p.plan.at_ms)
         {
-            return false;
+            return Reading::Refused;
+        }
+        if p.guest()
+            && ((r.state == SyncState::Ended && !p.confirmed_start)
+                || (r.state == SyncState::Ready
+                    && p.plan.mode != SyncMode::Play
+                    && r.position_ms.abs_diff(p.plan.position_ms) > 100)
+                || (r.state == SyncState::Playing
+                    && p.unstarted()
+                    && (r.position_ms.abs_diff(expected) > 100 || r.rate_per_mille != Some(NORMAL))))
+        {
+            return Reading::Refused;
         }
         if !p.fresh(now) {
             self.aligned = None;
@@ -488,7 +536,7 @@ impl Group {
         // waiting for the shared clock to reach the next title.
         if r.state == SyncState::Ended && self.duration.is_some_and(|end| expected < end.saturating_sub(1000)) {
             p.playing = false;
-            return false;
+            return Reading::Taken;
         }
         p.playing = matches!(r.state, SyncState::Playing | SyncState::Ended);
         if p.playing {
@@ -497,16 +545,20 @@ impl Group {
                 // the reservation or advance the queue on an old ticket.
                 if !p.confirmed || r.state == SyncState::Ended {
                     p.playing = false;
-                    return false;
+                    return Reading::Refused;
                 }
             } else if playback.started_player(p.ticket, r.playback) {
                 p.confirmed = true;
-                if r.state == SyncState::Playing {
+                if r.state == SyncState::Playing && p.membership != Confirmation::Played {
                     p.membership = Confirmation::Played;
+                    if let Some(g) = &mut p.guest {
+                        g.admitted = true;
+                        p.notify();
+                    }
                 }
                 p.confirmed_start = true;
             } else {
-                return false;
+                return Reading::Refused;
             }
         }
         match r.state {
@@ -517,6 +569,12 @@ impl Group {
                     && playback.ready_paused_player(p.ticket, r.playback)
                 {
                     p.membership = Confirmation::PausedJoin;
+                    if let Some(g) = &mut p.guest {
+                        // Admission lasts across revisions. Ready only
+                        // confirms this particular paused stream.
+                        g.admitted = true;
+                    }
+                    p.notify();
                 }
                 p.delay = i64::from(r.delay_ms.unwrap_or(0)).saturating_add(100).clamp(500, 5000);
                 if p.plan.mode == SyncMode::Prepare && self.mode == SyncMode::Play {
@@ -532,7 +590,14 @@ impl Group {
             SyncState::Buffering => {
                 p.clear_paused_join();
                 p.ready = false;
-                if p.plan.mode == SyncMode::Play && p.recovering && peers_playing && !self.required.contains(&p.target)
+                if p.unstarted() {
+                    if p.plan.mode == SyncMode::Play {
+                        p.instruct(SyncMode::Prepare, projected, now, now);
+                    }
+                } else if p.plan.mode == SyncMode::Play
+                    && p.recovering
+                    && peers_playing
+                    && !self.required.contains(&p.target)
                 {
                     // Only a required room still starting holds its
                     // peers during a local correction.
@@ -545,9 +610,9 @@ impl Group {
                 let target = p.target;
                 self.remove(playback, target, now, false);
             }
-            SyncState::Ended => return true,
+            SyncState::Ended => return Reading::Ended,
         }
-        false
+        Reading::Taken
     }
 
     pub fn abort(&mut self, playback: &Playback, now: i64) {
@@ -569,16 +634,29 @@ impl Group {
                 {
                     p.replacing = None;
                 }
-                (expired || p.link.plans.is_closed() || now - p.heard >= QUIET || !p.current(playback))
-                    .then_some(p.target)
+                (expired
+                    || p.expires(now)
+                    || (p.away.is_none() && p.link.plans.is_closed())
+                    || now - p.heard >= QUIET
+                    || !p.current(playback))
+                .then_some(p.target)
             })
             .collect();
         for target in gone {
             self.remove(playback, target, now, false);
         }
+        if !self.players.iter().any(|p| !p.unstarted() && p.away.is_none()) {
+            self.remove_pending(playback, now);
+        }
+        playback.settle_group_moves();
+        if self.restore(playback, now) {
+            return false;
+        }
         let preparing = self.mode == SyncMode::Prepare;
         let waited = preparing && now - self.at >= WAIT;
-        let all_ready = preparing && self.players.iter().all(|p| p.ready);
+        let all_ready = preparing
+            && self.players.iter().any(|p| p.ready)
+            && self.players.iter().all(|p| p.ready || p.unstarted() || p.away.is_some());
         // A loss before the start can arrive after its scheduled time.
         // Wait for each original player's own confirmation, never a
         // timer tick or a peer's report. Later joins can catch up.
@@ -620,7 +698,8 @@ impl Group {
                 }
             }
             self.mode = SyncMode::Play;
-            self.at = now + self.players.iter().filter(|p| p.ready).map(|p| p.delay).max().unwrap_or(500);
+            self.at =
+                now + self.players.iter().filter(|p| p.ready && !p.unstarted()).map(|p| p.delay).max().unwrap_or(500);
             for p in self.players.iter_mut().filter(|p| p.ready) {
                 p.instruct(SyncMode::Play, self.position, self.at, now);
                 p.recovering = false;
@@ -640,7 +719,6 @@ impl Group {
             .filter(|p| p.playing && p.fresh(now))
             .map(|p| (p.who.profile, self.position(p.last.unwrap_or(now))))
             .collect();
-        playback.settle_group_moves();
         for p in &mut self.players {
             if !p.fresh(now) {
                 if let Some(tv) = &mut p.tv {
@@ -664,7 +742,7 @@ impl Group {
                 SyncMode::Pause => (None, PlayState::Paused),
                 _ => (None, PlayState::Buffering),
             };
-            if p.last_progress.is_none_or(|(at, previous)| now - at >= 1000 || previous != state) {
+            if !p.unstarted() && p.last_progress.is_none_or(|(at, previous)| now - at >= 1000 || previous != state) {
                 p.last_progress = Some((now, state));
                 playback.player_position(p.ticket, position, state);
             }

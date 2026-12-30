@@ -357,8 +357,11 @@ fn read_notice(notice: &Dictionary) -> Told {
     told
 }
 
+type Startup = (oneshot::Sender<Result<(), Failure>>, Arc<AtomicBool>);
+
 /// What the remotes ask of the player.
 enum Command {
+    Probe(crate::synchronized::Probe),
     Status,
     Rate(f64),
     Seek(i64),
@@ -366,6 +369,7 @@ enum Command {
 }
 
 /// The device's player, playing a cast's stream.
+#[derive(Clone)]
 pub struct Player {
     commands: mpsc::Sender<Command>,
 }
@@ -395,7 +399,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
                     return;
                 }
             }
-            self.drive(playing, url, received, events, started, theirs).await;
+            self.drive(playing, url, received, events, Some((started, theirs)), Requests::default()).await;
         });
         match tokio::time::timeout(LOAD_WITHIN, starting).await {
             Ok(Ok(Ok(()))) => {
@@ -448,30 +452,42 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
         url: String,
         mut commands: mpsc::Receiver<Command>,
         events: mpsc::Sender<Event>,
-        started: oneshot::Sender<Result<(), Failure>>,
-        taken: Arc<AtomicBool>,
+        startup: Option<Startup>,
+        mut requests: Requests,
     ) {
-        let mut started = Some(started);
+        requests.retire();
+        let (mut started, taken) = startup.unzip();
+        let mut pending = None;
         let mut feedback = tokio::time::interval(FEEDBACK_EVERY);
         let mut asking = tokio::time::interval(ASK_WHILE_STARTING);
-        let mut asked = 0u64;
         let ended = loop {
             tokio::select! {
                 // What the remotes asked before what the device said since.
                 biased;
-                command = commands.recv() => {
+                command = async { match pending.take() {Some(cmd)=>Some(cmd),None=>commands.recv().await} } => {
                     let done = match command {
                         // Given up as it loaded, or just as it played; or the
                         // cast left the device to another.
                         None => {
-                            if !taken.load(Ordering::SeqCst) {
+                            if taken.as_ref().is_some_and(|taken|!taken.load(Ordering::SeqCst)) {
                                 self.end().await;
                             }
                             return;
                         }
+                        Some(Command::Probe(probe)) => {
+                            let mut tv = synchronized::Transport::running(self,&playing,&url,requests);
+                            let result = tv.follow(probe,&mut commands,&mut pending).await;
+                            (self,requests) = tv.return_to(&mut playing);
+                            requests.retire();
+                            feedback.reset();
+                            match result {
+                                Ok(true) => Ok(()),
+                                Ok(false) => break Ended::Stopped,
+                                Err(_) => break Ended::Lost,
+                            }
+                        }
                         Some(Command::Status) => {
-                            asked += 1;
-                            self.command(info_request(asked)).await
+                            self.command(requests.next(self.context.clock().elapsed())).await
                         }
                         Some(Command::Rate(r)) => self.command(rate(r)).await,
                         Some(Command::Seek(ms)) => self.replace_item(&playing.item, &url, ms).await.map(|next| {
@@ -492,6 +508,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
                     // The device closed the session: its remote, another
                     // sender, or gone.
                     let Some(Some(notice)) = notice else { break playing.closed() };
+                    if requests.reply(&notice) == Some(false) && requests.retired != 0 {
+                        continue;
+                    }
                     let told = read_notice(&notice);
                     tracing::debug!("an AirPlay device said {told:?}");
                     match playing.update(told) {
@@ -521,8 +540,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
                     }
                 }
                 _ = asking.tick(), if started.is_some() => {
-                    asked += 1;
-                    if self.command(info_request(asked)).await.is_err() {
+                    if self.command(requests.next(self.context.clock().elapsed())).await.is_err() {
                         break Ended::Lost;
                     }
                 }
@@ -591,6 +609,54 @@ fn rate(rate: f64) -> Value {
     dict([("type", "setRate".into()), ("rate", Value::Real(rate))])
 }
 
+// The ordinary player and the group share an ordered connection.
+// A timed-out measurement still has a place in its reply stream.
+#[derive(Default)]
+struct Requests {
+    sent: u64,
+    answered: u64,
+    retired: u64,
+    since: Duration,
+}
+
+impl Requests {
+    // Late group replies cannot replace the settled ordinary position.
+    fn retire(&mut self) {
+        self.retired = self.sent;
+    }
+
+    fn next(&mut self, now: Duration) -> Value {
+        // A missing, unnumbered reply would otherwise leave every
+        // subsequent poll one place behind. Allow several full timeouts
+        // for late replies, then start measuring afresh.
+        if self.sent == self.answered || now.saturating_sub(self.since) >= Duration::from_secs(4) {
+            self.answered = self.sent;
+            self.since = now;
+        }
+        self.sent += 1;
+        info_request(self.sent)
+    }
+
+    // None is an unrelated notice. Some(false) is an old answer.
+    fn reply(&mut self, notice: &Dictionary) -> Option<bool> {
+        let id = notice.get("messageID");
+        if notice.get("kind").and_then(Value::as_string) != Some("response")
+            && !(id.is_some() && notice.contains_key("info"))
+        {
+            return None;
+        }
+        let number = match id {
+            Some(id) => id.as_unsigned_integer().unwrap_or(0),
+            None => self.answered + 1,
+        };
+        if number <= self.answered || number > self.sent {
+            return Some(false);
+        }
+        self.answered = number;
+        Some(number == self.sent && number > self.retired)
+    }
+}
+
 fn info_request(id: u64) -> Value {
     dict([("type", "playbackInfo".into()), ("kind", "request".into()), ("messageID", Value::Integer(id.into()))])
 }
@@ -646,6 +712,10 @@ impl Playing {
 }
 
 impl Player {
+    pub(crate) fn probe(&self, probe: crate::synchronized::Probe) -> Option<()> {
+        self.commands.try_send(Command::Probe(probe)).ok()
+    }
+
     /// Asks where it is: the answer comes as an [`Event::Status`].
     pub async fn status(&self) -> bool {
         self.commands.send(Command::Status).await.is_ok()
@@ -693,6 +763,48 @@ mod tests {
             ("playbackBufferEmpty", false.into()),
         ]);
         dict([("kind", "response".into()), ("info", info)]).into_dictionary().unwrap()
+    }
+
+    #[test]
+    fn only_the_current_status_request_can_supply_a_timed_measurement() {
+        let mut requests = Requests::default();
+        let reply = info(30., 600., 1.);
+        // An ordinary status still outstanding and a timed-out probe.
+        requests.next(Duration::ZERO);
+        requests.next(Duration::ZERO);
+        requests.next(Duration::ZERO);
+        assert_eq!(requests.reply(&reply), Some(false));
+        assert_eq!(requests.reply(&reply), Some(false));
+        // A further timeout after draining the first two.
+        requests.next(Duration::ZERO);
+        assert_eq!(requests.reply(&reply), Some(false));
+        assert_eq!(requests.reply(&reply), Some(true));
+        requests.next(Duration::ZERO);
+        requests.next(Duration::ZERO);
+        let mut numbered = reply.clone();
+        numbered.insert("messageID".into(), Value::Integer(6.into()));
+        assert_eq!(requests.reply(&numbered), Some(true));
+        assert_eq!(requests.reply(&numbered), Some(false));
+        requests.next(Duration::ZERO);
+        assert_eq!(requests.reply(&reply), Some(true));
+    }
+
+    #[test]
+    fn an_omitted_reply_cannot_permanently_block_the_clock_or_change_the_settled_position() {
+        let mut requests = Requests::default();
+        let reply = info(30., 600., 1.);
+        requests.next(Duration::ZERO);
+        for second in 1..4 {
+            requests.next(Duration::from_secs(second));
+            assert_eq!(requests.reply(&reply), Some(false));
+        }
+        requests.next(Duration::from_secs(4));
+        assert_eq!(requests.reply(&reply), Some(true));
+        requests.next(Duration::from_secs(5));
+        requests.retire();
+        assert_eq!(requests.reply(&reply), Some(false));
+        requests.next(Duration::from_secs(6));
+        assert_eq!(requests.reply(&reply), Some(true));
     }
 
     #[test]

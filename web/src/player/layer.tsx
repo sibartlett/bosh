@@ -119,6 +119,7 @@ export function PlayerRoute({ profile }: { profile: string }) {
   const playing = usePlaying();
   const opened = location.state as Opened | null;
   const navigate = useNavigate();
+  const attached = useRef<string | undefined>(undefined);
   const notice = !playing && opened?.synchronized && loadFailures.get(opened);
   useEffect(
     () => () => {
@@ -127,7 +128,13 @@ export function PlayerRoute({ profile }: { profile: string }) {
     [opened],
   );
   useEffect(() => {
-    if (!notice && opened?.synchronized && (!playing?.receiver || playing.work !== work)) home();
+    // An ordinary address remains reloadable during attachment. Remember
+    // the current visit only, so terminal Stop also closes that address.
+    if (!playing && attached.current === location.key) home();
+    attached.current = playing?.receiver?.original && playing.work === work ? location.key : undefined;
+    if (notice || !opened?.synchronized) return;
+    if (!playing || playing.work !== work) home();
+    else if (!playing.receiver) void navigate(location.pathname, { replace: true, state: null });
   }, [playing, location.key]);
   useEffect(() => {
     if (work && opens() && !opened?.synchronized)
@@ -591,7 +598,7 @@ function Film({ playing, staged, cameFrom }: { playing: Playing; staged: boolean
           expand(
             playing.key,
             `/play/${playing.work}`,
-            playing.receiver ? { synchronized: true } : title ? { title } : null,
+            playing.receiver && !playing.receiver.original ? { synchronized: true } : title ? { title } : null,
           )
         }
       />

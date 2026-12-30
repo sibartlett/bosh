@@ -4,6 +4,7 @@
 use super::*;
 
 mod airplay;
+mod joining;
 
 const SESSIONS: &str = "/api/v1/playback/synchronized-sessions";
 

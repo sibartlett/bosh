@@ -100,6 +100,14 @@ export function takeOver(receiver: Receiver) {
   set(incoming);
 }
 
+/** Switch clock ownership without closing or opening a player. */
+export function followHere(previous: Receiver | undefined, receiver: Receiver | undefined) {
+  if (!playing || playing.receiver !== previous || (receiver && playing.work !== receiver.plan.work)) return false;
+  playing = { ...playing, receiver };
+  for (const listener of listeners) listener();
+  return true;
+}
+
 export function discardReceiver(receiver: Receiver) {
   receiver.close();
   if (incoming?.receiver === receiver) {
@@ -168,7 +176,7 @@ export function openPlayer(work: string, opened: Opened | null, keptGroup?: () =
       return;
     }
     if (!choosesOther(opened, was)) {
-      if (playing.receiver) keptGroup?.();
+      if (playing.receiver && !playing.receiver.original) keptGroup?.();
       return;
     }
   }
