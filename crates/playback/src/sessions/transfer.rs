@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use uuid::Uuid;
 
-use super::{Playback, Record, Session, State, Who, is_replaced};
+use super::{PlayState, Playback, Record, Session, State, Who, is_replaced};
 
 /// A device can have a confirmed play and one attempt. On failure it
 /// returns to that play, unless the old stream has already gone.
@@ -63,10 +63,16 @@ impl Writer {
 impl Transfer {
     fn redirect(&mut self, group: Uuid, selected: &[Who]) {
         self.destinations.push(group);
-        for m in &mut self.members {
-            if selected.contains(&m.who) {
-                m.pending = Some(group);
-            }
+        for &who in selected {
+            self.reserve(group, who);
+        }
+    }
+
+    pub(super) fn reserve(&mut self, group: Uuid, who: Who) {
+        if let Some(m) = self.members.iter_mut().find(|m| m.who == who) {
+            m.pending = Some(group);
+        } else {
+            self.members.push(Move { who, current: None, pending: Some(group) });
         }
     }
 
@@ -81,7 +87,7 @@ impl Transfer {
         }
     }
 
-    fn involves(&self, group: Uuid) -> bool {
+    pub(super) fn involves(&self, group: Uuid) -> bool {
         self.destinations.contains(&group)
     }
 
@@ -155,9 +161,9 @@ impl State {
     /// A move carries History on confirmation, not when media loads.
     pub(super) fn transfers_history(&self, previous: &Session, next: &Session) -> bool {
         let Some(binding) = next.together else { return false };
-        let from = previous.queue_id();
-        from != binding.group
-            && self.transfers.iter().any(|t| t.owns_history(next) && (from == t.source || t.involves(from)))
+        // Don't borrow an unrelated play on another selected device.
+        // It must still close its own row when the device switches.
+        previous.queue_id() != binding.group && self.transfers.iter().any(|t| t.owns_history(next))
     }
 
     pub(super) fn cancel_unloaded(&mut self, who: Who) {
@@ -205,6 +211,9 @@ impl State {
         if let Some(s) = self.sessions.get_mut(&id) {
             s.record = Record::new(playback.new_id(), playback.wall_ms());
             s.follower = false;
+            // This is the first sample of the separate play. Neither
+            // count the overlap nor throttle it as a repeated sample.
+            s.state = PlayState::Buffering;
             s.last_report = playback.now();
             s.dirty = true;
         }
@@ -212,13 +221,9 @@ impl State {
 
     pub(super) fn moved(&mut self, group: Uuid, who: Who, now: Duration) {
         let Some(t) = self.transfers.iter_mut().find(|t| t.involves(group)) else { return };
-        if let Some(member) = t.members.iter_mut().find(|m| m.who == who) {
-            member.pending = None;
-            member.current = Some(group);
-        } else {
-            // An added player can outlive every original participant.
-            t.members.push(Move { who, current: Some(group), pending: None });
-        }
+        let Some(member) = t.members.iter_mut().find(|m| m.who == who) else { return };
+        member.pending = None;
+        member.current = Some(group);
 
         // Queue ownership waits for all the outcomes. History follows
         // the first confirmed play immediately, so a stalled peer cannot
@@ -295,7 +300,14 @@ impl State {
         self.slots.values().filter(|s| s.group != group && s.who == who).max_by_key(|s| s.order).map(|s| s.group)
     }
 
-    fn begin_move(&mut self, group: Uuid, owner: Who, selected: &[Who], now: Duration) -> Option<Uuid> {
+    fn begin_move(
+        &mut self,
+        group: Uuid,
+        owner: Who,
+        selected: &[Who],
+        now: Duration,
+        playback: &Playback,
+    ) -> Option<Uuid> {
         // Look in selection order. A device with no previous play can
         // lead a whole group to another title without taking its queue.
         for &who in selected {
@@ -306,17 +318,24 @@ impl State {
                     .iter()
                     .position(|t| t.profile == owner.profile && (t.involves(source) || t.source == source))
             {
-                // Even an unconfirmed device that stays behind has
-                // the first claim on its group's queue.
                 let t = &self.transfers[index];
-                if self
+                let inherit = who == owner && (source == t.source || self.queues.waiting_for(source, t.source));
+                let partial = self
                     .slots
                     .values()
-                    .any(|s| (t.involves(s.group) || s.group == t.source) && !selected.contains(&s.who))
-                {
-                    continue;
+                    .any(|s| (t.involves(s.group) || s.group == t.source) && !selected.contains(&s.who));
+                if partial {
+                    // A device that stays behind keeps its shared queue.
+                    // It never owned a live independent player's list.
+                    if !self.sessions.get(&t.source).is_some_and(|s| s.ended.is_none() && is_replaced(s, owner, None)) {
+                        continue;
+                    }
+                    let t = &mut self.transfers[index];
+                    t.members.retain(|m| selected.contains(&m.who));
+                    for prior in std::mem::take(&mut t.destinations) {
+                        self.separate_queue(prior, || playback.new_id());
+                    }
                 }
-                let inherit = who == owner && (source == t.source || self.queues.waiting_for(source, t.source));
                 let t = &mut self.transfers[index];
                 t.redirect(group, selected);
                 return inherit.then_some(t.source);
@@ -369,7 +388,7 @@ impl Playback {
                 slot.attempt = true;
             }
         }
-        let source = state.begin_move(group, owner, &selected, now);
+        let source = state.begin_move(group, owner, &selected, now, self);
         let obsolete: Vec<_> = state
             .slots
             .iter()

@@ -26,6 +26,7 @@ pub(super) struct Player {
     /// prepares its replacement. Only the incoming group sends plans.
     pub replacing: Option<Uuid>,
     another_tab: bool,
+    fallback_on_other_tab: bool,
     recovering: bool,
     delay: i64,
     /// Earliest acceptable reading for this revision.
@@ -62,6 +63,7 @@ impl Player {
             media: None,
             replacing: None,
             another_tab: false,
+            fallback_on_other_tab: false,
             recovering: false,
             delay: 500,
             since: now,
@@ -127,7 +129,7 @@ impl Player {
     }
 
     pub fn stop(mut self, playback: &Playback, now: i64, unavailable: bool) {
-        if self.link.plans.is_closed() {
+        if self.link.plans.is_closed() && !self.fallback_on_other_tab {
             playback.disconnect_player(self.ticket);
         } else {
             playback.release_player(self.ticket);
@@ -280,12 +282,14 @@ impl Group {
         self.players.push(Player::new(target, who, link, self.id, self.work, now, ticket));
     }
 
-    pub fn stage(&mut self, playback: &Playback, incoming: &Group, now: i64) {
-        for next in &incoming.players {
+    pub fn stage(&mut self, playback: &Playback, incoming: &mut Group, now: i64) {
+        for next in &mut incoming.players {
             let Some(old) = self.players.iter_mut().find(|p| p.who == next.who) else { continue };
             let target = old.target;
             old.another_tab = !old.link.plans.same_channel(&next.link.plans);
             if playback.reserved_session(old.ticket).flatten().is_some() {
+                // Closing one tab cannot withdraw another tab's play.
+                next.fallback_on_other_tab |= old.another_tab;
                 old.replacing = Some(incoming.id);
                 self.epoch += 1;
             } else {

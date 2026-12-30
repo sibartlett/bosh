@@ -859,15 +859,7 @@ async fn stopping_a_handoff_does_not_restart_the_previous_group() {
 async fn a_new_selection_can_move_to_another_tab_of_the_same_browser() {
     let s = setup().await;
     let (mut a, mut b, _) = pair(&s, "sam").await;
-    let mut second = connect(&s, "sam").await;
-    say(
-        &mut second,
-        json!({"type":"hello","device":a.device,"tab":Uuid::from_u128(2),
-        "browser":"safari","system":"mac","can":["play","pause","seek","stop"],"synchronized":true}),
-    )
-    .await;
-    let id = next_of(&mut second, "announced").await["id"].as_str().unwrap().to_owned();
-    let mut tab = Player { socket: second, who: "sam", device: a.device, id, plan: Value::Null, playback: Value::Null };
+    let mut tab = another_tab(&s, &a).await;
     let next = select_pair(&s, &mut tab, &mut b, s.films[1]).await;
     ready(&mut tab, &mut b, 0).await;
     s.clock.advance(Duration::from_secs(1));
@@ -875,4 +867,58 @@ async fn a_new_selection_can_move_to_another_tab_of_the_same_browser() {
     b.read("playing", 1000, 200).await;
     assert_eq!(sessions(&s, "sam").await[0]["id"], next);
     a.expect("stop").await;
+}
+
+async fn another_tab(s: &Server, a: &Player) -> Player {
+    let mut second = connect(s, "sam").await;
+    say(
+        &mut second,
+        json!({"type":"hello","device":a.device,"tab":Uuid::from_u128(2),
+        "browser":"safari","system":"mac","can":["play","pause","seek","stop"],"synchronized":true}),
+    )
+    .await;
+    let id = next_of(&mut second, "announced").await["id"].as_str().unwrap().to_owned();
+    Player { socket: second, who: "sam", device: a.device, id, plan: Value::Null, playback: Value::Null }
+}
+
+#[tokio::test]
+async fn closing_a_replacement_tab_preserves_the_original_tab() {
+    let s = setup().await;
+    let (a, mut b, old) = pair(&s, "sam").await;
+    let mut tab = another_tab(&s, &a).await;
+    let next = select_pair(&s, &mut tab, &mut b, s.films[1]).await;
+    tab.socket.close(None).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let list = sessions(&s, "sam").await;
+            if list.as_array().unwrap().iter().any(|g| g["id"] == next && g["members"].as_array().unwrap().len() == 1) {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(report_status(&s, &a.playback).await, 200);
+    let list = sessions(&s, "sam").await;
+    assert!(list.as_array().unwrap().iter().any(|g| g["id"] == old));
+}
+
+#[tokio::test]
+async fn a_device_keeps_its_independent_queue_when_it_changes_the_other_player() {
+    let s = setup().await;
+    let previous = json!({"work":s.films[1],"device":Uuid::from_u128(11),"profile":crate::queue::browser()});
+    let (_, played) = call(&s, "sam", "POST", "/api/v1/play", Some(previous)).await;
+    let old = played["session"].as_str().unwrap();
+    add_next(&s, old).await;
+    let expected = up_next(&s, old).await;
+    let (mut a, _b, first) = pair(&s, "sam").await;
+    let mut c = Player::open(&s, "sam", 13).await;
+    let next = select_pair(&s, &mut a, &mut c, s.films[3]).await;
+    ready(&mut a, &mut c, 0).await;
+    s.clock.advance(Duration::from_secs(1));
+    a.read("playing", 1000, 200).await;
+    c.read("playing", 1000, 200).await;
+    assert_eq!(up_next(&s, &next).await, expected);
+    assert_eq!(up_next(&s, &first).await, json!([]));
 }

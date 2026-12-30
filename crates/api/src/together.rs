@@ -265,7 +265,7 @@ pub(crate) async fn start(
         if g.account != viewer.account {
             return true;
         }
-        g.stage(playback, &group, at);
+        g.stage(playback, &mut group, at);
         g.tick(playback, at)
     });
     group.hold(position, false, at);

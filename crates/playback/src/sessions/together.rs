@@ -131,6 +131,10 @@ impl Playback {
         let order = state.reservation;
         let attempt = state.slots.values().any(|s| s.who == who)
             || state.sessions.values().any(|s| s.ended.is_none() && super::is_replaced(s, who, None));
+        // A join can outlive all original players of a pending move.
+        if let Some(t) = state.transfers.iter_mut().find(|t| t.involves(group)) {
+            t.reserve(group, who);
+        }
         state.slots.insert(
             ticket,
             Slot {

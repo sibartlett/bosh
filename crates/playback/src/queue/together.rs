@@ -64,6 +64,14 @@ impl crate::sessions::State {
         self.queues.share(group, profiles);
     }
 
+    pub(crate) fn separate_queue(&mut self, group: Uuid, new_id: impl Fn() -> Uuid) {
+        if let Some((take, _)) = self.queues.waiting.iter_mut().find(|(t, _)| t.session == group) {
+            take.from_sessions.clear();
+            take.waited_for = None;
+        }
+        self.activate_queue(group, new_id);
+    }
+
     pub(crate) fn activate_queue(&mut self, group: Uuid, new_id: impl Fn() -> Uuid) {
         if self.group_active(group) && self.queues.plays(group, new_id) {
             self.share_queue(group);
@@ -183,11 +191,7 @@ impl Playback {
                 state.activate_queue(group, || self.new_id());
             }
             for group in transfer.destinations().iter().copied().filter(|g| Some(*g) != winner) {
-                if let Some((take, _)) = state.queues.waiting.iter_mut().find(|(t, _)| t.session == group) {
-                    take.from_sessions.clear();
-                    take.waited_for = None;
-                }
-                state.activate_queue(group, || self.new_id());
+                state.separate_queue(group, || self.new_id());
             }
             if !state.group_active(transfer.source) && state.queues.of(transfer.source).is_some_and(|q| q.shared) {
                 state.queues.release_group(transfer.source, self.now_elapsed());

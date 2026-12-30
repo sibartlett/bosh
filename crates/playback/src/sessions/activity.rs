@@ -12,7 +12,9 @@ impl State {
     /// The sessions Activity shows: not one kept playing while the one
     /// replacing it gets ready, nor one being registered, not yet shown.
     fn live(&self) -> impl Iterator<Item = &Session> {
-        self.sessions.values().filter(|s| s.ended.is_none() && s.kept.is_none() && s.shown.ready)
+        self.sessions
+            .values()
+            .filter(|s| s.ended.is_none() && s.kept.is_none_or(|(by, _)| self.slots.contains_key(&by)) && s.shown.ready)
     }
 }
 
