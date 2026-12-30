@@ -1536,7 +1536,8 @@ sessions](api.md#synchronized-sessions) for on-demand video. The
 [browser player](web.md#casting-and-remote-control) follows the server's
 plans. The server acts for each Apple TV over AirPlay. A remote player
 must opt in to timing support. A saved selection alone never starts
-individual plays. Group selection controls and Jellyfin support are planned.
+individual plays. Jellyfin remotes can control [saved group players](jellyfin.md#saved-group-players).
+Group selection controls and native Jellyfin SyncPlay are planned.
 
 Several devices of one account play one title at the same moment: a
 laptop and a TV in different rooms, a phone beside a screen, or two

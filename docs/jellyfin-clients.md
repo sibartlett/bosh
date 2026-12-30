@@ -56,6 +56,39 @@ account has no Movies access. The check verifies that its movie list is empty.
 Jellyfin uses separate users. No existing server, account, browser profile or media
 directory is needed.
 
+## Saved group players
+
+Run the built-in Jellyfin integration separately from the browser check.
+From the repository root on macOS or Linux with Rust and uv, run
+
+```sh
+(
+  set -eu
+  scratch=$(mktemp -d)
+  trap 'rm -rf "$scratch"' EXIT
+  uv venv --python 3.14.7 "$scratch/env"
+  py="$scratch/env/bin/python"
+  uv pip install --python "$py" homeassistant==2026.12.3 jellyfin-apiclient-python==1.21.0
+  BOSH_HA_PYTHON="$py" cargo test -p jellyfin --test it home_assistant::groups -- --include-ignored
+)
+```
+
+Expect all tests to pass. The fixture starts both Bosh APIs on loopback
+with a temporary database, synthetic accounts, a generated poster and
+two simulated players. It runs Home Assistant Core with a temporary
+configuration, without its frontend or LAN discovery. The integration
+signs in with an app password, finds the idle group, starts playback,
+loads the poster, pauses, seeks, resumes, queues an episode and stops.
+The test checks the new name in the next session response, the same
+entity after restarting the server APIs, loss and return of playback
+controls as the players reconnect, removal of playback details after a
+profile limit changes, and an unavailable entity after deletion.
+
+The simulated players use the real socket, tickets and playback routes.
+They don't decode video. The check doesn't cover physical synchronization,
+automations or when the frontend refreshes a cached device name. See
+[CLI-33 and CLI-36](../specs/hand-checks.md#clients).
+
 ## What the players did
 
 - Moonfin's Quick Connect initiation, poll and exchange succeeded. The check approves

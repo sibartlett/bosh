@@ -17,7 +17,7 @@ and `/Users/{id}/PlayedItems/{id}`), with `datePlayed` for sync tools. Shows, th
 episodes, browsed, played, in Next up and Continue Watching, and marked
 ([Shows](#shows)). [Quick Connect](#quick-connect),
 [sessions and remote control](#sessions-and-remote-control) with playback ping validation,
-remote browsing and recovery of library and watch-state updates,
+[saved group players](#saved-group-players), remote browsing and recovery of library and watch-state updates,
 [discovery](#discovery), and what Swiftfin's players need: the bitrate
 test, subtitles beside the stream or drawn in, and Live TV programs as
 items ([Playing](#playing)); and what Swiftfin's browsing needs:
@@ -2197,6 +2197,41 @@ Apps share [the catalog’s watch history](catalog.md#peoples-data) with the web
   administrators' session screen pauses, resumes, stops and sends
   messages.
 
+### Saved group players
+
+A Jellyfin remote, including Home Assistant, can select a [saved device
+group](playback.md#saved-device-groups) as one Bosh player. It needs no
+SyncPlay support. The players in the group still have to support
+[synchronized playback](api.md#synchronized-sessions).
+
+- `GET /Sessions` and the socket's `Sessions` feed include one player per
+  saved group in the signed-in account, even while idle. Its `Id` and
+  `DeviceId` stay the same across sign-ins, changes to the name or members
+  and server restarts. Deleting the group removes that address, even when
+  a session continues. No member names, addresses or tickets appear on
+  the group. Another account sees no group, even in the same home.
+- The group offers video playback only while every saved member is
+  reachable for synchronized playback. Casting permissions and pairing
+  apply as in Bosh. An idle group that can't start stays listed without
+  media control and drops out of `ControllableByUserId` results.
+- `PlayNow` takes one video and an optional `StartPositionTicks`. The
+  server checks the saved version, the whole selection and the profile's
+  access before sending plans. A remote can't confirm a smaller selection,
+  so an unavailable member prevents a start. A 204 means the coordinator
+  accepted the request. If a player fails to load, leaves or misses the
+  ten-second wait before the first scheduled start, the attempt ends for
+  everyone. After that the usual recovery rules apply.
+- The group follows the running session started with that saved selection,
+  including one started in Bosh. A one-time choice of the same devices stays
+  separate. Only the starting profile with access to the current work gets
+  the item, artwork, place, queue and controls. The group reports the shared
+  clock. Pause, resume, toggle, seek, rewind, fast-forward, next, previous
+  and stop use that clock too. Previous returns to the start of the title.
+- `PlayNext` and `PlayLast` add to the live shared queue under the same
+  profile checks as in Bosh. No idle queue, shuffle, multi-item `PlayNow`,
+  forced copy, volume or track choices are offered on the group. Each
+  device keeps its own sound and subtitle settings.
+
 ## Discovery
 
 Jellyfin's apps look for servers on the local network by UDP broadcast on
@@ -2453,7 +2488,7 @@ Home Assistant includes a Jellyfin integration. The [released client run](../doc
 checks setup and playback with Moonfin Web.
 
 - **What it gives**: a media player for each controllable session of the
-  account (the web client's players, Jellyfin apps, casts), with play,
+  account (the web client's players, Jellyfin apps, casts and [saved groups](#saved-group-players)), with play,
   pause, seek, stop, volume and playing a chosen title, and its "Play
   next" and "Add to queue" (`PlayNext` and
   `PlayLast`; Queues, in [Sessions](#sessions-and-remote-control)); a sensor counting
@@ -2511,6 +2546,10 @@ checks setup and playback with Moonfin Web.
   another account's sessions out of reach, and a title the profile
   doesn't see listed playing with no item, neither its id nor its title. Its run in
   Home Assistant itself is in [Apps tested](#apps-tested).
+- The [group player check](../docs/jellyfin-clients.md#saved-group-players)
+  also runs the built-in integration against two simulated Bosh players.
+  Home Assistant counts sessions with a playing item, so the group and
+  individual devices reporting playback can each count toward the sensor.
 - **Waiting**: music (phase
   5a), for its music libraries and audio streams.
 - **Pictures without a token**: as Jellyfin's apps load them, a work's

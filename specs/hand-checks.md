@@ -1100,6 +1100,14 @@ Against the Synology unless the results say otherwise.
   Record any "already configured" refusal and which players remain after
   the next poll and a reload. Compare with the
   [isolated client run](../docs/jellyfin-clients.md).
+- With two compatible players on that profile, save a group and select
+  its idle player in Home Assistant. Play a movie, pause, seek, resume,
+  queue another title and stop. Check both screens and their separate
+  sound settings. Rename the group, restart Bosh and reconnect the
+  players. Check that the same automation still addresses one group.
+  Disconnect one player before Play and check neither starts. Check a
+  second home account can't see the group. Delete the group and check
+  its entity becomes unavailable.
 - Covers [Home Assistant](jellyfin.md#home-assistant).
 
 **CLI-34 · Moonfin on a phone, desktop and TV**

@@ -316,6 +316,30 @@ the whole update unsaved. Check that the tool sends dates like
 `2024-05-06T12:34:56Z` and uses `true` or `false` without quotes for
 `Played`, `IsFavorite` and `Likes`. Correct the values and try again.
 
+## Play on a saved group from Home Assistant
+
+If your Bosh account already has a saved device group, you can choose
+it as one player in Home Assistant. Each device needs to support
+synchronized playback in Bosh. The Jellyfin integration acts as the
+remote.
+
+1. [Make an app password](#use-an-app-password) for the Bosh profile
+   you’ll use on the players.
+2. Add the Jellyfin integration in Home Assistant. Enter your Bosh
+   server address, account name and app password.
+3. Choose the group by name, even when it’s idle. Pick a movie to play.
+   Pause it and check that all screens pause at the same place.
+   Change volume, audio and subtitles on each device separately.
+
+If the group can’t start, check that every player is connected and
+using the right profile. Home Assistant can’t ask which rooms to leave
+out, so Bosh waits for all of them. If a player takes more than ten
+seconds to get ready, try again when it’s connected.
+
+Renaming a group keeps the same player. Deleting it makes the player
+unavailable in Home Assistant. If the movie is still playing, stop it
+on one of the devices.
+
 ## What works in each app
 
 Bosh’s automated tests replay requests from Swiftfin and Infuse for
