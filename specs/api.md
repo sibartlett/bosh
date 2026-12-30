@@ -1134,7 +1134,9 @@ access and availability. None of these requests starts playback.
 A session lasts in memory. All routes here require a web sign-in. The
 [remote socket](#remote-control) carries a separate plan for each
 participating tab. See [playing devices](playback.md#playing-devices)
-for the timing and access rules.
+for the timing and access rules. The proposed [SyncPlay adapter](syncplay.md#jellyfin-requests-and-events)
+shares the coordinator through the server. Jellyfin app tokens do
+not grant access to these web routes.
 
 1. Announce `hello` with `play` in `can` and `synchronized: true` only if
    the player can schedule playback, change rate and seek. Sample
@@ -1150,7 +1152,8 @@ for the timing and access rules.
    profile's access answers 404. Offline copies answer 503. A 201 means
    the session was created. Each device still has to load its own stream.
 3. The selected tab gets `{"type":"sync","plan":…}`. Treat each plan as
-   the complete current instruction. A new `ticket` means a new play.
+   the complete current instruction. A new `ticket` means a new play
+   unless [attaching to a running browser](#attaching-to-a-running-browser).
    Ask `POST /api/v1/play` for its `work` with the announced device,
    that device's profile and choices, and the ticket as `sync_ticket`.
    Keep the ticket private. Use it again with `replaces` for a retry,
@@ -1166,7 +1169,8 @@ for the timing and access rules.
    time `at_ms`, accounting for receiver delay. If late, advance by
    the elapsed time. A change to `rate_per_mille` (1000 is normal) or
    `status` alone keeps the schedule. On `stop`, `unavailable`, profile
-   change or disconnection, stop locally and discard the ticket.
+   change or disconnection, stop locally and discard the ticket,
+   except for a [brief interruption on an attached browser](#attaching-to-a-running-browser).
    `unavailable` gives no details of the next title.
 5. Send `{"type":"sync","reading":…}` on the same socket. Echo `session`,
    `ticket` and `revision`. Give the media session as `playback`, the
@@ -1237,6 +1241,67 @@ and leaves the selection alone. Omit `if_confirmed` for an ordinary leave.
 Remote pause, resume, seek, next and stop for a participating player
 control the group. Previous returns the group to the start of the
 current title. Volume and track choices stay local.
+
+#### Attaching to a running browser
+
+In the proposed [join flow](playback.md#joining-without-interrupting-playback),
+a browser must explicitly advertise that it can attach a plan to a
+playing stream. Today's `synchronized` flag alone promises only that
+the player can start from a ticket. Older browsers can still play
+in groups. Their ordinary plays stay out of the list of joinable plays.
+
+Ask the exact playing socket for a timed reading of the current
+playback. Bind the reply to that request, tab, stream and current
+playback state. Reject stale readings and replies from another tab.
+On success, the first plan explicitly identifies the playback already
+bound to its ticket. The matching player keeps its stream and starts
+sending synchronized readings. This is the sole exception to opening
+a new play for a new ticket. A mismatch cancels the attachment
+without opening a stream or stopping a newer play. Never accept the
+joining player's position as the source reading.
+
+When the original player returns to ordinary playback, send the
+matching tab a release for the current ticket and stream. Include
+the [settled state](playback.md#joining-without-interrupting-playback),
+position, anchor time and normal speed. Cancel schedules, restore
+normal speed and retire the ticket without pausing the element on
+detach. Apply the released state and position only to finish an
+outstanding group hold or seek. A newer ordinary playback action
+always wins. Ignore a late release for a previous attachment.
+
+On transport loss alone, let the original browser keep playing or
+stay paused. Cancel local schedules and temporary rates. With other
+confirmed players, reserve its place for up to ten seconds without
+holding the group. Invalidate the old connection immediately. Require
+the same sign-in, profile, tab, attachment ticket, stream and current
+access before sending a plan or release on reconnect. An unrelated
+connection cannot claim or cancel the reservation. At expiry remove
+the disconnected member and stop its joined stream. If the server
+already restored ordinary playback, deliver the matching release
+instead of a plan and leave the ordinary stream open. Keep the
+ordinary stream controls available to the original player. Sign-out,
+revocation, profile change and explicit stop always take effect at once.
+
+#### Joining from a browser
+
+**Later web API work.** A browser that wants to join uses its web
+sign-in and the [same coordinator](playback.md#joining-a-running-play)
+as other clients. The initial SyncPlay release needs browser support
+for attaching to a playing stream above. It does not add web routes
+for discovering or joining ordinary plays.
+
+- Ask for the [plays this player can join](playback.md#finding-playback).
+  The existing synchronized session list omits ordinary plays and
+  serves a different purpose. The browser must be able to discover
+  both kinds with one request.
+- Submit the chosen offer's opaque id for this tab. Resolve the
+  account, profile and receiving player from the authenticated
+  connection. Recheck eligibility and return a fresh list on a
+  stale selection. Never infer a match from a device name or title.
+- Deliver the plan to that tab on its existing remote socket. The
+  joining browser opens its own ticketed stream. Use the usual
+  synchronized readings, controls and leave action from then on.
+  No Jellyfin token, group id or socket is involved.
 
 ## Languages
 

@@ -2413,8 +2413,28 @@ the device name and playback protocol.
     the midpoint of the shortest. It repeats the measurement every 30
     seconds and when the page wakes or comes to the front. Until it knows
     the time, it can load a stream but cannot start it.
-  - A new ticket asks for the work as this profile, with this device's
-    capabilities. After a lost answer it retries for an unplayed stream.
+  - **When another player joins this browser** (proposed for
+    [SyncPlay](syncplay.md)), only the tab that advertises
+    [attachment support](api.md#attaching-to-a-running-browser)
+    can take its ordinary play into a session. Keep the same player,
+    source, sound choices and place. Follow the shared queue while
+    joined. The original tab keeps its ordinary address and reload
+    behavior. Reload leaves the session and never reuses its ticket.
+    A brief [socket interruption](api.md#attaching-to-a-running-browser)
+    keeps the original media element and its stream in place.
+    When the last newcomer leaves, [return to ordinary playback](playback.md#joining-without-interrupting-playback)
+    without reloading. Listing available plays changes nothing here.
+  - **Joining from this browser** is a later proposal. A person could
+    choose **Join playback**, select a running device or session
+    and watch in this tab. Use the [web join API](api.md#joining-from-a-browser).
+    Leave stops playback here while the other players continue.
+    Keep the current casting destination and saved groups unchanged.
+    If [watch parties](playback.md#watch-parties) are added, separate
+    **Your playback** from **Watch parties** in the picker. Show the
+    latter only when the profile has an invitation it can accept.
+  - For a new stream the player uses its ticket to ask for the work as
+    this profile, with this device's capabilities. After a lost answer
+    it retries for an unplayed stream.
     If that finds none during a change, it retries with the original
     stream id in case the first request never reached the server.
     A retry after a stream fails, a track choice or an Automatic quality
