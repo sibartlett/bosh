@@ -579,3 +579,42 @@ async fn a_whole_selection_carries_its_queue_at_the_stream_limit_even_after_a_ch
     assert_eq!(q["now"]["work"], json!(s.films[1]));
     assert_eq!(q["next"][0]["work"], json!(s.films[2]));
 }
+
+#[tokio::test]
+async fn a_shorter_copy_can_wait_for_the_next_title_without_expiring() {
+    let s = setup().await;
+    let (mut a, mut b, id) = pair(&s, "sam").await;
+    ready(&mut a, &mut b, 0).await;
+    let queue = format!("/api/v1/playback/{id}/queue");
+    let add = json!({"works":[s.films[1]],"at":"last"});
+    assert_eq!(call(&s, "sam", "POST", &queue, Some(add)).await.0, 200);
+    for second in [1, 51, 101] {
+        s.clock.advance(Duration::from_secs(if second == 1 { 1 } else { 50 }));
+        a.read("playing", second * 1000, 89200 + second * 1000).await;
+        b.read("ended", second * 1000, 90200).await;
+    }
+    let list = sessions(&s, "sam").await;
+    assert_eq!(list[0]["work"], json!(s.films[0]));
+    assert_eq!(list[0]["members"].as_array().unwrap().len(), 2);
+    assert_eq!(control(&s, "sam", &id, json!({"action":"next"})).await, 204);
+    b.until("work", json!(s.films[1])).await;
+}
+
+#[tokio::test]
+async fn a_late_player_stalling_during_a_peers_correction_stays_local() {
+    let s = setup().await;
+    let (mut a, mut b, _) = pair(&s, "sam").await;
+    a.read("ready", 0, 0).await;
+    s.clock.advance(Duration::from_secs(10));
+    assert_eq!(sessions(&s, "sam").await[0]["mode"], "play");
+    a.until("mode", json!("play")).await;
+    s.clock.advance(Duration::from_secs(1));
+    a.read("playing", 11000, 93000).await;
+    a.until("at_ms", json!(11800)).await;
+    b.read("ready", 11000, 90000).await;
+    b.until("mode", json!("play")).await;
+    s.clock.advance(Duration::from_secs(1));
+    b.read("buffering", 12000, 90000).await;
+    b.until("mode", json!("prepare")).await;
+    assert_eq!(sessions(&s, "sam").await[0]["mode"], "play");
+}

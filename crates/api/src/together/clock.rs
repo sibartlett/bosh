@@ -305,7 +305,14 @@ impl Group {
             return false;
         };
         let projected = self.position(now + self.players[index].delay);
-        let peers_playing = self.players.iter().enumerate().any(|(i, p)| i != index && p.playing && p.fresh(now));
+        // A corrective seek clears the latest sample. Give the peer a
+        // chance to report its scheduled restart before holding everyone.
+        let peers_playing = self.players.iter().enumerate().any(|(i, p)| {
+            i != index
+                && p.replacing.is_none()
+                && p.plan.mode == SyncMode::Play
+                && (now - p.plan.at_ms <= FRESH || (p.playing && now - p.heard <= 2 * FRESH))
+        });
         let p = &mut self.players[index];
         if !p.current(playback)
             || r.revision != p.plan.revision
@@ -324,12 +331,6 @@ impl Group {
         {
             return false;
         }
-        if r.state == SyncState::Ended && self.duration.is_some_and(|end| expected < end.saturating_sub(1000)) {
-            return false;
-        }
-        if matches!(r.state, SyncState::Playing | SyncState::Ended) && !playback.started_player(p.ticket, r.playback) {
-            return false;
-        }
         if !p.fresh(now) {
             self.aligned = None;
             p.direction = 0;
@@ -337,7 +338,16 @@ impl Group {
         p.last = Some(r.at_ms);
         p.heard = now;
         p.aligned = false;
+        // A shorter copy can finish first. Its player is still here,
+        // waiting for the shared clock to reach the next title.
+        if r.state == SyncState::Ended && self.duration.is_some_and(|end| expected < end.saturating_sub(1000)) {
+            p.playing = false;
+            return false;
+        }
         p.playing = matches!(r.state, SyncState::Playing | SyncState::Ended);
+        if p.playing && !playback.started_player(p.ticket, r.playback) {
+            return false;
+        }
         p.committed |= p.playing;
         match r.state {
             SyncState::Ready => {
