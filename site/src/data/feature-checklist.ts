@@ -126,7 +126,11 @@ export const topics: readonly Topic[] = [
         "implemented",
         "Adjust playback speed or use a floating video window in a supported browser.",
       ],
-      ["Synchronized playback", "planned", "Play a title on several devices on the same account, in sync.", "later"],
+      [
+        "Synchronized playback",
+        "implemented",
+        "Play a movie or episode in sync across browsers and compatible Apple TVs on one account. Save a group or choose the devices each time.",
+      ],
       ["Where to watch", "planned", "Find out which streaming services carry a movie or show.", "later"],
       ["Online subtitle search", "planned", "Find subtitles through OpenSubtitles from the player.", "next"],
     ],

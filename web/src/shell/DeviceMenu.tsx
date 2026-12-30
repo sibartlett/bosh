@@ -6,14 +6,26 @@
 // browsers used lately, then the household's devices, and under More the
 // browsers idle for over a day; above it, what the chosen one plays, with
 // its controls. While one is chosen, the trigger says its name.
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Suspense, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
+import {
+  destinationCommand,
+  sessionWith,
+  useGroups,
+  useSessions,
+  sessionDestination,
+  selectionName,
+  type Destination,
+} from "../remote/groups";
+import { GroupRows, SessionLine, groupLabel } from "../remote/GroupRows";
+import type { Panel } from "../remote/GroupPanel";
+import { chooseGroup, currentRemote } from "../remote/socket";
 import { api } from "../api";
 import { ago, clock } from "../format";
 import { i18n, sentence, t, withWords, worded, type Sentence } from "../i18n";
 import { once, onDemand } from "../onDemand";
-import { away, chooseTarget, playsOn, sendCommand, useRemote, type Command, type Target } from "../remote/socket";
+import { away, chooseTarget, playsOn, useRemote, type Target } from "../remote/socket";
 import { cx, Icon, LoadBoundary, Menu, namesInTitle, NamesLine } from "../ui";
 import { BAR_BUTTON } from "./barButton";
 import { entryName, entryNames, queueQuery, upcoming } from "../queue/data";
@@ -21,6 +33,10 @@ import { QIcon } from "../queue/icons";
 import "../queue/queue.css";
 import { castsChannels, dismissCastStop, useCastStops } from "../live/cast";
 
+const GroupPanel = onDemand(
+  () => import("../remote/GroupPanel"),
+  (m) => m.GroupPanel,
+);
 const QueueView = onDemand(
   () => withWords(import("../queue/QueueView"), ["collections", "player"]),
   (m) => m.QueueView,
@@ -61,7 +77,7 @@ export function iconOf(target: Target): "computer" | "phone" | "tv" {
  * "Playing Heat", "Paused Heat", or nothing when nothing plays. A cast
  * device playing what this profile may not see says only "Playing".
  */
-export function playingLine(target: Target): string | null {
+export function playingLine(target: Destination): string | null {
   const { state } = target;
   const title = state.title;
   switch (state.playing) {
@@ -161,12 +177,65 @@ export function DeviceMenu() {
   const trigger = useRef<HTMLButtonElement>(null);
   const on = playsOn(remote);
   const missing = away(remote);
+  const [panel, setPanel] = useState<Panel>();
+  const opener = useRef("new");
+  const groups = useGroups(open || !!remote.group?.saved, open);
+  const playingRemote = remote.targets.some((d) => d.reachable && d.state.work);
+  const {
+    sessions,
+    error: sessionError,
+    refetch,
+  } = useSessions(remote.self, open || !!remote.group || playingRemote || !!remote.own?.state.work);
+  useEffect(() => {
+    if (!groups.data && panel) setPanel(undefined);
+  }, [groups.data, panel]);
+  const rows = sessions.map((s) => sessionDestination(s, remote));
+  const inSession = (id: string) => sessionWith(sessions, id);
+  const goesTo = remote.group ? selectionName(remote.group) : on?.name;
+  useEffect(() => {
+    if (!remote.group || currentRemote().group !== remote.group) return;
+    const { saved } = remote.group;
+    const current = groups.data?.groups.find((g) => g.id === saved?.id);
+    if (saved && groups.data && !current) {
+      chooseGroup();
+      setNote(sentence((t) => t("shell:groups.deleted")));
+    } else if (saved && current && current.version !== saved.version) {
+      setNote(sentence((t) => t("shell:groups.changed")));
+    }
+  }, [remote.group, groups.data]);
   // This browser's other tab playing counts, though it isn't listed.
   const playing = [...remote.targets, ...(remote.elsewhere ? [remote.elsewhere] : [])].filter(
     (t) => t.reachable && playingLine(t),
   ).length;
   const say = (text: string) => setSaid((was) => ({ text, n: was.n + 1 }));
-  const showingQueue = queueOf && on?.id === queueOf && on.queue ? on : null;
+  const queued = rows.find((r) => r.id === queueOf) ?? (on?.id === queueOf && !inSession(on.id) ? on : null);
+  const showingQueue = queued?.queue ? queued : null;
+  useEffect(() => {
+    if (queueOf && !showingQueue) {
+      setQueueOf(null);
+      document.querySelector<HTMLElement>('[data-group="here"]')?.focus();
+    }
+  }, [queueOf, showingQueue]);
+  const openPanel = (next: Panel, key: string) => {
+    opener.current = key;
+    setPanel(next);
+    setNote(null);
+  };
+  const finish = (focus = opener.current, message?: string) => {
+    setPanel(undefined);
+    if (message) {
+      say(message);
+      setNote(null);
+    }
+    setTimeout(
+      () =>
+        (
+          document.querySelector<HTMLElement>(`[data-group="${focus}"]`) ??
+          document.querySelector<HTMLElement>('[data-group="new"]')
+        )?.focus(),
+      0,
+    );
+  };
   // Channels this profile cast, each with its remote (the server shows a channel cast to its caster alone).
   const channels = remote.targets.filter(
     (d) => d.reachable && castsChannels(d) && d.state.channel && d.state.playing !== "idle",
@@ -189,6 +258,7 @@ export function DeviceMenu() {
   const stopped = [...stops.values()].filter((s) => !channels.some((d) => d.id === s.device));
   const closeMenu = () => {
     setOpen(false);
+    setPanel(undefined);
     setQueueOf(null);
     setShowMore(false);
   };
@@ -203,12 +273,13 @@ export function DeviceMenu() {
     const opening = () => {
       lookForDevices();
       setQueueOf(null);
+      setPanel(undefined);
       setOpen(true);
     };
     globalThis.addEventListener(OPEN_CAST_MENU_EVENT, opening);
     return () => globalThis.removeEventListener(OPEN_CAST_MENU_EVENT, opening);
   }, []);
-  const label = on ? t("devices.labelGoesTo", { name: on.name }) : t("devices.label");
+  const label = goesTo ? t("devices.labelGoesTo", { name: goesTo }) : t("devices.label");
   const choose = (target: Target | null) => {
     if (target && !target.reachable) {
       const name = target.name;
@@ -225,25 +296,26 @@ export function DeviceMenu() {
         ref={trigger}
         type="button"
         aria-label={label}
-        title={on ? t("devices.titleGoesTo", { name: on.name }) : t("devices.label")}
+        title={goesTo ? t("devices.titleGoesTo", { name: goesTo }) : t("devices.label")}
         aria-expanded={open}
         onClick={() => {
           if (!open) lookForDevices();
+          setPanel(undefined);
           setOpen(!open);
           setQueueOf(null);
         }}
         className={cx(
           BAR_BUTTON,
-          on && "bg-tint-soft text-primary-strong wide:grid-flow-col wide:gap-2 wide:pr-4 wide:pl-[11px]",
+          goesTo && "bg-tint-soft text-primary-strong wide:grid-flow-col wide:gap-2 wide:pr-4 wide:pl-[11px]",
         )}
       >
         <Icon name="cast" className="size-6 -translate-y-px stroke-[1.7]" />
-        {on && (
+        {goesTo && (
           <span className="hidden max-w-[14rem] truncate text-sm font-medium wide:inline" dir="auto">
-            {on.name}
+            {goesTo}
           </span>
         )}
-        {playing > 0 && (
+        {(playing > 0 || rows.length > 0) && (
           <span
             aria-hidden="true"
             className="absolute top-[7px] right-[6px] size-2.5 rounded-full bg-accent shadow-[0_0_0_2px_var(--color-paper)]"
@@ -252,13 +324,37 @@ export function DeviceMenu() {
       </button>
       <Menu
         label={showingQueue ? t("queue:queueOn", { name: showingQueue.name }) : t("devices.label")}
-        title={showingQueue ? undefined : t("devices.casting")}
+        labelledBy={panel && groups.data ? "group-heading" : undefined}
+        title={showingQueue || (panel && groups.data) ? undefined : t("devices.casting")}
         open={open}
         onClose={closeMenu}
         trigger={trigger}
         className={cx("wide:top-full wide:right-0 wide:mt-2", showingQueue ? "wide:w-[25rem]" : "wide:w-[22rem]")}
       >
-        {showingQueue ? (
+        {panel && groups.data ? (
+          <LoadBoundary what={t("devices.casting")}>
+            <Suspense
+              fallback={
+                <p id="group-heading" role="status">
+                  {t("groups.loading")}
+                </p>
+              }
+            >
+              <GroupPanel
+                key={panel.page}
+                panel={panel}
+                listing={groups.data}
+                sessions={sessions}
+                finish={finish}
+                done={() => {
+                  closeMenu();
+                  trigger.current?.focus();
+                }}
+                edit={(group) => openPanel({ page: "edit", group }, "edit-" + group.id)}
+              />
+            </Suspense>
+          </LoadBoundary>
+        ) : showingQueue ? (
           <CastQueue
             target={showingQueue}
             onBack={backToList}
@@ -272,7 +368,15 @@ export function DeviceMenu() {
           <>
             <h2 className="hidden px-2 pt-1 font-display text-subheading wide:block">{t("devices.casting")}</h2>
             <div id="remote" aria-live="polite">
-              {on && !channels.some((d) => d.id === on.id) && (
+              {rows.map((target) => (
+                <NowPlaying
+                  key={target.id}
+                  target={target}
+                  onQueue={() => setQueueOf(target.id)}
+                  onDevices={() => openPanel({ page: "session", session: target.session! }, target.id)}
+                />
+              ))}
+              {on && !inSession(on.id) && !channels.some((d) => d.id === on.id) && (
                 <NowPlaying key={on.id} target={on} onQueue={() => setQueueOf(on.id)} />
               )}
               <LoadBoundary what={t("devices.casting")}>
@@ -296,17 +400,63 @@ export function DeviceMenu() {
               </LoadBoundary>
               {missing && <p className="px-2.5 pt-1 pb-2 text-sm text-muted">{missing}</p>}
             </div>
-            <p className="px-2.5 pt-1 pb-1.5 text-xs font-medium text-muted">{t("devices.goTo")}</p>
-            <div id="device-list" className="flex flex-col gap-0.5">
-              <button type="button" aria-pressed={!remote.chosen} className={row} onClick={() => choose(null)}>
+            <div className="flex items-center justify-between gap-1">
+              <p className={groupLabel}>{t("devices.goTo")}</p>
+              {remote.self && (
+                <button
+                  type="button"
+                  data-group="new"
+                  className="min-h-11 cursor-pointer rounded-sm px-2 text-sm font-medium text-accent hover:bg-well"
+                  aria-label={t("groups.selectDevices")}
+                  onClick={() => openPanel({ page: "new" }, "new")}
+                >
+                  {t("groups.select")}
+                </button>
+              )}
+            </div>
+            {remote.self && (groups.error || sessionError) && (
+              <p role="alert" className="px-2 text-sm text-danger">
+                {(groups.error ?? sessionError)?.message}{" "}
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() => {
+                    void groups.refetch();
+                    void refetch();
+                  }}
+                >
+                  {t("groups.try")}
+                </button>
+              </p>
+            )}
+            <div
+              id="device-list"
+              className={cx("flex flex-col gap-0.5", remote.self && "[&_button[aria-pressed=true]]:bg-tint-soft")}
+            >
+              <button
+                type="button"
+                data-group="here"
+                aria-pressed={!remote.chosen && !remote.group}
+                className={row}
+                onClick={() => choose(null)}
+              >
                 <Icon name="computer" className={rowIcon} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   {t("devices.thisBrowser")}
-                  <small className="text-xs text-muted">{t("devices.playsHere")}</small>
+                  <small className="text-xs text-muted">
+                    {remote.own && inSession(remote.own.id)
+                      ? remote.elsewhere
+                        ? t("devices.anotherTab")
+                        : playingLine(remote.own)
+                      : t("devices.playsHere")}
+                  </small>
                 </span>
-                {!remote.chosen && <Icon name="check" className="size-5 text-accent" />}
+                {!remote.chosen && !remote.group && <Icon name="check" className="size-5 text-accent" />}
               </button>
-              {remote.elsewhere && <ElsewhereRow target={remote.elsewhere} />}
+              {remote.elsewhere && !inSession(remote.elsewhere.id) && <ElsewhereRow target={remote.elsewhere} />}
+              {groups.data && (
+                <GroupRows listing={groups.data} open={openPanel} finish={finish} row={row} icon={rowIcon} />
+              )}
               {first.map((target) => (
                 <TargetRow key={target.id} target={target} chosen={on?.id === target.id} onChoose={choose} />
               ))}
@@ -415,14 +565,15 @@ function ElsewhereRow({ target }: { target: Target }) {
 }
 
 /** Pause or Resume, and Stop, for what `target` plays, named `name` to screen readers; a refusal goes to `onProblem`. */
-function PlayControls(props: { target: Target; name: string; onProblem: (problem: string) => void }) {
+function PlayControls(props: { target: Destination; name: string; onProblem: (problem: string) => void }) {
   const { t } = useTranslation("shell");
   const { target, name, onProblem } = props;
   const paused = target.state.playing === "paused";
   const title = target.state.title ?? t("devices.whatPlays");
-  const send = (command: Command) => {
+  const client = useQueryClient();
+  const send = (type: "pause" | "resume" | "stop") => {
     onProblem("");
-    sendCommand(target.id, command).catch((failed: Error) => onProblem(failed.message));
+    destinationCommand(client, target, type).catch((failed: Error) => onProblem(failed.message));
   };
   const round = "tap-room grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-well hover:bg-tint";
   return (
@@ -432,7 +583,7 @@ function PlayControls(props: { target: Target; name: string; onProblem: (problem
           type="button"
           aria-label={paused ? t("devices.resumeOn", { title, name }) : t("devices.pauseOn", { title, name })}
           title={paused ? t("devices.resume") : t("devices.pause")}
-          onClick={() => send({ type: paused ? "resume" : "pause" })}
+          onClick={() => send(paused ? "resume" : "pause")}
           className={round}
         >
           <Icon name={paused ? "play" : "pause"} className="size-4 stroke-[2.2]" />
@@ -443,7 +594,7 @@ function PlayControls(props: { target: Target; name: string; onProblem: (problem
           type="button"
           aria-label={t("devices.stopOn", { title, name })}
           title={t("devices.stop")}
-          onClick={() => send({ type: "stop" })}
+          onClick={() => send("stop")}
           className={round}
         >
           <Icon name="stop" className="size-4 stroke-[2.2]" />
@@ -454,7 +605,15 @@ function PlayControls(props: { target: Target; name: string; onProblem: (problem
 }
 
 /** What the chosen target plays, with Pause or Resume, and Stop; and what's next there, opening its queue. */
-function NowPlaying({ target, onQueue }: { target: Target; onQueue: () => void }) {
+function NowPlaying({
+  target,
+  onQueue,
+  onDevices,
+}: {
+  target: Destination;
+  onQueue: () => void;
+  onDevices?: () => void;
+}) {
   const [problem, setProblem] = useState("");
   const { t } = useTranslation("shell");
   const line = playingLine(target);
@@ -466,10 +625,10 @@ function NowPlaying({ target, onQueue }: { target: Target; onQueue: () => void }
       : null;
   return (
     <div className="mb-2 border-b border-line pb-2">
-      <p className="px-2.5 pt-1 pb-1.5 text-xs font-medium text-muted">{t("devices.nowPlaying")}</p>
+      <p className={groupLabel}>{t("devices.nowPlaying")}</p>
       <div className="flex items-center gap-1.5 py-1.5 pl-2.5">
         <p className="min-w-0 flex-1">
-          <strong className="block truncate text-left font-semibold" dir="auto">
+          <strong className="block text-left font-semibold wrap-anywhere" dir="auto">
             {target.name}
           </strong>
           <small className="block truncate text-xs text-muted">
@@ -481,6 +640,7 @@ function NowPlaying({ target, onQueue }: { target: Target; onQueue: () => void }
         </p>
         <PlayControls target={target} name={target.name} onProblem={setProblem} />
       </div>
+      {target.session && onDevices && <SessionLine name={target.name} session={target.session} onOpen={onDevices} />}
       {target.queue && <NextLine target={target} onOpen={onQueue} />}
       {problem && (
         <p role="alert" className="px-2.5 text-sm text-danger">
@@ -492,22 +652,22 @@ function NowPlaying({ target, onQueue }: { target: Target; onQueue: () => void }
 }
 
 /** A device's queue, read again as its version moves while the menu shows it. */
-function useTargetQueue(target: Target) {
+function useTargetQueue(target: Destination) {
   const session = target.queue?.session ?? "";
   const queue = useQuery({ ...queueQuery(session), enabled: !!target.queue, retry: false });
   const version = target.queue?.version;
   useEffect(() => {
     if (queue.data && version !== undefined && version !== queue.data.version) void queue.refetch();
-  }, [version]);
+  }, [version, queue.data?.version]);
   return queue;
 }
 
 /** "Next: The Holdovers · 2 more" (or "Nothing next"), under what a device plays, opening its queue. */
-function NextLine({ target, onOpen }: { target: Target; onOpen: () => void }) {
+function NextLine({ target, onOpen }: { target: Destination; onOpen: () => void }) {
   const { t } = useTranslation("queue");
   const queue = useTargetQueue(target);
   const info = target.queue!;
-  const read = queue.data && queue.data.session === info.session ? queue.data : null;
+  const read = !queue.error && queue.data && queue.data.session === info.session ? queue.data : null;
   const coming = read ? upcoming(read) : info.first ? { entry: info.first, fromSource: false } : null;
   const count = read ? read.next.length : info.count;
   // The count keeps its room; the title gives way.
@@ -541,7 +701,12 @@ function NextLine({ target, onOpen }: { target: Target; onOpen: () => void }) {
  * "Queue on Kitchen TV" at the top (Done too, on phones), then the
  * queue's sections on paper. Escape or Back returns to Casting.
  */
-function CastQueue(props: { target: Target; onBack: () => void; onDone: () => void; say: (text: string) => void }) {
+function CastQueue(props: {
+  target: Destination;
+  onBack: () => void;
+  onDone: () => void;
+  say: (text: string) => void;
+}) {
   const { t } = useTranslation(["queue", "ui"]);
   const { target } = props;
   const queue = useTargetQueue(target);
@@ -582,7 +747,7 @@ function CastQueue(props: { target: Target; onBack: () => void; onDone: () => vo
         </button>
       </div>
       <div className="-mx-1.5 max-h-[min(62vh,560px)] overflow-auto overscroll-contain px-1.5 max-wide:max-h-none">
-        {queue.data ? (
+        {!queue.error && queue.data ? (
           <LoadBoundary what={t("queueOn", { name: target.name })}>
             <Suspense fallback={<div className="min-h-32" aria-busy="true" />}>
               <QueueView

@@ -127,6 +127,7 @@ export function useStepBack(back: (() => void) | null) {
 
 export function Menu(props: {
   label: string;
+  labelledBy?: string;
   open: boolean;
   onClose: () => void;
   trigger: RefObject<HTMLElement | null>;
@@ -190,6 +191,7 @@ export function Menu(props: {
       data-menu
       role="dialog"
       aria-label={props.label}
+      aria-labelledby={props.labelledBy}
       className={cx(
         "z-30 flex flex-col gap-1 border border-line bg-raised p-2 text-ink shadow-lg",
         // A popover by its trigger, kept inside the window…

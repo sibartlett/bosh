@@ -2461,7 +2461,7 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   checked, then each device with its kind and what plays there, in the cast
   menu's order without the browsers under its More. Focus opens on the
   checked row, and goes back to the button when the panel is closed.
-- **Device groups** (planned, [synchronized playback](specs/playback.md#synchronized-playback)).
+- **Device groups** ([synchronized playback](specs/playback.md#synchronized-playback)).
   In Casting, **Select multiple** sits opposite **Play goes to**. Its
   accessible name and the checklist heading are **Select multiple devices**.
   Keep This browser first. When groups exist, list them under **Device

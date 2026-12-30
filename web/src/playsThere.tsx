@@ -2,27 +2,35 @@
 // under its actions for each device, with Stop, as the cast menu's row has
 // it. Play itself is the pause of the one it goes to (play.tsx).
 import { Trans, useTranslation } from "react-i18next";
-import { useRemote, type Target } from "./remote/socket";
+import { sessionDestination, sessionWith, type Session, type Destination } from "./remote/groups";
+import type { Remote } from "./remote/socket";
 import { Icon } from "./ui";
 
 /** A device that plays a title now, or has it paused. */
 export interface PlaysThere {
-  target: Target;
+  target: Destination;
   paused: boolean;
 }
 
 /** The devices and players that play `work` now. */
-export function usePlaysThere(work: string): PlaysThere[] {
-  return useRemote()
-    .targets.filter(
-      ({ reachable, state }) =>
-        reachable && state.work === work && ["playing", "buffering", "paused"].includes(state.playing ?? ""),
+export function playsThere(work: string, remote: Remote, sessions: Session[]): PlaysThere[] {
+  const groups = sessions
+    .filter((s) => s.work === work)
+    .map((s) => ({ target: sessionDestination(s, remote), paused: s.mode === "pause" }));
+  const devices = remote.targets
+    .filter(
+      ({ id, reachable, state }) =>
+        reachable &&
+        state.work === work &&
+        ["playing", "buffering", "paused"].includes(state.playing ?? "") &&
+        !sessionWith(sessions, id),
     )
     .map((target) => ({ target, paused: target.state.playing === "paused" }));
+  return [...groups, ...devices];
 }
 
 /** "Playing on Kitchen TV" and Stop, for each of `there`; `code`, the episode's, on a show's page. */
-export function CastLines(props: { there: PlaysThere[]; code?: string; onStop: (target: Target) => void }) {
+export function CastLines(props: { there: PlaysThere[]; code?: string; onStop: (target: Destination) => void }) {
   const { t } = useTranslation("player");
   const { code } = props;
   return props.there.map(({ target, paused }) => {

@@ -61,6 +61,7 @@ import {
   notePlaying,
   noteSession,
   openAddress,
+  watchingHere,
   type Opened,
 } from "./player/store";
 import { playUnpressed, skipThen } from "./player/unpressed";
@@ -324,6 +325,8 @@ export function PlayerPage(props: {
   const asked = useRef<{ work: string; ask: Ask; answer: Promise<Decision> } | null>(null);
   useEffect(() => {
     if (!ask || (receiver && !receiver.active)) return;
+    // A prepare plan may have changed to pause while the player loaded.
+    if (receiver?.plan.mode === "pause" && watchingHere()) return receiver.fail();
     let cancelled = false;
     if (!ask.beside) {
       setDecision(null);
@@ -594,7 +597,7 @@ export function PlayerPage(props: {
   };
 
   // ---- The work's timeline: its intro, credits and chapters, and the seek bar's pictures once made ----
-  const mine = useRemote().mine;
+  const mine = useRemote().own?.queue;
   const session = receiver
     ? !staged && mine?.session === receiver.plan.session
       ? mine.session
@@ -753,6 +756,7 @@ export function PlayerPage(props: {
     work,
     title,
     mini,
+    panel: panel?.name === "cast",
     shown: !receiver && live && !mini && !idle,
     handle,
     // A stream being made ready has the queue already, and the tracks just picked.
@@ -1391,9 +1395,15 @@ export function PlayerPage(props: {
               )}
               {part && <p>{t("player:ui.part", { n: part.index + 1, of: part.of })}</p>}
             </div>
-            {live && !receiver && !cast.card && (cast.devices.length > 0 || panel?.name === "cast") && (
-              <CastButton ref={castButton} open={panel?.name === "cast"} onClick={() => togglePanel("cast")} />
-            )}
+            {live &&
+              !receiver &&
+              !cast.card &&
+              (cast.devices.length > 0 ||
+                cast.groups.length > 0 ||
+                cast.joinable.length > 0 ||
+                panel?.name === "cast") && (
+                <CastButton ref={castButton} open={panel?.name === "cast"} onClick={() => togglePanel("cast")} />
+              )}
             <button
               type="button"
               className="p-button p-help-button"
@@ -1713,6 +1723,7 @@ export function PlayerPage(props: {
               title={title ? t("player:cast.panelTitle", { title }) : t("player:cast.panelTitleUnnamed")}
               hint={t("player:cast.hint")}
               devices={cast.devices}
+              synchronized={cast}
               onChoose={(target) => {
                 if (!target) closePanel();
                 cast.choose(target);

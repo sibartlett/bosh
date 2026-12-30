@@ -7,7 +7,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { pages } from "../ahead";
 import { held } from "../forms/testing";
-import { chooseTarget, currentRemote, notePlay, sendCommand, type Target } from "../remote/socket";
+import { chooseGroup, chooseTarget, currentRemote, notePlay, sendCommand, type Target } from "../remote/socket";
+import { startGroup } from "../remote/startGroup";
 import { STOPPED_EVENT } from "../shell/events";
 import {
   at,
@@ -792,4 +793,204 @@ test("a switch of profile in another tab with the menu open closes it with the p
   await act(() => client.invalidateQueries({ queryKey: ["me"] }));
   await waitFor(() => expect(document.querySelector("section.player")).toBeNull());
   expect(screen.queryByRole("dialog", { name: "Watch Heat on" })).toBeNull();
+});
+
+const sessions = "/api/v1/playback/synchronized-sessions";
+const groupList = "GET /api/v1/playback/groups";
+const devices = [self, laptop, den].map(({ id, name }) => ({
+  id,
+  name,
+  available: true,
+  synchronized: true,
+  apple_tv: id === den.id,
+}));
+const groupListing = { devices, groups: [], can_edit: true };
+const groupSession = {
+  id: "together",
+  work: "w1",
+  mode: "play",
+  position_ms: 60000,
+  at_ms: 10,
+  members: [
+    { target: laptop.id, status: "in_sync" },
+    { target: den.id, status: "in_sync" },
+  ],
+};
+
+test("an open player with no individual destinations still discovers an account session to join", async () => {
+  const { sent } = await playing([], {
+    [groupList]: () => ({ status: 200, body: { ...groupListing, devices: devices.slice(0, 1) } }),
+    ["GET " + sessions]: () => ({ status: 200, body: [groupSession] }),
+    ["POST " + sessions + "/together"]: () => ({ status: 204 }),
+  });
+  await screen.findByRole("button", { name: "Watch on another device" });
+  await choose(/^Join 2 devices/);
+  await vi.waitFor(() =>
+    expect(sent.find((r) => r.route.endsWith("/together"))?.body).toEqual({ action: "join", target: self.id }),
+  );
+});
+
+test("closing the player before confirmation cancels a start that includes this browser", async () => {
+  const preflight = held();
+  let moving = false;
+  const { sent } = await playing(undefined, {
+    [groupList]: async (body, url) => (moving ? preflight.route(body, url) : { status: 200, body: groupListing }),
+  });
+  moving = true;
+  act(() => chooseGroup({ once: true, members: [self.id, laptop.id] }));
+  await preflight.sent();
+  await userEvent.click(screen.getByRole("button", { name: "Stop and close the player" }));
+  await preflight.answer({ status: 200, body: groupListing });
+  expect(sent.some((r) => r.route === "POST " + sessions)).toBe(false);
+});
+
+test("a group move frees the local stream before starting, and a lost status reply never resumes it independently", async () => {
+  let started = false;
+  const { plays, stops, sent } = await playing(undefined, {
+    [groupList]: () => ({ status: 200, body: groupListing }),
+    ["POST " + sessions]: () => {
+      started = true;
+      return { status: 201, body: groupSession };
+    },
+    ["GET " + sessions]: () =>
+      started
+        ? { status: 403, body: { code: "forbidden", message: "Could not check the players." } }
+        : { status: 200, body: [] },
+  });
+  act(() => chooseGroup({ once: true, members: [den.id, laptop.id] }));
+  await screen.findByText(/Could not check the players/);
+  expect(stops()).toHaveLength(1);
+  expect(
+    sent.findIndex((r) => r.route.endsWith("/report") && (r.body as { state: string }).state === "stopped"),
+  ).toBeLessThan(sent.findIndex((r) => r.route === "POST " + sessions));
+  expect(plays()).toHaveLength(1);
+  expect(paused).toBe(true);
+});
+
+test("Keep watching here cancels the prepared session and clears its bound destination", async () => {
+  let started = false;
+  const { sent } = await playing(undefined, {
+    [groupList]: () => ({ status: 200, body: groupListing }),
+    ["POST " + sessions]: () => {
+      started = true;
+      return { status: 201, body: groupSession };
+    },
+    ["GET " + sessions]: () => ({
+      status: 200,
+      body: started ? [{ ...groupSession, members: [groupSession.members[0]] }] : [],
+    }),
+    ["POST " + sessions + "/together"]: () => ({ status: 204 }),
+  });
+  act(() => chooseGroup({ once: true, members: [den.id, laptop.id] }));
+  await vi.waitFor(() => expect(currentRemote().group?.session).toBe("together"));
+  await userEvent.click(screen.getByRole("button", { name: "Keep watching here" }));
+  await vi.waitFor(() => expect(sent.find((r) => r.route.endsWith("/together"))?.body).toEqual({ action: "stop" }));
+  expect(currentRemote().group).toBeUndefined();
+});
+
+test("an administrator stop cancels an accepted group start that has not handed off", async () => {
+  const answer = held();
+  const { sent } = await playing(undefined, {
+    [groupList]: () => ({ status: 200, body: groupListing }),
+    ["POST " + sessions]: answer.route,
+    ["POST " + sessions + "/together"]: () => ({ status: 204 }),
+  });
+  act(() => chooseGroup({ once: true, members: [self.id, laptop.id] }));
+  await answer.sent();
+  act(
+    () =>
+      void globalThis.dispatchEvent(
+        new CustomEvent(STOPPED_EVENT, { detail: { session: "s1", by: "Alex", message: null } }),
+      ),
+  );
+  await screen.findByRole("heading", { name: "Alex stopped this" });
+  await answer.answer({ status: 201, body: groupSession });
+  await vi.waitFor(() => expect(sent.find((r) => r.route.endsWith("/together"))?.body).toEqual({ action: "stop" }));
+  expect(currentRemote().group).toBeUndefined();
+});
+
+test("a refused individual move after a group request resumes the originally playing film", async () => {
+  const answer = held();
+  const { cast } = await playing(undefined, {
+    [groupList]: () => ({ status: 200, body: groupListing }),
+    ["POST " + sessions]: answer.route,
+    ["POST " + sessions + "/together"]: () => ({ status: 204 }),
+    [CAST]: () => ({ status: 503, body: { message: "Unavailable", code: "cast_failed" } }),
+  });
+  act(() => chooseGroup({ once: true, members: [self.id, laptop.id] }));
+  await answer.sent();
+  act(() => chooseTarget(kitchen as unknown as Target));
+  await answer.answer({ status: 201, body: groupSession });
+  await vi.waitFor(() => expect(cast()).toHaveLength(1));
+  await vi.waitFor(() => expect(paused).toBe(false));
+});
+
+test("replacing a pending group drains only earlier requests and starts without a timeout", async () => {
+  const answer = held();
+  let starts = 0;
+  const { sent } = await playing(undefined, {
+    [groupList]: () => ({ status: 200, body: groupListing }),
+    ["POST " + sessions]: async (body, url) =>
+      ++starts === 1 ? answer.route(body, url) : { status: 201, body: groupSession },
+    ["POST " + sessions + "/first"]: () => ({ status: 204 }),
+    ["GET " + sessions]: () => ({ status: 200, body: [groupSession] }),
+  });
+  act(() => chooseGroup({ once: true, members: [self.id, laptop.id] }));
+  await answer.sent();
+  act(() => chooseGroup({ once: true, members: [den.id, laptop.id] }));
+  await answer.answer({ status: 201, body: { ...groupSession, id: "first" } });
+  await vi.waitFor(() => expect(starts).toBe(2));
+  expect(sent.find((r) => r.route.endsWith("/first"))?.body).toEqual({ action: "stop" });
+});
+
+test.each([
+  [true, true],
+  [true, false],
+  [false, true],
+  [false, false],
+])(
+  "only the newest start owns a group move (older resolves first %s, newer succeeds %s)",
+  async (olderFirst, success) => {
+    const old = held(),
+      next = held();
+    let preflight = 0;
+    let starting = false;
+    const { sent, client, plays } = await playing(undefined, {
+      [groupList]: async (body, url) =>
+        !starting ? { status: 200, body: groupListing } : (++preflight === 1 ? old : next).route(body, url),
+      ["POST " + sessions]: () =>
+        success
+          ? { status: 201, body: groupSession }
+          : { status: 403, body: { message: "Refused", code: "forbidden" } },
+      ["GET " + sessions]: () => ({ status: 200, body: [groupSession] }),
+    });
+    starting = true;
+    act(() => chooseGroup({ once: true, members: [den.id, laptop.id] }));
+    await old.sent();
+    const newer = startGroup(client, currentRemote().group!, { work: "newer" }).catch((err: Error) => err);
+    await next.sent();
+    if (olderFirst) await old.answer({ status: 200, body: groupListing });
+    await next.answer({ status: 200, body: groupListing });
+    const result = await newer;
+    expect(result instanceof Error).toBe(!success);
+    if (!olderFirst) await old.answer({ status: 200, body: groupListing });
+    await vi.waitFor(() => expect(card()).toBeNull());
+    expect(currentRemote().group).toBeTruthy();
+    expect(currentRemote().group?.session).toBe(success ? "together" : undefined);
+    expect(sent.filter((r) => r.route === "POST " + sessions)).toHaveLength(1);
+    expect(sent.some((r) => r.route.endsWith("/together"))).toBe(false);
+    expect(plays()).toHaveLength(1);
+    expect(paused).toBe(true);
+  },
+);
+
+test("a failed group preflight without a newer start restores local playback", async () => {
+  const { plays } = await playing(undefined, {
+    [groupList]: () => ({ status: 200, body: { ...groupListing, devices: [] } }),
+  });
+  act(() => chooseGroup({ once: true, members: [den.id, laptop.id] }));
+  await screen.findByText(/Check the selection/);
+  expect(currentRemote().group).toBeUndefined();
+  expect(plays()).toHaveLength(1);
+  expect(paused).toBe(false);
 });

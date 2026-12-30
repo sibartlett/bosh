@@ -10,6 +10,7 @@ import { useTranslation } from "react-i18next";
 import { t } from "../i18n";
 import { usePlayingSession } from "../player/store";
 import { playingLine } from "../shell/DeviceMenu";
+import { destinationSession, sessionName, useSessions } from "../remote/groups";
 import { playsOn, useRemote } from "../remote/socket";
 import { addedEntry, change, entryLabel, queueQuery, type At, type Queue } from "./data";
 import { QIcon } from "./icons";
@@ -35,6 +36,12 @@ export interface QueueTarget {
 export function useQueueTarget(): QueueTarget | null {
   const remote = useRemote();
   const here = usePlayingSession();
+  const { sessions } = useSessions(remote.self);
+  const group = destinationSession(sessions, remote);
+  if (remote.group || group) {
+    if (!group || group.queue_version == null) return null;
+    return { session: group.id, device: sessionName(group, remote), playing: null, count: 0 };
+  }
   if (remote.chosen) {
     const on = playsOn(remote);
     if (!on?.queue || !playingLine(on)) return null;

@@ -7,6 +7,9 @@
 import { useEffect, useRef, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { CastPin } from "../remote/CastPin";
+import { Icon } from "../ui";
+import { sessionDestination, deviceCount, type Session, type Group } from "../remote/groups";
+import { useRemote } from "../remote/socket";
 import type { Target } from "../remote/socket";
 import { iconOf, kindOf, playingLine } from "../shell/DeviceMenu";
 import { markOpened } from "../ui/modal";
@@ -44,6 +47,12 @@ export function CastPanel(props: {
   /** What moving there changes, said once. */
   hint: string;
   devices: Target[];
+  synchronized?: {
+    groups: Group[];
+    joinable: Session[];
+    chooseGroup: (group: Group) => void;
+    join: (session: Session) => void;
+  };
   /** The device it plays on, by its id, and what plays, for its line, and This browser's meanwhile; none, it plays here. */
   on?: { device: string; name: string; hereLine: string };
   onChoose: (target: Target | null) => void;
@@ -59,7 +68,8 @@ export function CastPanel(props: {
       preventScroll: true,
     });
   }, []);
-  const { on } = props;
+  const { on, synchronized } = props;
+  const remote = useRemote();
   return (
     <div ref={ref} className="p-panel p-castpanel" id="p-cast" role="dialog" aria-labelledby="p-cast-h">
       <div className="p-view-head p-sheet-head">
@@ -68,7 +78,7 @@ export function CastPanel(props: {
           {t("panels.done")}
         </button>
       </div>
-      <p className="p-hint">{props.hint}</p>
+      <p className="p-hint">{synchronized?.groups.length ? t("shell:groups.groupHint") : props.hint}</p>
       <div className="p-rows">
         <button type="button" className="p-row" aria-pressed={!on} onClick={() => props.onChoose(null)}>
           <PIcon name="computer" />
@@ -78,6 +88,33 @@ export function CastPanel(props: {
           </span>
           {!on && <PIcon name="check" className="p-castcheck" />}
         </button>
+        {synchronized?.joinable.map((session) => {
+          const destination = sessionDestination(session, remote);
+          return (
+            <button type="button" key={session.id} className="p-row" onClick={() => synchronized.join(session)}>
+              <Icon name="screens" className="p-icon" />
+              <span className="wrap-anywhere">
+                {t("shell:groups.join", { name: destination.name })}
+                <small>{playingLine(destination)}</small>
+              </span>
+            </button>
+          );
+        })}
+        {synchronized?.groups.map((group) => (
+          <button
+            type="button"
+            key={group.id}
+            className="p-row"
+            aria-pressed="false"
+            onClick={() => synchronized.chooseGroup(group)}
+          >
+            <Icon name="screens" className="p-icon" />
+            <span className="wrap-anywhere">
+              {group.name}
+              <small>{deviceCount(group.members.length)}</small>
+            </span>
+          </button>
+        ))}
         {props.devices.map((target) => {
           const chosen = on?.device === target.id;
           const line = chosen ? t("shell:devices.playingTitle", { title: on.name }) : playingLine(target);

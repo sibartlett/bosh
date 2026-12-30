@@ -16,7 +16,8 @@ import { noAnswer, type WorkInfo } from "../api";
 import { readPressed } from "../queries";
 import { t } from "../i18n";
 import type { Opened } from "../player/store";
-import { away, currentRemote, playsOn, sendCommand, stoppedFirst } from "../remote/socket";
+import { takingUp } from "../askedAs";
+import { away, beginLaunch, currentRemote, playsOn, sendCommand, stoppedFirst } from "../remote/socket";
 import { showQuery } from "../shows/progress";
 
 export interface Source {
@@ -84,6 +85,27 @@ export function usePlayList() {
    */
   const start = async (id: string, title: string, opened: Pick<Opened, "start_ms" | "from" | "then">) => {
     const remote = currentRemote();
+    if (remote.group) {
+      const round = takingUp();
+      const owner = beginLaunch(remote.group);
+      try {
+        const { startGroup } = await import("../remote/startGroup");
+        if (round !== takingUp() || !owner.selected()) return;
+        await startGroup(
+          client,
+          remote.group,
+          {
+            work: id,
+            start_ms: opened.start_ms,
+            from: opened.from,
+          },
+          { follow: opened.then, owner },
+        );
+      } finally {
+        owner.finish();
+      }
+      return;
+    }
     const why = away(remote);
     if (why) throw new Error(why);
     const target = playsOn(remote);

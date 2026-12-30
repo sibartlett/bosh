@@ -1,6 +1,7 @@
 // One ticket, on the connection that received it. Only the server changes
 // the timeline. Neither a media event nor a clock refresh creates a revision.
-import { api, call, Failure } from "../api";
+import { controlSession } from "../remote/controlSession";
+import { api, Failure } from "../api";
 import { forNow } from "../askedAs";
 import type { components } from "../schema";
 import type { Volume } from "./prefs";
@@ -11,9 +12,6 @@ type Plan = components["schemas"]["SyncPlan"];
 export type Instruction = Plan & { ticket: string; work: string };
 type Reading = components["schemas"]["SyncReading"];
 type Control = components["schemas"]["Control"];
-
-export const controlSession = (id: string, body: Control) =>
-  call(api.POST("/api/v1/playback/synchronized-sessions/{id}", { params: { path: { id } }, body }));
 
 export class Receiver {
   private offset: number | null = null;
@@ -372,11 +370,14 @@ export class Receiver {
       if (this.running) this.reportAfter(this.plan.at_ms - at_ms);
       return;
     }
+    // A hidden replacement can prepare, but only an idle, visible
+    // player can confirm a paused join without first playing.
+    const held = this.staged && mode === "pause";
     const state = this.failed
       ? "failed"
       : this.finished
         ? "ended"
-        : !ready || this.waiting || this.blocked
+        : !ready || held || this.waiting || this.blocked
           ? "buffering"
           : this.running && !video.paused
             ? "playing"

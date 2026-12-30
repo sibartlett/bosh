@@ -4,6 +4,7 @@
 import { cx } from "./cx";
 
 const paths = {
+  screens: "M8 6V3h13v11h-3M3 8h13v11H3zM7 22h5",
   home: "M4 10.5 12 4l8 6.5V20h-5v-6h-6v6H4z",
   // Bosh's address: a globe.
   globe:
