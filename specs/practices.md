@@ -374,7 +374,7 @@ Checked by hand, in two tiers:
   `rust-cache`'s keys include a hash of the root `Cargo.toml`'s dev and test profiles.
   mbx's cache keeps a dependency's older builds beside its new one, so a change to how
   dependencies are compiled also moves on the `cache-generation` of the jobs it affects, to start them afresh.
-  If it isn't in `Cargo.toml`, Windows needs a new `rust-cache` key too.
+  One made outside `Cargo.toml` and the environment needs a new `rust-cache` key too.
   The [server cache measurements](../bench-results/2026-12-28-server-cache.md)
   show how to time restores, builds, tests and saves from the job logs.
 - The macOS tests take the longest to build, mostly the API crate, which

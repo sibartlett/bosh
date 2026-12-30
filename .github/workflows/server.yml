@@ -242,9 +242,9 @@ jobs:
           echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUSTDOCFLAGS=$flags" >> "$GITHUB_ENV"
       # Crates from outside have no debug info at all, not even line tables:
       # less to cache. Backtraces still name their functions that weren't
-      # inlined. Cargo takes a
-      # package's settings from a file, not the environment, and this one
-      # is outside the checkout, so the caches' keys below say it's there.
+      # inlined. Cargo takes a package's settings from a file, not the
+      # environment, and this one is outside the checkout, so the caches'
+      # keys below say it's there.
       - name: Leave out the dependencies' debug info
         shell: bash
         run: printf '[profile.dev.package."*"]\ndebug = false\n' >> "${CARGO_HOME:-$HOME/.cargo}/config.toml"
@@ -264,7 +264,7 @@ jobs:
           version: ${{ steps.mbx.outputs.version }}
           # Moved on when dependencies are compiled differently: the cache
           # would keep their old builds too, and take longer to restore.
-          cache-generation: v2
+          cache-generation: v3
           incremental: true
       # nextest (.config/nextest.toml): a pinned release, checked against the
       # SHA-256 sums the pinned action lists for it. With no fallback, a
