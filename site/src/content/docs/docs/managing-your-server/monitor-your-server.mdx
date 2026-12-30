@@ -34,11 +34,9 @@ If they stop, choose **Try now**.
 
 Above the cards, **Sending** adds up the bitrates of the visible
 streams in megabits per second (Mbps). For actual traffic, check
-**Dashboard → Sending now**. **Transcoder** counts streams the
-server prepares and shows how many convert video. Three players
-[watching in sync](/docs/using-bosh/watch-on-tv/#play-on-several-devices-in-sync)
-can share one video conversion. Repackaging a file can use the
-transcoder without converting the picture.
+**Dashboard → Sending now**. **Transcoder** counts sessions using
+the transcoder and shows how many convert video. Repackaging a file
+can use the transcoder without converting the picture.
 
 ## Why don’t the totals match?
 
@@ -50,6 +48,10 @@ The totals in **Now playing** follow those same rules. The machine’s
 processor use and conversion counts on **Dashboard** include work for
 everyone. For example, a conversion can show up on the chart even
 when every card you can see says **Direct Play**.
+
+Three players [watching in sync](/docs/using-bosh/watch-on-tv/#play-on-several-devices-in-sync)
+can share one video conversion. In that case, **Now playing** counts
+three sessions and **Dashboard** counts one conversion.
 
 ## What else is running?
 
