@@ -160,6 +160,87 @@ async fn check_failed_start(failure: &str, delayed: bool) {
 }
 
 #[tokio::test]
+async fn a_rescheduled_start_needs_fresh_confirmations_from_both_rooms() {
+    for disconnect in [false, true] {
+        let s = server().await;
+        let (token, _, _) = s.sign_in("sam").await;
+        let (mut a, mut b, _, id) = s.save_pair(&token).await;
+        s.command(&token, &id, &format!("Playing?ItemIds={}", s.work), 204).await;
+        let first = a.plan("prepare").await;
+        let second = b.plan("prepare").await;
+        let media_a = a.load(&s, &first).await;
+        let media_b = b.load(&s, &second).await;
+        let mut old = a.plan("play").await;
+        let start_b = b.plan("play").await;
+        s.clock.advance(Duration::from_millis(500));
+        a.report(&old, "playing", media_a.clone()).await;
+        a.barrier().await;
+        b.report(&start_b, "buffering", media_b.clone()).await;
+        let again_a = a.plan("prepare").await;
+        let again_b = b.plan("prepare").await;
+        a.report(&again_a, "ready", media_a.clone()).await;
+        b.report(&again_b, "ready", media_b.clone()).await;
+        let new = a.plan("play").await;
+        let new_b = b.plan("play").await;
+        s.clock.advance(Duration::from_millis(500));
+        // Neither A's earlier start nor a delayed report for that
+        // revision with a fresh timestamp confirms the new start.
+        assert_ne!(old["revision"], new["revision"]);
+        old["at_ms"] = new["at_ms"].clone();
+        a.report(&old, "playing", media_a).await;
+        a.barrier().await;
+        b.report(&new_b, "playing", media_b).await;
+        b.barrier().await;
+        if disconnect {
+            drop(a);
+            until(&mut b.socket, |m| m["type"] == "target_gone").await;
+        } else {
+            s.clock.advance(Duration::from_secs(11));
+        }
+        assert_eq!(s.web(Method::GET, RUNNING, None).await, json!([]));
+    }
+}
+
+#[tokio::test]
+async fn a_stalled_correction_holds_every_room_only_until_all_have_started() {
+    let s = server().await;
+    let (token, _, _) = s.sign_in("sam").await;
+    let (mut a, mut b, _, id) = s.save_pair(&token).await;
+    s.command(&token, &id, &format!("Playing?ItemIds={}", s.work), 204).await;
+    let first = a.plan("prepare").await;
+    let second = b.plan("prepare").await;
+    let media_a = a.load(&s, &first).await;
+    let media_b = b.load(&s, &second).await;
+    for started in [false, true] {
+        let mut start_a = a.plan("play").await;
+        let start_b = b.plan("play").await;
+        s.clock.advance(Duration::from_millis(500));
+        if started {
+            b.report(&start_b, "playing", media_b.clone()).await;
+            b.barrier().await;
+        }
+        start_a["position_ms"] = json!(start_a["position_ms"].as_i64().unwrap() + 3000);
+        a.report(&start_a, "playing", media_a.clone()).await;
+        let correction = a.plan("play").await;
+        assert_ne!(start_a["revision"], correction["revision"]);
+        s.clock.advance(Duration::from_millis(500));
+        a.report(&correction, "buffering", media_a.clone()).await;
+        let next = until(&mut a.socket, |m| m["type"] == "sync" && m["plan"]["mode"] != "play").await;
+        assert_eq!(next["plan"]["mode"], "prepare");
+        let sessions = s.web(Method::GET, RUNNING, None).await;
+        assert_eq!(sessions[0]["members"].as_array().unwrap().len(), 2);
+        if started {
+            assert_eq!(sessions[0]["mode"], "play");
+        } else {
+            assert_eq!(sessions[0]["mode"], "prepare");
+            let again_b = b.plan("prepare").await;
+            a.report(&next["plan"], "ready", media_a.clone()).await;
+            b.report(&again_b, "ready", media_b.clone()).await;
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_late_joiner_does_not_cancel_the_complete_saved_selection() {
     let s = server().await;
     let (token, _, _) = s.sign_in("sam").await;

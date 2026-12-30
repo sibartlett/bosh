@@ -2226,8 +2226,11 @@ SyncPlay support. The players in the group still have to support
   selected player must stay ready and confirm playback within ten seconds
   of the scheduled start. A failure, disconnect or stream replacement
   that loses readiness before all confirmations cancels the attempt.
-  Buffering puts the group back into preparation. A player that joined
-  later can catch up. After all confirmations the usual recovery rules apply.
+  Buffering in a selected room, even during a corrective seek, puts
+  everyone back into preparation. After a pause or a new preparation,
+  all selected rooms must confirm the same new start. A player that
+  joined later can catch up. After all confirmations the usual recovery
+  rules apply.
 - The group follows the running session started with that saved selection,
   including one started in Bosh. If several are running, the newest
   takes precedence. A one-time choice of the same devices stays separate.
