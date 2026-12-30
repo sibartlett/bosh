@@ -138,6 +138,12 @@ impl Player {
         self.clear_paused_join();
         if let Some(g) = &mut self.guest {
             g.sparse.revised();
+            if mode == SyncMode::Play {
+                if !g.admitted {
+                    g.confirm_by.get_or_insert(at + 12_000);
+                }
+                g.sparse.recover_by = None;
+            }
         }
         self.plan.revision += 1;
         self.plan.mode = mode;
@@ -162,7 +168,6 @@ impl Player {
             if self.original {
                 self.plan.attached = media;
             }
-            let replaced = self.media.is_some() && media.is_some();
             self.media = media;
             self.confirmed = false;
             self.membership = Confirmation::Pending;
@@ -175,9 +180,9 @@ impl Player {
             self.direction = 0;
             self.plan.rate_per_mille = NORMAL;
             self.recovering = self.plan.mode == SyncMode::Play;
-            if replaced && let Some(g) = &mut self.guest {
+            if let Some(g) = &mut self.guest {
                 g.sparse.revised();
-                if g.sparse.loaded && self.recovering {
+                if media.is_some() && g.sparse.loaded && self.recovering {
                     self.project(projection, now);
                 }
             }
@@ -374,6 +379,9 @@ impl Group {
                 && p.ready
                 && p.plan.position_ms == self.position
                 && p.guest.as_ref().is_some_and(|g| g.sparse.loaded);
+            if let Some(g) = &mut p.guest {
+                g.sparse.recover_by = None;
+            }
             p.preparing(now);
             p.confirmed_start = false;
             p.instruct(self.mode, self.position, now, now);
@@ -652,6 +660,7 @@ impl Group {
     /// prevent a scheduled start, expiry or the removal of an ended play.
     pub fn tick(&mut self, playback: &Playback, now: i64) -> bool {
         let projection = self.projection(now);
+        let position = self.position(now);
         let expired = self.paused() && now - self.at >= PAUSED;
         let gone: Vec<_> = self
             .players
@@ -663,6 +672,13 @@ impl Group {
                     p.replacing = None;
                 }
                 let current = p.current(playback, projection, now);
+                if self.mode == SyncMode::Play
+                    && p.plan.mode == SyncMode::Prepare
+                    && p.guest.as_ref().is_some_and(|g| g.sparse.recover_by.is_some_and(|by| now >= by))
+                {
+                    tracing::debug!("releasing a player after waiting for a corrective seek");
+                    p.instruct(SyncMode::Play, position, now, now);
+                }
                 (expired
                     || p.expires(now)
                     || (p.away.is_none() && p.link.plans.is_closed())
@@ -731,6 +747,12 @@ impl Group {
                 now + self.players.iter().filter(|p| p.ready && !p.unstarted()).map(|p| p.delay).max().unwrap_or(500);
             for p in &mut self.players {
                 if !p.ready {
+                    if let Some(g) = &mut p.guest
+                        && g.admitted
+                        && g.sparse.loaded
+                    {
+                        g.sparse.recover_by = Some(now + WAIT);
+                    }
                     p.notify();
                     continue;
                 }

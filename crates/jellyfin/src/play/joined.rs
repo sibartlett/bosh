@@ -49,6 +49,15 @@ impl Load {
         }
     }
 
+    pub(super) async fn refresh(&mut self, j: &Jellyfin) -> JfResult<()> {
+        let (member, current) = self.player.current(j).await?;
+        if member != self.member || self.plan.plan.ticket != current.plan.ticket || current.suspended {
+            return Err(JfError::Conflict);
+        }
+        self.plan = current;
+        Ok(())
+    }
+
     pub(super) fn matches(&self, play: &Play) -> bool {
         play.joined == Some(self.member) && self.plan.media == Some(play.session)
     }

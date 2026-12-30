@@ -88,6 +88,13 @@ async fn server() -> Server {
 }
 
 async fn server_with(screens: Option<cast::airplay::player::fake::Receivers>) -> Server {
+    fixture(screens, playback::Transcoders::new()).await
+}
+
+async fn fixture(
+    screens: Option<cast::airplay::player::fake::Receivers>,
+    transcoders: playback::Transcoders,
+) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::migrated(&dir.path().join("bosh.db")).await;
     let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
@@ -239,7 +246,7 @@ async fn server_with(screens: Option<cast::airplay::player::fake::Receivers>) ->
                 db.clone(),
                 catalog.clone(),
                 connections.clone(),
-                playback::Transcoders::new(),
+                transcoders.clone(),
             );
             let api = Api::new(
                 context.clone(),

@@ -57,6 +57,7 @@ impl Jellyfin {
 }
 
 struct Sent {
+    instructed: i64,
     entry: Uuid,
     revision: u64,
     group_mode: SyncMode,
@@ -192,7 +193,9 @@ impl Player {
             Ok(plan) if self.binding().as_ref().is_some_and(|b| b.member == member) => Ok((member, plan)),
             Ok(_) => Err(JfError::Conflict),
             Err(e) => {
-                self.release(j, member);
+                if e == Error::NotFound {
+                    self.release(j, member);
+                }
                 Err(error(e))
             }
         }
@@ -383,12 +386,15 @@ async fn action(State(j): State<Jellyfin>, caller: Caller, uri: Uri, body: Body)
             let when = body.str("When").and_then(|s| s.parse::<jiff::Timestamp>().ok());
             let clock = &j.inner.context;
             let at = when.map(|t| context::ms(clock.clock().elapsed()) + (t.as_millisecond() - clock.now_ms()));
+            let instructed =
+                p.binding().as_ref().and_then(|b| b.sent.as_ref()).map(|s| s.instructed).ok_or(JfError::Conflict)?;
+            let at = at.filter(|at| *at >= instructed);
             let position = position(&body)?;
             let playing = body.get("IsPlaying").and_then(Value::as_bool).ok_or(JfError::Validation(&["IsPlaying"]))?;
             if op == "ready" {
                 Feedback::Ready { at, position, playing }
             } else {
-                Feedback::Buffering { at: at.ok_or(JfError::Validation(&["When"]))? }
+                Feedback::Buffering { at: at.ok_or(JfError::Conflict)? }
             }
         }
         _ => {

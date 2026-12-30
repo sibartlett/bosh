@@ -13,6 +13,7 @@ pub(in crate::synchronized) struct Guest {
     _plans: watch::Receiver<Option<SyncPlan>>,
     pub(super) accepted: i64,
     pub(super) prepare_by: i64,
+    pub(super) confirm_by: Option<i64>,
     pub(super) admitted: bool,
 }
 
@@ -64,6 +65,7 @@ impl Player {
             && !g.admitted
         {
             g.prepare_by = now + WAIT;
+            g.confirm_by = None;
         }
     }
 
@@ -84,11 +86,8 @@ impl Player {
         }
         let elapsed = now - g.accepted;
         elapsed >= 30_000
-            || if self.plan.mode == SyncMode::Play {
-                self.plan.at_ms > g.prepare_by || now - self.plan.at_ms >= 12_000
-            } else {
-                now >= g.prepare_by
-            }
+            || g.confirm_by.is_some_and(|by| now >= by)
+            || if self.plan.mode == SyncMode::Play { self.plan.at_ms > g.prepare_by } else { now >= g.prepare_by }
     }
 
     pub(super) fn notify(&self) {
@@ -172,6 +171,7 @@ impl Group {
             _plans: receive,
             accepted: now,
             prepare_by: now + WAIT,
+            confirm_by: None,
             admitted: false,
         });
         p.instruct(SyncMode::Prepare, self.position(now + 1000), now, now);

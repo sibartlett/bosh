@@ -188,8 +188,19 @@ fn run(state: &AppState, id: Uuid) {
             let Some(inner) = weak.upgrade() else { break };
             let state = AppState(inner);
             let Some(playback) = state.playback.get() else { break };
-            if !tick(&mut state.synchronized.lock(), playback, id, now(&state)) {
-                break;
+            let finish = {
+                let mut groups = state.synchronized.lock();
+                let at = now(&state);
+                if !tick(&mut groups, playback, id, at) {
+                    break;
+                }
+                groups
+                    .get(&id)
+                    .filter(|g| g.finished(at))
+                    .map(|g| (Viewer { account: g.account, profile: g.owner.profile, admin: false }, g.epoch))
+            };
+            if let Some((viewer, epoch)) = finish {
+                ended(&state, playback, viewer, id, epoch).await;
             }
         }
     });

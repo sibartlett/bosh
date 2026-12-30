@@ -97,6 +97,17 @@ impl Binding {
             .map(|s| s.id)
     }
 
+    pub fn cancel_encoding(self, state: &mut State, id: Uuid) {
+        if let Some(slot) = state.slots.get_mut(&self.ticket)
+            && slot.connection.is_some()
+            && slot.session == Some(id)
+        {
+            slot.session = None;
+            slot.started = false;
+            slot.loaded = None;
+        }
+    }
+
     pub fn ended(self, state: &mut State, id: Uuid) {
         if state.slots.get(&self.ticket).is_some_and(|s| s.session == Some(id)) {
             state.remove_player(self.ticket);
@@ -319,8 +330,22 @@ impl Playback {
     /// Next changes the title, not when the person chose the device.
     /// Keep the membership order across the atomic change of ticket.
     pub fn renew_player(&self, ticket: Uuid, work: Uuid, position: i64) -> Option<Uuid> {
+        self.renew_slot(ticket, work, position, None)
+    }
+
+    /// Late local stops must never close a replacement on the same ticket.
+    pub fn renew_current_player(&self, ticket: Uuid, work: Uuid, position: i64, media: Option<Uuid>) -> Option<Uuid> {
+        self.renew_slot(ticket, work, position, Some(media))
+    }
+
+    fn renew_slot(&self, ticket: Uuid, work: Uuid, position: i64, expected: Option<Option<Uuid>>) -> Option<Uuid> {
         let next = self.player_id();
         let mut state = self.state();
+        if let Some(media) = expected
+            && state.slots.get(&ticket)?.session != media
+        {
+            return None;
+        }
         let slot = state.slots.remove(&ticket)?;
         state.redirect_kept(slot.session.unwrap_or(ticket), Some(next));
         self.release_media(&mut state, &slot);

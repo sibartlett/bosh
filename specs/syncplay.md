@@ -83,7 +83,8 @@ its place within the device limit while connected, cannot control
 playback or hold the session open alone, and must pass access and
 stream checks again to resume. A failed initial load releases the
 reservation. Ignore end reports until the member confirms playback
-on the current plan. A verified end at the copy's duration follows
+on the current plan. Allow 100 ms on either side of the copy's duration for rounding.
+A verified end near that duration follows
 the usual end-of-item rules. Only the coordinator advances the queue, once per
 occurrence. A stopped report alone never skips a title.
 

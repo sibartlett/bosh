@@ -41,7 +41,10 @@ async fn post(s: &Server, token: &str, action: &str, data: Value, status: u16) {
 
 impl Room {
     async fn new() -> Self {
-        let s = server().await;
+        Self::with_server(server().await).await
+    }
+
+    async fn with_server(s: Server) -> Self {
         let (token, _, _) = s.sign_in("sam").await;
         assert_eq!(s.get(&token, "/Users/Me").await["Policy"]["SyncPlayAccess"], "JoinGroups");
         let socket = socket(&s, &token).await;
@@ -492,7 +495,7 @@ async fn only_the_bound_stream_can_confirm_or_finish_the_current_plan() {
     r.s.clock.advance(Duration::from_millis(700));
     r.post("Ready", r.sample(&queue, 5_999_700, true), 204).await;
     r.s.clock.advance(Duration::from_millis(300));
-    r.report(&play, "/Stopped", 6_000_000).await;
+    r.report(&play, "/Stopped", 5_999_999).await;
     update(&mut r.socket, "GroupLeft").await;
     assert_eq!(r.s.web(Method::GET, RUNNING, None).await, json!([]));
 }
@@ -532,4 +535,135 @@ async fn a_second_profile_of_the_same_account_cannot_join() {
     assert_eq!(r.s.get(&junior, "/SyncPlay/List").await, json!([]));
     post(&r.s, &junior, "Join", json!({"GroupId":r.offer}), 404).await;
     update(&mut other, "GroupDoesNotExist").await;
+}
+
+#[tokio::test]
+async fn a_local_retry_cannot_move_the_first_confirmation_deadline() {
+    let mut r = Room::new().await;
+    let queue = r.join().await;
+    let play = r.load().await;
+    r.post("Ready", r.sample(&queue, 66_000, false), 204).await;
+    command(&mut r.socket, "Unpause").await;
+    r.s.clock.advance(Duration::from_secs(2));
+    r.post("Buffering", r.sample(&queue, 66_000, false), 204).await;
+    let seek = command(&mut r.socket, "Seek").await;
+    r.post("Ready", r.sample(&queue, seek["PositionTicks"].as_i64().unwrap() / TICKS_PER_MS, false), 204).await;
+    command(&mut r.socket, "Unpause").await;
+    r.s.clock.advance(Duration::from_secs(11));
+    assert_eq!(r.s.web(Method::GET, RUNNING, None).await[0]["members"].as_array().unwrap().len(), 2);
+    update(&mut r.socket, "GroupLeft").await;
+    assert_eq!(r.stream(play.as_str().unwrap()).await, 404);
+}
+
+#[tokio::test]
+async fn slow_and_missing_corrective_seeks_leave_the_group_running() {
+    for missing in [true, false] {
+        let mut r = Room::new().await;
+        let (queue, _) = r.start().await;
+        r.s.clock.advance(Duration::from_millis(600));
+        r.post("Ready", r.sample(&queue, 66_500, true), 204).await;
+        let seek = command(&mut r.socket, "Seek").await;
+        if missing {
+            r.s.clock.advance(Duration::from_secs(10));
+            r.post("Ping", json!({"Ping":5}), 204).await;
+        } else {
+            r.s.clock.advance(Duration::from_secs(1));
+            r.post("Buffering", r.sample(&queue, 66_500, false), 204).await;
+            r.s.clock.advance(Duration::from_secs(1));
+            r.post("Ready", r.sample(&queue, seek["PositionTicks"].as_i64().unwrap() / TICKS_PER_MS, false), 204).await;
+            let again = command(&mut r.socket, "Seek").await;
+            assert_eq!(again["PositionTicks"], 720_000_000);
+            r.s.clock.advance(Duration::from_secs(3));
+            r.post("Ready", r.sample(&queue, 72_000, false), 204).await;
+        }
+        command(&mut r.socket, "Unpause").await;
+        assert_eq!(r.s.web(Method::GET, RUNNING, None).await[0]["mode"], "play");
+    }
+}
+
+#[tokio::test]
+async fn joined_encoding_cancellation_preserves_the_slot_for_a_retry() {
+    let fake = crate::transcoder::Fake::default();
+    let address = fake.clone().serve().await;
+    let url = url::Url::parse(&format!("http://{address}/")).unwrap();
+    let transcoders =
+        playback::Transcoders::fixed(playback::Transcoder::connect(url, crate::transcoder::TOKEN).await.unwrap());
+    let mut r = Room::with_server(fixture(None, transcoders).await).await;
+    let queue = r.join().await;
+    let path = format!("/Items/{}/PlaybackInfo", r.s.work);
+    let ask = json!({"DeviceProfile":crate::cast_receiver::profile(),"AllowVideoStreamCopy":false});
+    let info = json(r.s.call(Some(&r.token), Method::POST, &path, Some(ask)).await).await;
+    assert!(info["ErrorCode"].is_null(), "{:?}", info["ErrorCode"]);
+    let master = info["MediaSources"][0]["TranscodingUrl"].as_str().unwrap();
+    assert_eq!(r.s.call(None, Method::GET, master, None).await.status(), 200);
+    let id = info["PlaySessionId"].as_str().unwrap();
+    let device = HOME_ASSISTANT.split("DeviceId=\"").nth(1).unwrap().split('"').next().unwrap();
+    let cancel = format!("/Videos/ActiveEncodings?DeviceId={device}&PlaySessionId={id}");
+    assert_eq!(r.s.call(Some(&r.token), Method::DELETE, &cancel, None).await.status(), 204);
+    assert!(fake.running.lock().unwrap().is_empty());
+    assert_eq!(r.s.call(None, Method::GET, master, None).await.status(), 404);
+    let play = r.load().await;
+    assert_eq!(r.s.call(Some(&r.token), Method::DELETE, &cancel, None).await.status(), 204);
+    assert_eq!(r.stream(play.as_str().unwrap()).await, 200);
+    r.post("Ready", r.sample(&queue, 66_000, false), 204).await;
+    command(&mut r.socket, "Unpause").await;
+}
+
+#[tokio::test]
+async fn direct_ranges_without_playback_info_can_share_one_reservation() {
+    let mut r = Room::new().await;
+    let queue = r.join().await;
+    let path = format!("/Videos/{}/stream.mp4", r.s.work);
+    let get = || r.s.call(Some(&r.token), Method::GET, &path, None);
+    let (one, two) = tokio::join!(get(), get());
+    assert_eq!(one.status(), 200);
+    assert_eq!(two.status(), 200);
+    r.post("Ready", r.sample(&queue, 66_000, false), 204).await;
+    command(&mut r.socket, "Unpause").await;
+    r.s.clock.advance(Duration::from_secs(1));
+    r.post("Ready", r.sample(&queue, 66_000, true), 204).await;
+    r.post("Leave", json!({}), 204).await;
+    assert_eq!(r.s.web(Method::GET, RUNNING, None).await[0]["members"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn an_expired_token_cannot_keep_or_control_a_reservation() {
+    let mut r = Room::new().await;
+    let (_, play) = r.start().await;
+    let mut tx = r.s.db.write().await.unwrap();
+    sqlx::query("UPDATE jellyfin_tokens SET last_used=0").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    r.post("Pause", json!({}), 401).await;
+    assert_eq!(r.stream(play.as_str().unwrap()).await, 401);
+    assert_eq!(r.s.web(Method::GET, RUNNING, None).await[0]["mode"], "play");
+}
+
+#[tokio::test]
+async fn the_last_player_reports_the_end_of_a_shorter_copy_only_once() {
+    let mut r = Room::new().await;
+    // The group keeps the original duration. The joining copy ends two seconds earlier.
+    let mut tx = r.s.db.write().await.unwrap();
+    sqlx::query("UPDATE copies SET duration = 5998000 WHERE work_id = ?1")
+        .bind(r.s.work)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (queue, play) = r.start().await;
+    let list = r.s.web(Method::GET, RUNNING, None).await;
+    let path = format!("{RUNNING}/{}", list[0]["id"].as_str().unwrap());
+    for target in [&r.a.id, &r.b.id] {
+        r.s.web(Method::POST, &path, Some(json!({"action":"leave","target":target}))).await;
+    }
+    r.post("Seek", json!({"PositionTicks":59_975_000_000_i64}), 204).await;
+    command(&mut r.socket, "Seek").await;
+    r.post("Ready", r.sample(&queue, 5_997_500, false), 204).await;
+    command(&mut r.socket, "Unpause").await;
+    r.s.clock.advance(Duration::from_millis(1000));
+    r.post("Ready", r.sample(&queue, 5_998_000, true), 204).await;
+    r.report(&play, "/Stopped", 5_997_950).await;
+    assert_eq!(r.s.web(Method::GET, RUNNING, None).await[0]["mode"], "play");
+    r.s.clock.advance(Duration::from_secs(2));
+    update(&mut r.socket, "GroupLeft").await;
+    assert_eq!(r.s.web(Method::GET, RUNNING, None).await, json!([]));
 }

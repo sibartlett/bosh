@@ -1033,7 +1033,7 @@ async fn direct_file(
     let (token, Named { id: work, copy }) = stream_caller(jellyfin, caller, q.get("MediaSourceId"), id).await?;
     let named_id = q.get("PlaySessionId");
     let device = crate::Client::of(headers).device_id;
-    let load = joined::Load::get(
+    let mut load = joined::Load::get(
         jellyfin,
         &token,
         work,
@@ -1066,9 +1066,14 @@ async fn direct_file(
     }
     // One request at a time starts a play; another may have meanwhile.
     let _starting = jellyfin.inner.starting.lock().await;
-    if load.is_none()
-        && let Some(answer) = alive_stream(jellyfin, &token, work, copy, named_id, method, headers).await
-    {
+    if let Some(load) = &mut load {
+        load.refresh(jellyfin).await?;
+        let play = jellyfin.plays().latest(token.id, work, copy, true).filter(|p| load.matches(p));
+        if let Some(play) = play {
+            let answer = jellyfin.inner.playback.stream(&play.key, &play.entry).await.map_err(|_| JfError::NotFound)?;
+            return serve(answer, method, headers).await;
+        }
+    } else if let Some(answer) = alive_stream(jellyfin, &token, work, copy, named_id, method, headers).await {
         return answer;
     }
     // None alive: the app plays on after a pause that ended its session
@@ -1560,12 +1565,12 @@ async fn stop_encodings(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q, 
     let session = jellyfin
         .plays()
         .named(id, caller.token.id, None)
-        .filter(|p| p.joined.is_none() && !p.direct && p.profile == caller.token.profile && p.device_id == device)
+        .filter(|p| !p.direct && p.profile == caller.token.profile && p.device_id == device)
         .map(|p| p.session);
     if let Some(session) = session
         && crate::Client::of(&headers).device_id.is_none_or(|said| said == device)
     {
-        jellyfin.inner.playback.discard(caller.token.profile, session).await;
+        jellyfin.inner.playback.cancel_encoding(caller.token.profile, session).await;
     }
     StatusCode::NO_CONTENT
 }

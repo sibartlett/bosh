@@ -37,7 +37,20 @@ impl Player {
 
     pub(in crate::syncplay) async fn messages(&self, j: &Jellyfin) -> Option<(Membership, Vec<String>)> {
         let _gate = self.gate.lock().await;
-        let (m, current) = self.current(j).await.ok()?;
+        let (m, current) = match self.current(j).await {
+            Ok(now) => now,
+            Err(JfError::Conflict | JfError::Internal) => {
+                // A title or queue transfer can briefly have no settled
+                // entry. Retry this wake without keeping the socket alive.
+                let changed = self.connection.changed.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+                    let _ = changed.send(());
+                });
+                return None;
+            }
+            Err(_) => return None,
+        };
         let mut binding = self.binding();
         let b = binding.as_mut().filter(|b| b.member == m)?;
         let clock = &j.inner.context;
@@ -80,6 +93,8 @@ impl Player {
             }
             b.resume = false;
         }
+        let instructed =
+            if messages.is_empty() { b.sent.as_ref()?.instructed } else { context::ms(clock.clock().elapsed()) };
         if transition {
             let reason = match mode {
                 SyncMode::Play => "Unpause",
@@ -89,6 +104,7 @@ impl Player {
             messages.push(update(j, id, "StateUpdate", json!({"State":state(mode),"Reason":reason})));
         }
         b.sent = Some(Sent {
+            instructed,
             entry: current.entry,
             revision: plan.revision,
             group_mode: mode,

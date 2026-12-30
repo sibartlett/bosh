@@ -9,6 +9,8 @@ pub(super) struct Timing {
     pub(super) suspended: bool,
     pub(super) loaded: bool,
     retried_clock: bool,
+    pub(super) recover_by: Option<i64>,
+    ended: bool,
     ping: Option<(i64, i64)>,
     pub(super) progress: Option<i64>,
     direction: i64,
@@ -18,6 +20,7 @@ pub(super) struct Timing {
 
 impl Timing {
     pub(super) fn revised(&mut self) {
+        self.ended = false;
         self.progress = None;
         self.direction = 0;
     }
@@ -30,6 +33,7 @@ impl Timing {
 
     pub(super) fn new_title(&mut self) {
         self.reset();
+        self.recover_by = None;
         self.loaded = false;
         self.retried_clock = false;
     }
@@ -66,6 +70,11 @@ impl Player {
     }
 
     pub(super) fn project(&mut self, projection: i64, now: i64) {
+        if let Some(g) = &mut self.guest
+            && g.admitted
+        {
+            g.sparse.recover_by.get_or_insert(now + WAIT);
+        }
         self.confirmed_start = false;
         self.instruct(SyncMode::Prepare, projection, now, now);
     }
@@ -91,12 +100,21 @@ impl Player {
         self.membership = Confirmation::Played;
         if let Some(g) = &mut self.guest {
             g.admitted = true;
+            g.sparse.ended = false;
         }
         Ok(())
     }
 }
 
 impl Group {
+    // An app reports the end of a shorter copy only once. A seek,
+    // replacement or new title clears that evidence with the plan.
+    pub(in crate::synchronized) fn finished(&self, now: i64) -> bool {
+        self.mode == SyncMode::Play
+            && self.duration.is_some_and(|d| self.position(now) >= d)
+            && self.players.iter().any(|p| p.guest.as_ref().is_some_and(|g| g.sparse.ended))
+    }
+
     pub(super) fn projection(&self, now: i64) -> i64 {
         // Leave at least 500 ms to start even after 1500 ms of compensation.
         const SEEK_LEAD: i64 = 2200;
@@ -136,13 +154,17 @@ impl Group {
         if let Feedback::Stopped(end) = report {
             let duration = playback.player_duration(p.ticket);
             if let (Some(end), Some(duration)) = (end, duration)
-                && end >= duration
+                && end >= duration.saturating_sub(100)
                 && duration > 0
             {
                 if !p.confirmed_start || p.plan.mode != SyncMode::Play || end > duration.saturating_add(100) {
                     return Ok(false);
                 }
+                if position < duration.saturating_sub(1000) {
+                    return Ok(false);
+                }
                 p.playing = false;
+                g.sparse.ended = true;
                 return Ok(self.duration.is_some_and(|d| position >= d.saturating_sub(1000)));
             }
             if !g.admitted && !g.sparse.loaded {
@@ -161,12 +183,14 @@ impl Group {
                 }
                 // Rotate the ticket even on a repeat, so an in-flight
                 // load or report cannot revive the stopped stream.
-                p.ticket = playback.renew_player(p.ticket, self.work, projection).ok_or(Error::Changed)?;
+                p.ticket =
+                    playback.renew_current_player(p.ticket, self.work, projection, p.media).ok_or(Error::Changed)?;
                 p.plan.ticket = Some(p.ticket);
                 g.sparse.new_title();
                 g.sparse.suspended = suspend;
                 g.accepted = now;
                 g.prepare_by = now + WAIT;
+                g.confirm_by = None;
                 g.admitted = false;
                 p.membership = Confirmation::Pending;
                 p.confirmed = false;
@@ -180,10 +204,10 @@ impl Group {
             Feedback::Loaded => g.sparse.loaded = true,
             Feedback::Ready { position: measured, .. } if measured < 0 => return Err(Error::Changed),
             Feedback::Ready { playing: false, .. }
-                if valid.is_none() && p.plan.mode == SyncMode::Prepare && !g.admitted && !g.sparse.retried_clock =>
+                if valid.is_none() && p.plan.mode != SyncMode::Play && !g.admitted && !g.sparse.retried_clock =>
             {
                 g.sparse.retried_clock = true;
-                p.project(projection, now);
+                p.instruct(p.plan.mode, projection, now, now);
                 return Ok(false);
             }
             Feedback::Ready { playing: true, position: measured, .. } => {
@@ -192,6 +216,8 @@ impl Group {
                 if p.plan.mode != SyncMode::Play || at < p.plan.at_ms || (!g.admitted && gap.abs() > 100) {
                     return Err(Error::Changed);
                 }
+                g.sparse.progress = Some(measured);
+                g.sparse.direction = 0;
                 p.moving(playback)?;
                 p.last = Some(at);
                 p.aligned = gap.abs() <= 10;
@@ -209,13 +235,28 @@ impl Group {
                 let delta = measured - p.plan.position_ms;
                 if self.mode == SyncMode::Play {
                     let lead = measured - position - g.sparse.compensation;
-                    if delta < -100 || delta > at - p.since + 100 || lead < 500 {
-                        p.project(projection, now);
-                    } else {
+                    if delta >= -100 && delta <= at - p.since + 100 && lead >= 500 {
                         p.instruct(SyncMode::Play, measured, self.at.max(now) + lead, now);
+                    } else if !g.admitted {
+                        p.project(projection, now);
+                    } else if g.sparse.attempts < 2 {
+                        g.sparse.attempts += 1;
+                        let extra = (now - p.since + g.sparse.compensation + 700).clamp(2200, WAIT);
+                        let target = (position + extra).min(self.duration.unwrap_or(i64::MAX));
+                        p.project(target, now);
+                    } else {
+                        tracing::debug!(gap_ms = measured - position, "releasing after two unsuccessful seeks");
+                        p.instruct(SyncMode::Play, measured, now, now);
                     }
                 } else if delta.abs() > 100 {
-                    p.instruct(self.mode, position, now, now);
+                    if !g.admitted || g.sparse.attempts < 2 {
+                        if g.admitted {
+                            g.sparse.attempts += 1;
+                        }
+                        p.instruct(self.mode, position, now, now);
+                    } else {
+                        tracing::debug!(gap_ms = delta, "player still off the held position after two seeks");
+                    }
                 } else {
                     if self.mode == SyncMode::Pause && p.membership == Confirmation::Pending {
                         if !playback.ready_paused_player(p.ticket, p.media) {
@@ -230,7 +271,9 @@ impl Group {
             Feedback::Buffering { .. } => {
                 let at = valid.ok_or(Error::Changed)?;
                 p.heard = now;
-                g.sparse.reset();
+                if p.plan.mode == SyncMode::Play {
+                    g.sparse.reset();
+                }
                 p.last = Some(at);
                 p.aligned = false;
                 p.ready = false;

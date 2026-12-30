@@ -193,7 +193,10 @@ impl Coordinator {
         let (current, epoch, link) = {
             let mut groups = state.synchronized.lock();
             tick(&mut groups, playback, id, now(&state));
-            let g = groups.get(&id).filter(|g| g.work == work && rights.group(c, g)).ok_or(Error::NotFound)?;
+            let g = groups.get(&id).filter(|g| rights.group(c, g)).ok_or(Error::NotFound)?;
+            if g.work != work {
+                return Err(Error::Changed);
+            }
             let p =
                 g.players.iter().find(|p| p.member(c) == Some(m) && p.replacing.is_none()).ok_or(Error::NotFound)?;
             let entry = playback.group_entry(id, g.work).ok_or(Error::Changed)?;

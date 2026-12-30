@@ -22,6 +22,16 @@ impl Playback {
     /// Ends a session without saving a position, for a rejected stream
     /// or a canceled encoding. A stop that won the race owns its write.
     pub async fn discard(&self, profile: Uuid, id: Uuid) {
+        self.discard_stream(profile, id, false).await;
+    }
+
+    /// Cancel just this conversion. A joined app can request its next
+    /// stream on the same reservation, for example to change tracks.
+    pub async fn cancel_encoding(&self, profile: Uuid, id: Uuid) {
+        self.discard_stream(profile, id, true).await;
+    }
+
+    async fn discard_stream(&self, profile: Uuid, id: Uuid, encoding: bool) {
         let ended = {
             let now = self.now();
             let mut state = self.state();
@@ -29,7 +39,13 @@ impl Playback {
             else {
                 return;
             };
+            if encoding && !matches!(session.stream, Stream::Hls { .. }) {
+                return;
+            }
             session.dirty = false;
+            if encoding && let Some(binding) = session.synchronized {
+                binding.cancel_encoding(&mut state, id);
+            }
             end(&mut state, id, now)
         };
         let Some(ended) = ended else { return };

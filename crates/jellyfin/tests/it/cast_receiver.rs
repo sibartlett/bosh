@@ -99,7 +99,7 @@ async fn text(response: Response) -> String {
 
 /// The receiver's device profile, cut to what these files need: HLS of
 /// MPEG-TS with WebVTT beside it, as a device that takes no MP4 file.
-fn profile() -> Value {
+pub(crate) fn profile() -> Value {
     json!({
         "MaxStreamingBitrate": 120_000_000,
         "DirectPlayProfiles": [{ "Type": "Video", "Container": "webm", "VideoCodec": "vp8,vp9", "AudioCodec": "vorbis,opus" }],
