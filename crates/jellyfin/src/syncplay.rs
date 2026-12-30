@@ -3,7 +3,7 @@
 
 mod events;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
 
 use accounts::TokenViewer;
@@ -78,7 +78,7 @@ struct Binding {
     participant: String,
     sent: Option<Sent>,
     // Unused stream ids by copy, only for this queue entry.
-    previews: HashMap<Uuid, Vec<String>>,
+    previews: HashMap<Uuid, VecDeque<String>>,
     loaded: Option<Loaded>,
     resume: bool,
 }
@@ -286,7 +286,7 @@ impl Player {
         let pending = b.previews.entry(copy).or_default();
         let count = if active.is_some() { 2 } else { 3 };
         pending.resize_with(count, || crate::play::joined_id(j));
-        let mut ids = pending.clone();
+        let mut ids = Vec::from(pending.clone());
         if let Some(loaded) = active {
             ids.push(loaded.id.clone());
         }
@@ -305,7 +305,10 @@ impl Player {
         let b = binding
             .as_mut()
             .filter(|b| b.member == member && b.sent.as_ref().is_some_and(|s| s.entry == current.entry))?;
-        let id = b.previews.get_mut(&played.copy).and_then(Vec::pop).unwrap_or_else(|| crate::play::joined_id(j));
+        // Use the oldest first. Another item read can append ids
+        // between retries while Web still holds the original list.
+        let id =
+            b.previews.get_mut(&played.copy).and_then(VecDeque::pop_front).unwrap_or_else(|| crate::play::joined_id(j));
         b.loaded = Some(Loaded { copy: played.copy, ticket, session: played.session, id: id.clone() });
         Some(id)
     }

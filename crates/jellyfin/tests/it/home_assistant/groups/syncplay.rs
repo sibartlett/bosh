@@ -553,6 +553,8 @@ async fn joined_previews_are_keyed_by_the_playing_source_even_before_playback_in
     assert_eq!(r.s.call(Some(&r.token), Method::GET, &tiles, None).await.status(), 200);
     let second = r.load().await;
     assert_ne!(second, first);
+    // An intervening item read must not displace ids the player cached.
+    r.s.get(&r.token, &path).await;
     let third = r.load().await;
     assert_ne!(third, second);
     assert_ne!(third, first);
@@ -745,6 +747,7 @@ async fn conversion(r: &Room) -> (Value, String) {
 async fn joined_encoding_cancellation_preserves_the_slot_for_a_retry() {
     let (mut r, queue, info, cancel, fake) = encoding().await;
     make_previews(&r).await;
+    let cached = r.s.get(&r.token, &format!("/Items/{}", r.s.work)).await;
     let master = info["MediaSources"][0]["TranscodingUrl"].as_str().unwrap();
     assert_eq!(r.s.call(Some(&r.token), Method::DELETE, &cancel, None).await.status(), 204);
     assert!(fake.running.lock().unwrap().is_empty());
@@ -757,6 +760,7 @@ async fn joined_encoding_cancellation_preserves_the_slot_for_a_retry() {
     let play = json(response).await["PlaySessionId"].clone();
     assert_ne!(play, info["PlaySessionId"]);
     assert!(item["Trickplay"][play.as_str().unwrap()]["320"].is_object());
+    assert!(cached["Trickplay"][play.as_str().unwrap()]["320"].is_object());
     assert_eq!(r.s.call(Some(&r.token), Method::POST, &path, Some(retry)).await.status(), 404);
     assert_eq!(r.s.call(Some(&r.token), Method::DELETE, &cancel, None).await.status(), 204);
     r.report(&info["PlaySessionId"], "/Stopped", 66_000).await;
