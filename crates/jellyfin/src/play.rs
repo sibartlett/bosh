@@ -703,15 +703,18 @@ async fn playback_info(
         q.get("PlaylistItemId").or_else(|| body.str("PlaylistItemId")),
     )
     .await?;
-    if let Some(id) = q.get("PlaySessionId").or_else(|| body.str("PlaySessionId")).filter(|id| joined::special(id)) {
+    let source = q.get("MediaSourceId").or_else(|| body.str("MediaSourceId"));
+    let session = joined::play_id(&jellyfin, q.get("PlaySessionId").or_else(|| body.str("PlaySessionId")), source)?;
+    let joined_copy = if let Some(id) = session.filter(|id| joined::special(id)) {
         let plays = jellyfin.plays();
-        if !load
-            .as_ref()
-            .is_some_and(|load| plays.named(id, caller.token.id, Some(work)).is_some_and(|p| load.matches(p)))
-        {
-            return Err(JfError::NotFound);
-        }
-    }
+        let play = plays
+            .named(id, caller.token.id, Some(work))
+            .filter(|play| load.as_ref().is_some_and(|load| load.matches(play)))
+            .ok_or(JfError::NotFound)?;
+        source.filter(|s| *s == id).map(|_| play.copy)
+    } else {
+        None
+    };
     // A channel plays as a live stream (jellyfin.md#live-tv).
     if let Some(answer) = crate::live_tv::playback_info(&jellyfin, &caller, work, &q, &body, &headers).await? {
         return Ok(answer);
@@ -722,8 +725,9 @@ async fn playback_info(
     let found = jellyfin.inner.catalog.work_to_play(&caller.limits.access, work).await?.ok_or(JfError::NotFound)?;
     // Some apps send the title's own id for its first source. An unknown
     // source must not start a different copy or replace the playing session.
-    let source = q.get("MediaSourceId").or_else(|| body.str("MediaSourceId"));
-    let copy = if let Some(id) = source.filter(|s| !s.trim().is_empty() && parse(s) != Some(work)) {
+    let copy = if joined_copy.is_some() {
+        joined_copy
+    } else if let Some(id) = source.filter(|s| !s.trim().is_empty() && parse(s) != Some(work)) {
         let Some(copy) = source_copy(&jellyfin, caller.token.id, &found, id) else {
             return play_info_error(PlayError::NotPlayable(Vec::new()));
         };
@@ -792,6 +796,10 @@ async fn playback_info(
     let copy = found.copies.iter().find(|c| c.id == played.copy).ok_or(JfError::NotFound)?;
     // The tracks that play are the source's defaults, set below.
     let mut source = media_source(&jellyfin, &caller, &found, copy, &[], &playback::subtitles::Wanted::Off);
+    if play.joined.is_some() {
+        // This id is not a bearer credential. Only the signed-in player can use it.
+        source.id.clone_from(&play.id);
+    }
     source.supports_transcoding = supports_transcoding && caller.limits.playing.conversion;
     source.supports_direct_stream &= caller.limits.playing.conversion;
     if !play.direct {
@@ -1031,7 +1039,7 @@ async fn direct_file(
     headers: &HeaderMap,
 ) -> JfResult<Response> {
     let (token, Named { id: work, copy }) = stream_caller(jellyfin, caller, q.get("MediaSourceId"), id).await?;
-    let named_id = q.get("PlaySessionId");
+    let named_id = joined::play_id(jellyfin, q.get("PlaySessionId"), q.get("MediaSourceId"))?;
     let device = crate::Client::of(headers).device_id;
     let mut load = joined::Load::get(
         jellyfin,
@@ -1388,14 +1396,17 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
     if jellyfin.inner.progressive.reported(caller, body, work, reported) {
         return Ok(StatusCode::NO_CONTENT);
     }
-    let named = body.str("PlaySessionId").and_then(|id| jellyfin.plays().named(id, token.id, work).cloned());
-    if joined::report(jellyfin, caller, body, reported, work, named.as_ref()).await {
+    let source = body.str("MediaSourceId");
+    let Ok(id) = joined::play_id(jellyfin, body.str("PlaySessionId"), source) else {
+        return Ok(StatusCode::NO_CONTENT);
+    };
+    let named = id.and_then(|id| jellyfin.plays().named(id, token.id, work).cloned());
+    if joined::report(jellyfin, caller, body, reported, work, named.as_ref(), id).await {
         return Ok(StatusCode::NO_CONTENT);
     }
     // Only a play it named orders its report: the latest of a work may be
     // another viewing.
     let order = named.as_ref().map(|p| p.number);
-    let source = body.str("MediaSourceId");
     let (play, late) = match (named, item) {
         (Some(play), _) => (Some(play), false),
         (None, Some(item)) => {

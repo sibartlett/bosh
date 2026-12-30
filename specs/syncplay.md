@@ -44,6 +44,13 @@ is needed in the released feature.
   before opening a stream. Map `PlaySessionId` to that member and
   item. Accept `/Sessions/Playing`, progress and stopped reports only
   for the corresponding play.
+- Jellyfin Web builds a direct stream URL without `PlaySessionId`.
+  Its reports then give an empty play id. For a joined play only,
+  return that stream's `PlaySessionId` as the media source id too.
+  Require the same sign-in and current stream for either id. Ignore
+  conflicting reports and reject conflicting loads. A repeat, retry
+  or rejoin gets a new stream id. Never let a late range request or
+  report start an ordinary play. This source id alone grants no access.
 
 Offer `JoinGroups` to app users with access to a video library. Keep `None` for callers without access. The following is the
 initial compatibility surface. Paths under `/SyncPlay` take POST

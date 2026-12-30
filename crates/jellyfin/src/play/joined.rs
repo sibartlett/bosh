@@ -80,6 +80,20 @@ pub(super) fn special(id: &str) -> bool {
     parse(id).is_some_and(|id| id.as_bytes().starts_with(&PREFIX))
 }
 
+// Web builds the direct URL itself and takes PlaySessionId from its
+// query. With no such parameter it reports only the returned source.
+// Joined PlaybackInfo names the stream in both fields. A catalog source
+// can share the prefix and still identifies only a copy.
+pub(super) fn play_id<'a>(j: &Jellyfin, play: Option<&'a str>, source: Option<&'a str>) -> JfResult<Option<&'a str>> {
+    let Some(source) = source.filter(|id| special(id) && j.plays().source(id).is_none()) else {
+        return Ok(play);
+    };
+    if play.is_some_and(|id| !id.is_empty() && id != source) {
+        return Err(JfError::NotFound);
+    }
+    Ok(Some(source))
+}
+
 pub(super) async fn check(j: &Jellyfin, play: &Play) -> JfResult<()> {
     if let Some(m) = play.joined {
         let p = j.inner.syncplay.bound(play.token).ok_or(JfError::NotFound)?;
@@ -98,9 +112,10 @@ pub(super) async fn report(
     kind: Reported,
     work: Option<Uuid>,
     play: Option<&Play>,
+    id: Option<&str>,
 ) -> bool {
     let Some(p) = j.inner.syncplay.bound(caller.token.id) else {
-        return body.str("PlaySessionId").is_some_and(special);
+        return id.is_some_and(special);
     };
     let Some(play) = play.filter(|play| play.joined.is_some() && caller.same_device) else { return true };
     let Ok((member, current)) = p.current(j).await else { return true };

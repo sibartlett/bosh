@@ -502,6 +502,35 @@ async fn replacing_a_release_restarts_confirmation_but_never_extends_the_whole_j
 }
 
 #[tokio::test]
+async fn web_reports_the_joined_source_without_a_play_session_id() {
+    let mut r = Room::new().await;
+    let queue = r.join().await;
+    let old = r.load().await;
+    let path = format!("/Items/{}/PlaybackInfo", r.s.work);
+    let info = json(r.s.call(Some(&r.token), Method::POST, &path, Some(json!({}))).await).await;
+    let source = &info["MediaSources"][0]["Id"];
+    let stream = |id: &Value| format!("/Videos/{}/stream.mp4?MediaSourceId={}", r.s.work, id.as_str().unwrap());
+    assert_eq!(r.s.call(Some(&r.token), Method::GET, &stream(source), None).await.status(), 200);
+    r.post("Ready", r.sample(&queue, 66_000, false), 204).await;
+    command(&mut r.socket, "Unpause").await;
+    r.s.clock.advance(Duration::from_secs(2));
+    let report = |id: &Value, play: &Value| {
+        let data = json!({"ItemId":r.s.work, "MediaSourceId":id, "PlaySessionId":play,
+            "PlaylistItemId":queue["Playlist"][0]["PlaylistItemId"], "PositionTicks":670_000_000,"IsPaused":false});
+        r.s.call(Some(&r.token), Method::POST, "/Sessions/Playing/Progress", Some(data))
+    };
+    for (id, play) in [(&old, json!("")), (source, old.clone()), (&old, info["PlaySessionId"].clone())] {
+        assert_eq!(report(id, &play).await.status(), 204);
+        r.post("Pause", json!({}), 409).await;
+    }
+    assert_eq!(report(source, &json!("")).await.status(), 204);
+    r.post("Pause", json!({}), 204).await;
+    assert_eq!(r.s.call(Some(&r.token), Method::GET, &stream(&old), None).await.status(), 404);
+    r.post("Leave", json!({}), 204).await;
+    assert_eq!(r.s.call(Some(&r.token), Method::GET, &stream(source), None).await.status(), 404);
+}
+
+#[tokio::test]
 async fn only_the_bound_stream_can_confirm_or_finish_the_current_plan() {
     let mut r = Room::new().await;
     let queue = r.join().await;
