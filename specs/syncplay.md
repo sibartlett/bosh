@@ -103,7 +103,7 @@ reservation. Ignore end reports until the member confirms playback
 on the current plan. Allow 100 ms on either side of the copy's duration for rounding.
 A verified end near that duration follows the usual end-of-item rules.
 If the app cancels a conversion, accept its stopped report until
-a replacement opens. Allow the cancelled source to select its copy
+a replacement opens. Allow the canceled source to select its copy
 on a `PlaybackInfo` retry while the same reservation is vacant.
 Once replaced, the old source cannot replace the new stream.
 Without a stop or replacement, release the reservation after
