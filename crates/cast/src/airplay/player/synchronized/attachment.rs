@@ -34,7 +34,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             let position =
                 plan.position_ms.saturating_add(if rate == 0 { 0 } else { (self.now() - plan.at_ms).max(0) });
             if self.position.abs_diff(position) > 250 {
-                self.seek(position).await?;
+                self.seek(position, Start::Seek).await?;
             }
         }
         if self.rate != rate {

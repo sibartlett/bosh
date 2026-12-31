@@ -399,6 +399,19 @@ pub(crate) struct State {
     problems: HashMap<String, i18n::Text>,
 }
 
+impl State {
+    fn remove_added(&mut self, id: Uuid) {
+        self.added.retain(|key, row| {
+            if *row != id {
+                return true;
+            }
+            self.kept.remove_added(key);
+            self.timings.forget(key);
+            false
+        });
+    }
+}
+
 impl Casting {
     /// Casting for the server whose `secret.key` holds `secret_key`.
     pub fn new(
@@ -758,13 +771,7 @@ impl Casting {
         {
             let mut state = self.state();
             // The row's earlier device, under another key, is replaced.
-            let earlier: Vec<String> =
-                state.added.iter().filter(|(_, row)| **row == id).map(|(k, _)| k.clone()).collect();
-            for key in earlier {
-                state.added.remove(&key);
-                state.kept.remove_added(&key);
-                state.timings.forget(&key);
-            }
+            state.remove_added(id);
             state.added.insert(found.key(), id);
             state.kept.add(found.clone());
         }
@@ -807,15 +814,7 @@ impl Casting {
     /// Forgets the device added as `id`: whether it was.
     pub async fn forget_added(&self, id: Uuid) -> Result<bool, CastError> {
         let forgotten = store::forget_added(&self.inner.db, id).await?;
-        {
-            let mut state = self.state();
-            let keys: Vec<String> = state.added.iter().filter(|(_, row)| **row == id).map(|(k, _)| k.clone()).collect();
-            for key in keys {
-                state.added.remove(&key);
-                state.kept.remove_added(&key);
-                state.timings.forget(&key);
-            }
-        }
+        self.state().remove_added(id);
         self.sync_targets().await;
         Ok(forgotten)
     }

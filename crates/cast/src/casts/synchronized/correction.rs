@@ -24,11 +24,16 @@ impl Correction {
         self.previous = None;
     }
 
-    pub fn cost(&self, at: i64) -> i64 {
+    fn losses(&self, at: i64) -> (i64, i64) {
         let h = self.timing.history();
         let enter = h.enter.delay(at);
         let exit = h.exit.delay(at);
-        enter.or(exit).unwrap_or(0) + exit.or(enter).unwrap_or(0)
+        (enter.or(exit).unwrap_or(0), exit.or(enter).unwrap_or(0))
+    }
+
+    pub fn cost(&self, at: i64) -> i64 {
+        let (enter, exit) = self.losses(at);
+        enter + exit
     }
 
     pub fn rate(&mut self, at: i64, gap: i64, current: i32, aim: i64) -> i32 {
@@ -36,8 +41,7 @@ impl Correction {
             self.recent.clear();
         }
         if current != NORMAL {
-            let h = self.timing.history();
-            let target = aim + h.exit.delay(at).or_else(|| h.enter.delay(at)).unwrap_or(0);
+            let target = aim + self.losses(at).1;
             // At 5% a full 180 ms polling interval can move 9 ms.
             // Return on the nearer side of the predicted crossing.
             let done = if current > NORMAL { gap >= target - 4 } else { gap <= target + 4 };
@@ -47,29 +51,25 @@ impl Correction {
             }
             return current;
         }
-        if self.recent.len() == 5 {
-            self.recent.remove(0);
-        }
-        self.recent.push(gap);
-        if gap.abs() <= 100
-            && (self.recent.len() < 5 || self.recent.iter().any(|g| g.abs() <= 10 || g.signum() != gap.signum()))
-        {
-            return NORMAL;
-        }
         let gap = if gap.abs() > 100 {
             gap
         } else {
-            let mut gaps = self.recent.clone();
-            gaps.sort_unstable();
-            gaps[2]
+            if self.recent.len() == 5 {
+                self.recent.remove(0);
+            }
+            self.recent.push(gap);
+            if self.recent.len() < 5
+                || self.recent.iter().any(|g| g.abs() <= 10 || g.signum() != gap.signum())
+                || self.started.is_some_and(|t| at - t < 3000)
+            {
+                return NORMAL;
+            }
+            self.recent.sort_unstable();
+            self.recent[2]
         };
-        let cost = self.cost(at);
         // Even a leading TV may have to speed up if the switches lose
-        // more time than its lead. Give a previous change time to settle.
-        if gap.abs() <= 100 && self.started.is_some_and(|t| at - t < 3000) {
-            return NORMAL;
-        }
-        let distance = gap - aim - cost;
+        // more time than its lead.
+        let distance = gap - aim - self.cost(at);
         let step = match distance.abs() {
             0..=10 => 5,
             11..=30 => 20,

@@ -300,19 +300,17 @@ impl Player {
         let magnitude = gap.abs();
         self.aligned = normal && magnitude <= 10;
         self.recovering = magnitude >= 2000;
-        self.offset = normal.then_some(gap);
         if self.recovering {
             self.instruct(SyncMode::Play, projected, now + self.delay, now);
             return;
         }
-        if current == NORMAL {
-            let Some(goal) = aim.filter(|_| normal && magnitude > 10) else {
-                self.reset_correction();
-                self.offset = normal.then_some(gap);
-                return;
-            };
-            self.aim = goal;
+        let goal = if current == NORMAL { aim.filter(|_| normal && magnitude > 10) } else { Some(self.aim) };
+        if goal.is_none() {
+            self.reset_correction();
         }
+        self.offset = normal.then_some(gap);
+        let Some(goal) = goal else { return };
+        self.aim = goal;
         let error = gap - self.aim;
         if let Some(tv) = &mut self.tv {
             self.plan.rate_per_mille = tv.rate(reading.at_ms, gap, current, self.aim);
@@ -552,12 +550,13 @@ impl Group {
     /// loading and apps whose progress isn't timed. A nearby group can
     /// meet the spread goal by moving just its cheaper outlier. Always
     /// bring large errors back to the anchor, including a common offset.
-    fn aim(&self, index: usize, gap: i64, now: i64, cost: i64) -> Option<i64> {
+    fn aim(&self, index: usize, gap: i64, now: i64) -> Option<i64> {
         if !(11..=100).contains(&gap.unsigned_abs()) {
             return Some(0);
         }
         let mut low = i64::MAX;
         let mut high = i64::MIN;
+        let cost = (gap.abs() <= 20).then(|| self.players[index].cost(now));
         let mut cheaper = false;
         for (i, p) in self.players.iter().enumerate() {
             if i == index || !p.playing || !p.fresh(now) || p.replacing.is_some() || p.plan.rate_per_mille != NORMAL {
@@ -569,8 +568,12 @@ impl Group {
             }
             low = low.min(offset);
             high = high.max(offset);
-            if offset.abs() > 10 && offset.signum() != gap.signum() {
-                cheaper |= (p.cost(now), i) < (cost, index);
+            if let Some(cost) = cost
+                && !cheaper
+                && offset.abs() > 10
+                && offset.signum() != gap.signum()
+            {
+                cheaper = (p.cost(now), i) < (cost, index);
             }
         }
         let spread = high.max(gap) - low.min(gap);
@@ -578,7 +581,7 @@ impl Group {
         // already meets its target, leave this player alone. Otherwise
         // prefer the cheaper of two opposing corrections. Break ties
         // consistently so two costly players never wait for each other.
-        if gap.abs() <= 20 && (if spread <= 20 { cost > gap.abs() } else { cheaper }) {
+        if cost.is_some_and(|cost| if spread <= 20 { cost > gap.abs() } else { cheaper }) {
             return None;
         }
         // Aim between the remaining extremes, keeping half the 10 ms
@@ -653,8 +656,7 @@ impl Group {
         }
         let aim = if r.state == SyncState::Playing && p.plan.rate_per_mille == NORMAL {
             p.switch_cost = i64::from(r.delay_ms.filter(|ms| *ms <= 100).unwrap_or(0));
-            let cost = p.cost(now);
-            self.aim(index, r.position_ms - expected, now, cost)
+            self.aim(index, r.position_ms - expected, now)
         } else {
             Some(0)
         };

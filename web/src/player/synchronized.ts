@@ -29,7 +29,6 @@ export class Receiver {
   private correction?: ReturnType<typeof setInterval>;
   private played = false;
   private loading?: number;
-
   private interrupted = false;
   private readonly listeners = new Set<() => void>();
   private seeking?: Promise<void>;
@@ -58,7 +57,7 @@ export class Receiver {
   }
 
   private retryReport?: ReturnType<typeof setTimeout>;
-  private requested: number | null = null;
+  private requested = false;
   private running = false;
   private waiting = false;
   private finished = false;
@@ -160,8 +159,8 @@ export class Receiver {
         this.report();
       },
       playing: () => {
-        if (video.paused || video.seeking || this.plan.mode !== "play" || this.requested === null) {
-          if (this.requested === null) video.pause();
+        if (video.paused || video.seeking || this.plan.mode !== "play" || !this.requested) {
+          if (!this.requested) video.pause();
           return;
         }
         this.loading = 0;
@@ -179,12 +178,12 @@ export class Receiver {
       pause: () => {
         if (this.running && video.paused && !video.ended && !video.error && video.readyState > 0) {
           this.running = false;
-          this.requested = null;
+          this.requested = false;
           void this.control({ action: "pause" }).catch(() => this.scheduleStart());
         }
       },
       play: () => {
-        if (this.requested !== null || video.paused) return;
+        if (this.requested || video.paused) return;
         video.pause();
         if (this.paused()) void this.control({ action: "resume" }).catch(() => {});
       },
@@ -193,10 +192,7 @@ export class Receiver {
     for (const [name, listener] of Object.entries(events)) video.addEventListener(name, listener);
     this.detach = (preserve) => {
       for (const [name, listener] of Object.entries(events)) video.removeEventListener(name, listener);
-      clearInterval(this.observation);
-      clearInterval(this.correction);
-      clearTimeout(this.schedule);
-      clearTimeout(this.retryReport);
+      this.clearTimers();
       this.media = undefined;
       this.muted = undefined;
       this.detach = undefined;
@@ -204,7 +200,7 @@ export class Receiver {
       video.playbackRate = 1;
     };
     if (keepPlaying) {
-      this.requested = performance.now();
+      this.requested = true;
       this.running = true;
       this.report();
     } else this.prepare();
@@ -268,13 +264,21 @@ export class Receiver {
     if (this.active) this.prepare();
   }
 
-  private prepare() {
+  private stopMeasurements() {
     clearInterval(this.observation);
     clearInterval(this.correction);
+  }
+
+  private clearTimers() {
+    this.stopMeasurements();
     clearTimeout(this.schedule);
     clearTimeout(this.retryReport);
+  }
+
+  private prepare() {
+    this.clearTimers();
     this.running = this.waiting = this.finished = this.interrupted = false;
-    this.requested = null;
+    this.requested = false;
     this.last = -1;
     if (!this.media || !this.active) return;
     this.media.video.pause();
@@ -301,7 +305,7 @@ export class Receiver {
     clearTimeout(this.schedule);
     if (
       !this.active ||
-      this.requested !== null ||
+      this.requested ||
       !this.media ||
       this.offset === null ||
       this.plan.mode !== "play" ||
@@ -324,15 +328,15 @@ export class Receiver {
     // A missed timer can require a seek. Time only the motion from its
     // new target, never the distance skipped or a failed play attempt.
     if (video.playbackRate === 1 && !this.interrupted) this.measure(this.startDelay, 1);
-    this.requested = performance.now();
+    this.requested = true;
     const attempt = async () => {
       try {
         await video.play();
       } catch (error) {
-        if (video !== this.media?.video || this.plan.revision !== revision || this.requested === null) return;
+        if (video !== this.media?.video || this.plan.revision !== revision || !this.requested) return;
         clearInterval(this.observation);
         if (error instanceof DOMException && error.name === "AbortError") {
-          this.requested = null;
+          this.requested = false;
           // A media reload interrupts play. Let its own error handler
           // retry a failed stream, and allow one restart without an event.
           if (video.error) return;
@@ -352,7 +356,7 @@ export class Receiver {
           // The hidden replacement has no button to press.
           if (this.staged) return this.fail();
           this.blocked = true;
-          this.requested = null;
+          this.requested = false;
           this.changed();
           this.report();
           return;
@@ -422,8 +426,7 @@ export class Receiver {
 
   end(playback: string) {
     if (!this.running || playback !== this.playback) return;
-    clearInterval(this.observation);
-    clearInterval(this.correction);
+    this.stopMeasurements();
     this.finished = true;
     this.report();
   }
@@ -491,7 +494,7 @@ export class Receiver {
   }
 
   held() {
-    return this.plan.mode !== "play" || this.requested === null;
+    return this.plan.mode !== "play" || !this.requested;
   }
 
   close(preserve = false) {
@@ -499,8 +502,7 @@ export class Receiver {
     this.closed = true;
     this.detach?.(preserve);
     clearInterval(this.heartbeat);
-    clearTimeout(this.schedule);
-    clearTimeout(this.retryReport);
+    this.clearTimers();
     this.stopClock();
   }
 }

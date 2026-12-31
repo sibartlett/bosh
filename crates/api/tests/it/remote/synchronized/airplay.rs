@@ -505,19 +505,20 @@ async fn measure_room_spread() {
                     }
                     let mut positions = vec![];
                     if let Some(web) = &mut browser {
-                        if tick < 5 || now < web.plan["at_ms"].as_i64().unwrap() {
+                        if tick < 5 {
+                            continue;
+                        }
+                        let release = web.plan["at_ms"].as_i64().unwrap();
+                        if now < release {
                             continue;
                         }
                         if web_position == 0 {
-                            web_position = (web.plan["position_ms"].as_i64().unwrap() + now
-                                - web.plan["at_ms"].as_i64().unwrap()
-                                - 35)
-                                * 1000;
+                            web_position = (web.plan["position_ms"].as_i64().unwrap() + now - release - 35) * 1000;
                         } else {
                             web_position += web_rate * 100;
                         }
                         // Release needn't fall exactly on a 100 ms tick.
-                        let elapsed = (now - web.plan["at_ms"].as_i64().unwrap()) / 100;
+                        let elapsed = (now - release) / 100;
                         let extra = burst && (elapsed == 3 || elapsed == 5 || (web_rate != 1000 && elapsed % 2 == 1));
                         if tick % 10 == 0 || extra {
                             web.read_at_rate("playing", now, web_position / 1000, web_rate).await;

@@ -187,7 +187,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         Ok(())
     }
 
-    async fn seek(&mut self, position: i64) -> io::Result<()> {
+    async fn seek(&mut self, position: i64, kind: Start) -> io::Result<()> {
         let next = self.session.replace_item(&self.item, &self.url, position).await?;
         if self.retired.len() == 8 {
             self.retired.pop_front();
@@ -195,7 +195,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         self.retired.push_back(std::mem::replace(&mut self.item, next));
         self.ready = false;
         self.position = position;
-        self.release.kind = Start::Seek;
+        self.release.kind = kind;
         self.sought = true;
         self.speed(0).await
     }
@@ -221,7 +221,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         }
         let held = self.ready && (self.position - plan.position_ms).abs() <= 250;
         if !held && self.position != plan.position_ms {
-            self.seek(plan.position_ms).await?;
+            self.seek(plan.position_ms, Start::Seek).await?;
         }
         self.ready = held && plan.mode == SyncMode::Play;
         self.last = None;
@@ -255,8 +255,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
                 }
                 self.retries += 1;
                 self.lead = now - plan.at_ms + (now - self.changed).max(500) + 100;
-                self.seek(plan.position_ms.saturating_add(self.lead)).await?;
-                self.release.kind = Start::Retry;
+                self.seek(plan.position_ms.saturating_add(self.lead), Start::Retry).await?;
                 return Ok(None);
             }
             self.release.samples.clear();
@@ -351,8 +350,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
                 && !self.sought
                 && told.position_ms.is_some_and(|p| p.abs_diff(plan.position_ms.saturating_add(self.lead)) > 250)
             {
-                self.seek(plan.position_ms.saturating_add(self.lead)).await?;
-                self.release.kind = Start::Retry;
+                self.seek(plan.position_ms.saturating_add(self.lead), Start::Retry).await?;
                 return Ok(None);
             }
             return self.measure(plan, told, ready, start + (end - start) / 2);
@@ -381,10 +379,6 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         }
         let previous = self.last;
         let stalled = at - self.changed > 1500;
-        // Include time for slow polls in the shared lead. Keep the
-        // same 40 ms acceptance limit even on a variable connection.
-        let delay = self.release.delay(at) + self.release.timing.history().network.slowest(at).min(1000);
-        let delay = delay as u32;
         let buffering = told.state == Some(State::Buffering);
         if buffering || !ready || position.is_none() || rate != Some(self.rate) {
             if buffering {
@@ -415,7 +409,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
                     position: self.position,
                     rate: rate.unwrap_or(0),
                     state: SyncState::Buffering,
-                    delay,
+                    delay: 0,
                 }));
             }
             return Ok(None);
@@ -424,7 +418,6 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         let Some(position) = position else { return Ok(None) };
         let rate = self.rate;
         self.position = position;
-        let sample = |state| Some(Sample { at, position, rate, state, delay });
         self.last = Some((at, position));
         if self.rate == 0 {
             if position.abs_diff(plan.position_ms.saturating_add(self.lead)) > 250 {
@@ -438,7 +431,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
                 self.last_good = at;
                 self.release.frozen = position - self.lead;
                 if plan.mode != SyncMode::Play {
-                    return Ok(sample(SyncState::Ready));
+                    // Reserve time for slow polls without relaxing the 40 ms limit.
+                    let delay = self.release.delay(at) + self.release.timing.history().network.slowest(at).min(1000);
+                    return Ok(Some(Sample { at, position, rate, state: SyncState::Ready, delay: delay as u32 }));
                 }
             }
             return Ok(None);
@@ -480,7 +475,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         }
         if self.moving < 2 {
             if self.started && stalled && previous.is_some_and(|(t, p)| at > t && position == p) {
-                return Ok(sample(SyncState::Buffering));
+                return Ok(Some(Sample { at, position, rate, state: SyncState::Buffering, delay: 0 }));
             }
             return Ok(None);
         }

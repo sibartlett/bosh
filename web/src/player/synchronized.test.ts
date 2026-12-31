@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { forgetTakenUp, takeUp } from "../askedAs";
+import { timingFor } from "./receiverTiming";
 import type { components } from "../schema";
 import { sampleOffset } from "./serverClock";
 import { Receiver, type Instruction } from "./synchronized";
@@ -7,6 +9,7 @@ beforeEach(() => {
   vi.useFakeTimers();
 });
 afterEach(() => {
+  forgetTakenUp();
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
@@ -223,9 +226,7 @@ test("measure motion after playing and reuse only this tab's reliable release de
   next.receiver.close();
 });
 
-test("a noisy delay retires, network variation still reserves time, and the tab forgets old profiles", async () => {
-  const { timingFor } = await import("./receiverTiming");
-  const { takeUp } = await import("../askedAs");
+test("a noisy delay retires, network variation still reserves time, and the tab forgets old profiles", () => {
   const first = timingFor("first");
   first.seek.record(55);
   first.network.record(5);
@@ -247,13 +248,11 @@ test("a noisy delay retires, network variation still reserves time, and the tab 
   expect(timingFor("first").startup.estimate()).toBeUndefined();
 });
 
-test("a stall interrupts the timing observation", async () => {
-  const { timingFor } = await import("./receiverTiming");
-  timingFor("another");
+test("a stall interrupts the timing observation", () => {
   const screen = player();
   screen.update({ mode: "play", revision: 2, at_ms: 1500 });
   vi.advanceTimersByTime(500);
-  screen.video.dispatchEvent(new Event("waiting"));
+  screen.emit("waiting");
   for (const advance of [58, 158, 258]) {
     screen.video.currentTime = (1234 + advance) / 1000;
     vi.advanceTimersByTime(100);

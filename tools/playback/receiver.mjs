@@ -4,10 +4,7 @@ import Hls from "../../web/node_modules/hls.js";
 import { setApiTransport } from "../../web/src/api";
 import { Receiver } from "../../web/src/player/synchronized";
 
-setApiTransport((req) => {
-  req.headers.set("X-Requested-With", "web");
-  return fetch(req);
-});
+setApiTransport((req) => fetch(req));
 
 window.openPlayer = ({ work, convert, stall }) =>
   new Promise((resolve, reject) => {
