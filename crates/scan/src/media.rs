@@ -15,7 +15,7 @@ use crate::names::{self, ExtraKind};
 /// Video files a movie or show library keeps.
 const VIDEO_EXTENSIONS: &[&str] = &[
     "mkv", "mp4", "m4v", "avi", "mov", "wmv", "ts", "m2ts", "mts", "webm", "flv", "mpg", "mpeg", "ogv", "3gp", "divx",
-    "asf",
+    "asf", "rmvb", "f4v",
 ];
 
 /// Folders a NAS, a disk or a tool keeps for itself (lower case).
@@ -249,6 +249,9 @@ mod tests {
     fn videos_are_kept_and_the_rest_left_out() {
         assert_eq!(kept("Heat (1995)/Heat (1995).mkv"), Some(Found::Movie));
         assert_eq!(kept("Heat (1995)/Heat (1995).MP4"), Some(Found::Movie));
+        assert_eq!(kept("Heat (1995)/Heat (1995).RMVB"), Some(Found::Movie));
+        assert_eq!(kept("Heat (1995)/Heat (1995).f4v"), Some(Found::Movie));
+        assert_eq!(kept("Heat (1995)/Heat (1995).iso"), None);
         assert_eq!(kept("Heat (1995)/Heat (1995).nfo"), None);
         assert_eq!(kept("Heat (1995)/poster.jpg"), None);
         assert_eq!(kept("Heat (1995)/Heat (1995).mkv.part"), None);

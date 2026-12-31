@@ -11,7 +11,7 @@ Bosh looks for these filename extensions in movie and TV libraries.
 
 - `.mkv`, `.mp4`, `.m4v`, `.mov`, `.webm`
 - `.ts`, `.m2ts`, `.mts`, `.mpg`, `.mpeg`
-- `.avi`, `.wmv`, `.asf`, `.flv`, `.ogv`, `.3gp`, `.divx`
+- `.avi`, `.wmv`, `.asf`, `.flv`, `.f4v`, `.ogv`, `.3gp`, `.divx`, `.rmvb`
 
 The extension tells Bosh which files to inspect. Bosh then uses FFprobe
 to read the video, sound and subtitle tracks. Changing a filename from

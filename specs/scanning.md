@@ -620,7 +620,7 @@ files as it skips any file that isn't media.
 
 - **Reading it**: the first non-empty line, at most 4 KiB, is the address:
   `http://` or `https://`, or a path inside one of the library's own
-  locations. Kodi's headers after a `|` (`|User-Agent=…&Referer=…`) are
+  locations to a file whose extension a scan keeps. Kodi's headers after a `|` (`|User-Agent=…&Referer=…`) are
   kept, at most 8 of them, each at most 1 KiB. Anything else (`file:`,
   `smb:`, a path outside the library, more than 4 KiB) is refused, and the
   file is listed in the library's files with problems ([Errors](#errors)).
