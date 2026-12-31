@@ -5,12 +5,6 @@ use playback::ClientKind;
 const GROUP: Uuid = Uuid::from_u128(800);
 const RECEIVERS: [Uuid; 3] = [TV, PHONE, LAPTOP];
 
-async fn capacity(p: &Playback, n: u32) {
-    p.set_settings(playback::Settings { streams: Some(n), video_conversions: Some(n), ..Default::default() })
-        .await
-        .unwrap();
-}
-
 #[tokio::test]
 async fn three_receivers_share_one_job_at_capacity_and_leave_independently() {
     let fake = Fake { max_jobs: 1, ..Fake::new(TOKEN) };
@@ -514,9 +508,20 @@ async fn a_solo_quality_switch_keeps_the_playing_stream_until_confirmation() {
     let next = p.play(who, request).await.unwrap();
     assert_eq!(s.body(&old, "2.ts").await.unwrap(), "segment 2.ts");
     assert_eq!(p.conversions_now(), (2, 2));
+    // A different device can replace the new stream, but the original
+    // still needs the only slot until the switch is confirmed.
+    let takeover = || PlayRequest { replaces: Some(next.session), keep_previous: true, ..s.request(one_size()) };
+    assert!(matches!(
+        p.play(sam_on(PHONE), takeover()).await,
+        Err(PlayError::LimitReached { limit: Limit::VideoConversions, sessions }) if sessions == [old.session]
+    ));
+    assert_eq!(s.body(&old, "3.ts").await.unwrap(), "segment 3.ts");
     s.report(who, &next, 1000, PlayState::Playing).await.unwrap();
     assert!(p.stream(&old.key, "3.ts").await.is_err());
     assert_eq!(p.conversions_now(), (1, 1));
+    let moved = p.play(sam_on(PHONE), takeover()).await.unwrap();
+    assert_eq!(s.body(&moved, "0.ts").await.unwrap(), "segment 0.ts");
+    assert!(matches!(p.stream(&next.key, "0.ts").await, Err(StreamError::Gone)));
 }
 
 #[tokio::test]

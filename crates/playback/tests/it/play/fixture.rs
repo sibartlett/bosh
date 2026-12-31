@@ -108,3 +108,9 @@ pub(super) async fn start_player(p: &Playback, who: Who, request: &PlayRequest, 
     assert!(p.started_player(ticket, Some(played.session)));
     played
 }
+
+pub(super) async fn capacity(p: &Playback, n: u32) {
+    p.set_settings(playback::Settings { streams: Some(n), video_conversions: Some(n), ..Default::default() })
+        .await
+        .unwrap();
+}

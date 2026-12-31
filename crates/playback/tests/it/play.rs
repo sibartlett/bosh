@@ -51,7 +51,7 @@ pub(crate) struct Setup {
 
 mod fixture;
 pub(crate) use fixture::setup;
-use fixture::{setup_files, setup_with, start_player};
+use fixture::{capacity, setup_files, setup_with, start_player};
 
 /// A player that plays the file as it is.
 fn plays_it_all() -> DeviceProfile {
@@ -886,6 +886,7 @@ async fn a_player_that_goes_black_between_streams_isnt_stepped() {
 #[tokio::test]
 async fn a_session_is_kept_only_on_its_own_device_and_gives_its_automatic_on() {
     let s = setup(Some(Fake::new(TOKEN))).await;
+    capacity(&s.playback, 2).await;
     let who = sam_on(PHONE);
     let first = s.playback.play(who, s.at(one_size(), Some(Quality::Auto))).await.unwrap();
     s.later(30);
@@ -912,10 +913,9 @@ async fn a_session_is_kept_only_on_its_own_device_and_gives_its_automatic_on() {
     assert_eq!(change.quality, Some(QualityId::M2));
     let fourth = s.playback.play(who, step(first.session)).await.unwrap();
     assert_eq!(fourth.quality.playing, Some(QualityId::M2));
-    let third = fourth;
-    // Taken over on another device: none is kept.
-    s.playback.play(sam_on(TV), step(third.session)).await.unwrap();
-    assert!(matches!(s.playback.stream(&third.key, "0.ts").await, Err(StreamError::Gone)));
+    // The TV takes over the fourth while the first still occupies a slot.
+    s.playback.play(sam_on(TV), step(fourth.session)).await.unwrap();
+    assert!(matches!(s.playback.stream(&fourth.key, "0.ts").await, Err(StreamError::Gone)));
 }
 
 #[tokio::test]
