@@ -1455,11 +1455,29 @@ impl JobManager {
             let output = tokio::time::timeout(STILL_WAIT, cmd.output()).await.ok()?.ok()?;
             output.status.success().then_some(output.stdout)
         };
-        run(&mut cmd).await?;
+        // Where the film ends, its frames may last less long than there.
+        let room = async {
+            // (In MPEG-TS it is decoded as it is shown.)
+            plan.held_from.filter(|_| plan.segment_format == SegmentFormat::Fmp4)?;
+            let start = media.start_ms.unwrap_or(0);
+            let (from, until) = (start + (ends - 1_000).max(0), start + ends + 1_000);
+            let mut look = self.ff.probe_command();
+            look.args(["-v", "error", "-of", "json", "-show_entries"])
+                .arg("packet=stream_index,pts_time,dts_time,duration_time")
+                // (Of every stream: with one selected, ffprobe reads on until
+                // that one gets there, past its end to the file's.)
+                .args(["-read_intervals", &format!("{}%{}", secs(from), secs(until))])
+                .args(input_options(input))
+                .arg(input_arg(input));
+            room_after(&run(&mut look).await?, stream)
+        };
+        let (copied, room) = tokio::join!(run(&mut cmd), room);
+        copied?;
         if tokio::fs::metadata(&path).await.ok()?.len() > MAX_STILL {
             return None;
         }
-        let delay_ms = decode_delay(&run(&mut look).await?, plan.held_from.is_some())?;
+        let stays = plan.held_from.map(|_| room.unwrap_or(f64::INFINITY));
+        let delay_ms = decode_delay(&run(&mut look).await?, stays)?;
         let list = dir.join("stills");
         tokio::fs::write(&list, plan.stills_list().unwrap_or_default()).await.ok()?;
         Some((list, delay_ms))
@@ -4363,10 +4381,11 @@ fn ends_unread(media: &MediaInfo, input: &Path) -> bool {
 /// How long before it is shown FFmpeg takes a keyframe to be decoded (ms),
 /// from what ffprobe says of it: as the file says, or as long as as many
 /// frames last as the video is out of order. One that `stays` after the
-/// film's last frame, at most that long: a keyframe that frames before it
-/// refer to is decoded longer before, which would be before that last frame.
-/// `None` when it says nothing.
-fn decode_delay(probed: &[u8], stays: bool) -> Option<i64> {
+/// film's last frame has only so long ([`room_after`]) and that many frames:
+/// a keyframe that frames before it refer to, or whose neighbors last longer
+/// than the last frames, is decoded longer before. `None` when it says
+/// nothing.
+fn decode_delay(probed: &[u8], stays: Option<f64>) -> Option<i64> {
     let said: serde_json::Value = serde_json::from_slice(probed).ok()?;
     let time = |key: &str| said["packets"][0][key].as_str()?.parse::<f64>().ok();
     let (shown, stream) = (time("pts_time")?, &said["streams"][0]);
@@ -4375,12 +4394,26 @@ fn decode_delay(probed: &[u8], stays: bool) -> Option<i64> {
     let lasts = time("duration_time").filter(|lasts| *lasts > 0.0);
     let lasts = lasts.or_else(|| parse_rate(stream["r_frame_rate"].as_str()).map(|rate| 1.0 / rate));
     let reordered = frames * lasts.unwrap_or(0.0);
-    let delay = match time("dts_time").map(|decoded| shown - decoded) {
-        Some(delay) if stays => delay.min(reordered),
-        Some(delay) => delay,
-        None => reordered,
-    };
+    let delay = time("dts_time").map_or(reordered, |decoded| shown - decoded);
+    let delay = stays.map_or(delay, |room| delay.min(reordered).min(room));
     Some((delay.clamp(0.0, 10.0) * 1000.0).round() as i64)
+}
+
+/// How long there is from when the last frame of `stream` has been decoded
+/// to when the last shown ends (s), from what ffprobe says of its last
+/// packets.
+fn room_after(probed: &[u8], stream: i64) -> Option<f64> {
+    let said: serde_json::Value = serde_json::from_slice(probed).ok()?;
+    let packets = said["packets"].as_array()?.iter().filter(|packet| packet["stream_index"] == stream);
+    let (mut decoded, mut shown) = (None, None);
+    for packet in packets {
+        let time = |key: &str| packet[key].as_str()?.parse::<f64>().ok();
+        let lasts = time("duration_time").unwrap_or(0.0);
+        for (last, at) in [(&mut decoded, time("dts_time")), (&mut shown, time("pts_time"))] {
+            *last = at.map(|at| at + lasts).into_iter().chain(*last).reduce(f64::max);
+        }
+    }
+    Some((shown? - decoded?).max(0.0))
 }
 
 /// Whether a line FFmpeg logged as an error is one, where it ended without
@@ -8212,20 +8245,32 @@ mod tests {
             let packet = format!(r#"{{"pts_time":"10.000000"{decoded},"duration_time":"0.041708"}}"#);
             format!(r#"{{"packets":[{packet}],"streams":[{{"has_b_frames":{frames},"r_frame_rate":"24000/1001"}}]}}"#)
         };
+        let film = Some(2.0 * 1001.0 / 24_000.0);
         let open = said(r#","dts_time":"9.833167""#, 2);
-        assert_eq!((decode_delay(open.as_bytes(), false), decode_delay(open.as_bytes(), true)), (Some(167), Some(83)));
+        assert_eq!((decode_delay(open.as_bytes(), None), decode_delay(open.as_bytes(), film)), (Some(167), Some(83)));
         let closed = said(r#","dts_time":"9.916583""#, 2);
         assert_eq!(
-            (decode_delay(closed.as_bytes(), false), decode_delay(closed.as_bytes(), true)),
+            (decode_delay(closed.as_bytes(), None), decode_delay(closed.as_bytes(), film)),
             (Some(83), Some(83))
         );
         // Matroska doesn't say.
         let unsaid = said("", 1);
         assert_eq!(
-            (decode_delay(unsaid.as_bytes(), false), decode_delay(unsaid.as_bytes(), true)),
+            (decode_delay(unsaid.as_bytes(), None), decode_delay(unsaid.as_bytes(), film)),
             (Some(42), Some(42))
         );
-        assert_eq!(decode_delay(b"{}", true), None);
+        assert_eq!(decode_delay(b"{}", film), None);
+        // The film's last frames, as they are decoded, and its sound.
+        let packet = |stream: i64, shown: &str, decoded: &str| serde_json::json!({"stream_index": stream, "pts_time": shown, "dts_time": decoded, "duration_time": "0.04"});
+        let last =
+            [packet(0, "9.96", "9.84"), packet(0, "9.88", "9.88"), packet(0, "9.92", "9.92"), packet(1, "12", "12")];
+        let last = serde_json::json!({ "packets": last }).to_string();
+        assert!((room_after(last.as_bytes(), 0).unwrap() - 0.04).abs() < 1e-6);
+        assert_eq!((room_after(last.as_bytes(), 2), room_after(b"{}", 0)), (None, None));
+        // One that lasts longer than the film's last frames.
+        let long = said(r#","dts_time":"9.833167""#, 2).replace("0.041708", "0.400000");
+        assert_eq!((decode_delay(long.as_bytes(), None), decode_delay(long.as_bytes(), film)), (Some(167), Some(83)));
+        assert_eq!(decode_delay(long.as_bytes(), Some(f64::INFINITY)), Some(167), "the last frames aren't known");
     }
 
     /// Makes `input` from test pictures of `size` at `rate` and a tone, for
@@ -8243,11 +8288,10 @@ mod tests {
         assert!(made.success());
     }
 
-    /// Makes every segment of a copy of `input`, `picture` seconds of it, in
-    /// fMP4 with the init of a process that starts `at` that much of its
-    /// segments: every frame is at its time, and none is decoded before the
-    /// last.
-    async fn plays_with_the_init_made_at(jobs: &Arc<JobManager>, input: &Path, picture: f64, at: f64) {
+    /// Makes every segment of a copy of `input` in fMP4 with the init of a
+    /// process that starts `at` that much of its segments, and gives its
+    /// picture's packets: none is decoded before the last.
+    async fn copied_with_the_init_made_at(jobs: &Arc<JobManager>, input: &Path, at: f64) -> Vec<[f64; 3]> {
         let what = format!("{}, from {at}", input.display());
         let created = jobs.create(fmp4_request(input, VideoMode::Copy)).await.unwrap();
         assert!(created.video.as_ref().is_some_and(|v| v.mode == VideoMode::Copy), "{what}: {:?}", created.warnings);
@@ -8264,11 +8308,17 @@ mod tests {
         assert_eq!(job.status().last_error, None, "{what}");
         assert_eq!(std::fs::read(job.init_path()).unwrap(), init, "{what}: the init players have");
         let packets = packets(&job.dir, &segments, "v");
-        let hole = longest_hole(packets.clone(), 0.0, picture);
-        assert!(hole.0 < 0.03, "{what}: {hole:?} without a picture");
         let back = goes_back(&packets);
         assert!(back.0 < 0.001, "{what}: goes back by {back:?}");
         jobs.remove(&created.id).await;
+        packets
+    }
+
+    /// The same, of a film with a picture for `picture` seconds: every frame
+    /// is at its time.
+    async fn plays_with_the_init_made_at(jobs: &Arc<JobManager>, input: &Path, picture: f64, at: f64) {
+        let hole = longest_hole(copied_with_the_init_made_at(jobs, input, at).await, 0.0, picture);
+        assert!(hole.0 < 0.03, "{}, from {at}: {hole:?} without a picture", input.display());
     }
 
     /// A film's first keyframe is often decoded less long before it is shown
@@ -8295,19 +8345,49 @@ mod tests {
         }
     }
 
-    /// The init is the same however late a process starts: FFmpeg 9 counts a
-    /// film's length in a unit fine enough for all its tracks unless told
-    /// otherwise, and past 2³¹ of them writes longer boxes. That is 23
-    /// minutes into a usual copy; this one's odd timescale makes it 28 s.
-    /// Needs FFmpeg (skipped otherwise).
+    /// The init goes with every other however late a process starts. FFmpeg 9
+    /// counts a film's length in a unit fine enough for all its tracks unless
+    /// told otherwise, and past 2³¹ of them writes longer boxes. That is 23
+    /// minutes into a usual copy; the first one's odd timescale makes it
+    /// 28 s. It does the same with a track's own unit, which the second's
+    /// very fine timescale makes 21 s. Needs FFmpeg (skipped otherwise).
     #[tokio::test(flavor = "multi_thread")]
     async fn copied_fmp4_plays_late_in_a_film_with_the_init_kept() {
         let dir = crate::testing::tempdir();
         let Some((_, jobs)) = with_ffmpeg(dir.path(), "160x90") else { return };
-        let input = dir.path().join("fine.mp4");
-        let made = [&X264[..], &["-video_track_timescale", "40025", "-c:a", "aac"]].concat();
-        encode(&input, ("160x90", "25"), 40, 40, &made);
-        plays_with_the_init_made_at(&jobs, &input, 40.0, 1.0).await;
+        for timescale in ["40025", "100000000"] {
+            let input = dir.path().join(format!("fine{timescale}.mp4"));
+            let made = [&X264[..], &["-video_track_timescale", timescale, "-c:a", "aac"]].concat();
+            encode(&input, ("160x90", "25"), 40, 40, &made);
+            plays_with_the_init_made_at(&jobs, &input, 40.0, 1.0).await;
+        }
+    }
+
+    /// A picture whose last frames are shorter than its last keyframe, or
+    /// than most of the film's, stays after those, not among them. Needs
+    /// FFmpeg (skipped otherwise).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_picture_of_a_variable_frame_rate_stays_after_its_last_frame() {
+        let dir = crate::testing::tempdir();
+        let Some((_, jobs)) = with_ffmpeg(dir.path(), "160x90") else { return };
+        // Every tenth frame of 25 a second, but for the last 15; and 25 a
+        // second, then 50.
+        let films = [
+            ("few", "25", 10, "select=gte(t\\,9.4)+not(mod(n\\,10))", "4,8"),
+            ("slow", "50", 20, "select=gte(t\\,12)+not(mod(n\\,2))", "4,8"),
+        ];
+        for (name, rate, picture, frames, keyframes) in films {
+            for kind in ["mp4", "mkv"] {
+                let input = dir.path().join(format!("{name}.{kind}"));
+                let made =
+                    ["-vf", frames, "-fps_mode", "vfr", "-g", "1000", "-force_key_frames", keyframes, "-c:a", "aac"];
+                encode(&input, ("160x90", rate), picture, picture + 6, &[&X264[..], &made].concat());
+                for at in [0.0, 1.0] {
+                    let packets = copied_with_the_init_made_at(&jobs, &input, at).await;
+                    assert!(packets.iter().any(|p| p[0] > f64::from(picture) + 4.0), "it stays: {packets:?}");
+                }
+            }
+        }
     }
 
     /// A film whose picture and sound end apart, and whose file says it is
@@ -8431,6 +8511,15 @@ mod tests {
             let left = if sound == transcoder_api::AudioMode::Copy && heard == 21 { 5.1 } else { 0.0 };
             let hole = longest_hole(packets(&job.dir, &segments, "a"), start, start + film);
             assert!(hole.0 < turn + left, "{what}: {hole:?} without sound");
+            if (format, video) == (SegmentFormat::Fmp4, VideoMode::Copy) {
+                // Chrome's own player shows a film as much later as its sound
+                // starts before its picture where it seeks to. Seeking back,
+                // it lets go of what starts before the film's end, and stops
+                // at an error when it is left with a keyframe.
+                // (`packets` has just put the segments one after another.)
+                let keyframe = *crate::testing::ffprobe_keyframes(&job.dir.join("whole")).last().unwrap();
+                assert!(created.duration_ms - keyframe > 250, "{what}: a keyframe at {keyframe} ms, up to {film} s");
+            }
             // From the end of the shorter on, as little as elsewhere.
             let init = segments.len() - (last + 1) as usize;
             segments.drain(init..init + shorter as usize);
@@ -8931,7 +9020,9 @@ mod tests {
                 let segment = jobs.segment(&job, n).await.unwrap();
                 let parts = if format == SegmentFormat::Fmp4 { vec![job.init_path(), segment] } else { vec![segment] };
                 let pictures = packets(dir.path(), &parts, "v").len();
-                assert!(pictures >= 3, "{}, segment {n}: {pictures} pictures", input.display());
+                // One a second, and in MPEG-TS more at its end.
+                let least = if format == SegmentFormat::Fmp4 { 2 } else { 3 };
+                assert!(pictures >= least, "{}, segment {n}: {pictures} pictures", input.display());
                 sound += packets(dir.path(), &parts, "a").len();
             }
             // Of 12 s, but for what the one before the first of them holds:

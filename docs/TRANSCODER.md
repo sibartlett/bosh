@@ -945,14 +945,23 @@ without end.
   while the sound goes on. A segment ends right where the picture does, and
   processes from there on read the sound alone. A converted picture repeats
   its last frame (`tpad`), decoded, tone mapped and encoded as those before
-  it. A copied one repeats its last keyframe, which is copied into the job's
-  folder with the job (as a `concat` list, so that it is read as it is shown,
-  and `setts`): once a second, and twice right before each segment's end, as
-  MPEG-TS doesn't say how long a frame is shown. It is decoded no longer before
-  it is shown than the film's frames are out of order, so that none is decoded
-  before the film's last. Chrome's own player stops at
-  so few frames in MPEG-TS, so the server asks for fMP4 there wherever the
-  player takes it.
+  it. MPEG-TS is read for that frame from between two keyframes, where a GPU's
+  decoder may fail at most of what it reads, so FFmpeg doesn't give up on
+  errors there (`-max_error_rate 1`). A copied one repeats its last keyframe,
+  which is copied into the job's folder with the job (as a `concat` list, so
+  that it is read as it is shown, and `setts`):
+  - It is shown again once a second. In MPEG-TS, which doesn't say how long a
+    frame is shown, it is also twice right before each segment's end.
+  - It is decoded no longer before it is shown than the film's frames are out
+    of order, and not before the film's last frame has been, by the times of
+    the film's last packets: frames can last longer around the keyframe than
+    at the end.
+  - Chrome's own player stops at so few frames in MPEG-TS, so the server asks
+    for fMP4 there wherever the player takes it. After a seek that player can
+    show a film a few frames late, as much as the sound starts before the
+    picture there. Seeking back, it clears only what starts before the
+    playlist's end, and stops with a parse error if a keyframe is left. So
+    fMP4 has none right before the end.
 - **The sound ends first**: silence follows, of the source's rate and channels
   (`anullsrc`, and `apad` in the segment where it ends). Copied sound can't go
   on as silence. If it ends more than 10 s before the picture, all of it is
@@ -1072,6 +1081,9 @@ Apple's players take HEVC, HDR and Dolby Vision this way, and not in MPEG-TS.
   byte for byte but for three things:
   - The bitrates FFmpeg notes down for copied tracks, which it guesses from
     the packets it has read. No player decodes by them.
+  - How long the tracks' media headers (`mdhd`) are. FFmpeg writes a longer one
+    past 2³¹ of a track's units: 3½ minutes in at 10,000,000 a second. Its
+    timescale and language must be the same.
   - How long the picture is decoded before it is shown (its edit list), which
     FFmpeg takes from the first keyframe a process reads. In a copied MP4 or
     MOV file it can differ from one keyframe to the next. The fragments of a
@@ -1081,9 +1093,6 @@ Apple's players take HEVC, HDR and Dolby Vision this way, and not in MPEG-TS.
 
   A process that writes another init fails, and `init.mp4` stays as it was;
   failing twice at the same segment returns the error. Processes started
-  - How long the tracks' media headers (`mdhd`) are. FFmpeg writes a longer one
-    past 2³¹ of a track's units: 3½ minutes in at 10,000,000 a second. Its
-    timescale and language must be the same.
   anywhere with the same encoder and settings write the same init.
   `-movie_timescale 1000` is part of that: FFmpeg 9 otherwise counts the
   film's length in a unit so fine that processes late in a film write longer
