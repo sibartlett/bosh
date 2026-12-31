@@ -4457,7 +4457,8 @@ pub(crate) fn fmp4_init(plan: &Plan, media: &MediaInfo, ftyp: &[u8], moov: &[u8]
 
 /// A fragment as its segment gets it ([`prepare_fragment`]).
 pub(crate) struct Prepared {
-    /// The fragment written anew, when anything changed.
+    /// The fragment written anew, when this changed anything: one moved
+    /// before ([`Fragment::move_video`]) is still to be written.
     pub bytes: Option<Vec<u8>>,
     /// What the Dolby Vision and HDR10+ edits did.
     pub edited: Option<Edited>,
@@ -4595,10 +4596,7 @@ async fn read_fragments(
                 if later != 0 && !fragment.move_video(init, later, &mut earliest) {
                     break Some("a fragment of its fMP4 output couldn't be moved to the init segment kept".into());
                 }
-                let mut prepared = prepare_fragment(&job.plan, init, &mut fragment);
-                if later != 0 && prepared.bytes.is_none() {
-                    prepared.bytes = Some(fragment.to_bytes());
-                }
+                let prepared = prepare_fragment(&job.plan, init, &mut fragment);
                 if let Some(edited) = &prepared.edited {
                     tracing::trace!(job = %job.id, "a fragment edited: {edited:?}");
                 }
@@ -4646,6 +4644,7 @@ async fn read_fragments(
                     tracing::debug!(job = %job.id, "a fragment of segment {k} after a later one: left out");
                     continue;
                 }
+                let rewritten = rewritten.or_else(|| (later != 0).then(|| fragment.to_bytes()));
                 let bytes = rewritten.as_deref().unwrap_or(&fragment.bytes);
                 if let Some((n, _, file)) = open.as_mut()
                     && let Err(err) = file.write_all(bytes).await
