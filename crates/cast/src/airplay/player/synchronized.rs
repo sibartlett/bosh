@@ -165,19 +165,15 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         self.window = Some((live.first, live.origin_ms));
     }
 
-    fn item_url(&mut self) -> String {
+    fn prepare_item(&mut self, position: i64) -> (String, i64) {
         if let Some((first, origin)) = self.window {
             self.origin = origin;
-            format!("{}g{first}-{}.m3u8", self.url, uuid(&self.session.context))
+            let url = format!("{}g{first}-{}.m3u8", self.url, uuid(&self.session.context));
+            // Zero can select the receiver's own live edge.
+            (url, (position - origin).max(1))
         } else {
-            self.url.clone()
+            (self.url.clone(), position.max(0))
         }
-    }
-
-    fn item_position(&self, position: i64) -> i64 {
-        // AirPlay can interpret a zero start as the default live edge.
-        // Ask for the first millisecond of the window instead.
-        (position - self.origin).max(i64::from(self.window.is_some()))
     }
 
     pub async fn load(&mut self) -> io::Result<()> {
@@ -185,8 +181,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         // play a bit of the person's movie as a calibration signal.
         self.session.command(rate(0.995)).await?;
         self.session.command(rate(0.)).await?;
-        let url = self.item_url();
-        self.session.command(insert(&self.item, &url, Some(self.item_position(self.position)))).await?;
+        let (url, start) = self.prepare_item(self.position);
+        self.session.command(insert(&self.item, &url, Some(start))).await?;
         for command in properties(&self.item) {
             self.session.command(command).await?;
         }
@@ -217,8 +213,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
     }
 
     async fn seek(&mut self, position: i64, kind: Start) -> io::Result<()> {
-        let url = self.item_url();
-        let next = self.session.replace_item(&self.item, &url, self.item_position(position)).await?;
+        let (url, start) = self.prepare_item(position);
+        let next = self.session.replace_item(&self.item, &url, start).await?;
         if self.retired.len() == 8 {
             self.retired.pop_front();
         }
@@ -421,7 +417,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         // A live TV may report an empty buffer while the playhead
         // advances normally. Keep taking samples in that case. It still
         // takes two matching intervals below to establish playback.
-        let moving = self.last.zip(position).is_some_and(|((t, p), position)| {
+        let matched = position.filter(|_| rate == Some(self.rate));
+        let moving = previous.zip(matched).is_some_and(|((t, p), position)| {
             let dt = at - t;
             let advance = position - p;
             (45..=500).contains(&dt)
@@ -431,12 +428,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         let live_motion = self.window.is_some()
             && told.ready == Some(true)
             && self.rate > 0
-            && rate == Some(self.rate)
-            && position.is_some()
-            && (self.last.is_none() || moving);
+            && matched.is_some()
+            && (previous.is_none() || moving);
         let buffering = told.state == Some(State::Buffering) && !live_motion;
         let ready = ready || live_motion;
-        if buffering || !ready || position.is_none() || rate != Some(self.rate) {
+        let Some(position) = matched.filter(|_| !buffering && ready) else {
             if buffering {
                 self.switch = None;
                 self.release.samples.clear();
@@ -469,9 +465,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
                 }));
             }
             return Ok(None);
-        }
+        };
         self.mismatch = None;
-        let Some(position) = position else { return Ok(None) };
         let rate = self.rate;
         self.position = position;
         self.last = Some((at, position));
@@ -589,11 +584,13 @@ mod tests {
     async fn only_a_live_start_at_the_origin_needs_a_positive_position() {
         let (session, _, _) = super::super::tests::session();
         let mut tv = Transport::new(session, media(0));
-        assert_eq!(tv.item_position(0), 0);
+        assert_eq!(tv.prepare_item(0).1, 0);
         tv.window = Some((20, 40000));
-        tv.item_url();
-        assert_eq!(tv.item_position(40000), 1);
-        assert_eq!(tv.item_position(45300), 5300);
+        let (url, start) = tv.prepare_item(40000);
+        assert!(url.contains("g20-"));
+        assert_eq!(start, 1);
+        assert_eq!(tv.origin, 40000);
+        assert_eq!(tv.prepare_item(45300).1, 5300);
     }
 
     #[tokio::test]

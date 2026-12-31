@@ -1,7 +1,20 @@
 # Live TV startup on two Apple TVs, December 31, 2026
 
-Partial [CLI-36](../specs/hand-checks.md) check on `e2d7c80c0`. Start
-a live group with two paired Apple TVs and cold timing estimates.
+- **Commit** `e2d7c80c0` on `fix/live-airplay-start`
+- **Installed as** a local debug build with timing instrumentation
+- **Machine** Apple silicon Mac, macOS 27.2.1, M1 Max, 32 GB
+- **Media** synthetic live channel, no library or share
+- **Clients** two paired Apple TVs over AirPlay. The run did not record tvOS versions.
+
+| [CLI-36](../specs/hand-checks.md) · Synchronized playback in several rooms | Result | Notes |
+| --- | --- | --- |
+| Live startup | Pass | Both TVs loaded the first segment. |
+| Five minutes of playback | Pass | No group holds after release. |
+| Full 30-minute check | Not run | This trial covered startup and the first five minutes. |
+
+## Procedure
+
+Start a live group with two paired Apple TVs and cold timing estimates.
 Use a disposable server and account, one provider connection and a
 silent H.264 and AAC feed at 640 × 360, 25 fps, with one-second
 keyframes. The test build limited playback to the two receivers and

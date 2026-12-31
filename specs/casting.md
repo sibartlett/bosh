@@ -325,8 +325,9 @@ readiness or completion. A TV can report an empty live buffer while
 playing. Accept motion only after two consecutive intervals agree
 with the requested speed. A stationary playhead still signals a stall.
 The in-memory receiver verifies the binary commands with this timing
-model. Whether physical receivers honor these positions on rolling
-playlists remains a [hand check](hand-checks.md). A TV without usable
+model. In a [five-minute check](../bench-results/2026-12-31-live-airplay.md),
+both TVs loaded the first segment. Starts later in a rolling playlist
+remain a [hand check](hand-checks.md). A TV without usable
 timing cannot establish alignment. TV sound stays on the device.
 Check for another profile's cast or pending request before connecting
 and again when registering the TV. Leave that playback alone. Show the
