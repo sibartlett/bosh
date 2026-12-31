@@ -1735,6 +1735,10 @@ video encoding after all, matching players share that conversion.
   transcoder also limits running processes, including those started
   later by a seek. Keeping a different conversion running during a
   handoff still uses its slot.
+- When a player tries another copy and there is no room, a peer
+  may still be starting a copy the player already tried. Wait once
+  for those starts in the same group and queue entry to finish,
+  then check again for a matching conversion or a free slot.
 - With Automatic, two players may choose different sizes from the
   same stream. Each active size needs a conversion slot. If there is
   no room for another, that size is unavailable and the current one

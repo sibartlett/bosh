@@ -202,8 +202,9 @@ impl Playback {
                 continue;
             }
             // Considered, whether or not it starts.
+            let result = self.start(who, &work, &candidate, &request, binding, &tried).await;
             tried.push(candidate.copy.id);
-            match self.start(who, &work, &candidate, &request, binding).await {
+            match result {
                 Err(NotStarted::Limit(err)) => keep_first_limit(&mut no_stream, err),
                 Ok((mut started, adaptive, output)) => {
                     started.synchronized = binding;

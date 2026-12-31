@@ -437,6 +437,47 @@ async fn a_failed_shared_start_releases_the_slot_before_both_try_another_copy() 
 }
 
 #[tokio::test]
+async fn a_fallback_can_share_the_last_slot_when_a_peer_retries_the_bad_copy() {
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    let fake = Fake { hold_create: Some(gate.clone()), max_jobs: 1, ..Fake::new(TOKEN) };
+    let s = setup_files(Some(fake.clone()), &["Heat (1995) - unencodable.mkv"], &[]).await;
+    let older = s.older_mp4().await;
+    let p = &s.playback;
+    let play = async |device| {
+        let who = sam_on(device);
+        let ticket = p.reserve_player(GROUP, who, s.work, 0);
+        start_player(p, who, &s.request(browser()), ticket).await
+    };
+    let mut first = Box::pin(play(TV));
+    let mut second = Box::pin(play(PHONE));
+    let wait_for = async |n| {
+        while p.conversions_now().0 != n {
+            tokio::task::yield_now().await;
+        }
+    };
+    // Stop polling the first player while its bad copy fails. Let the
+    // second player claim the same slot before the first tries the fallback.
+    tokio::select! {
+        _ = &mut first => panic!("creation is blocked"),
+        _ = wait_for(1) => {}
+    }
+    gate.add_permits(1);
+    tokio::time::timeout(Duration::from_secs(5), wait_for(0)).await.unwrap();
+    tokio::select! {
+        _ = &mut second => panic!("creation is blocked"),
+        _ = wait_for(1) => {}
+    }
+    assert!(tokio::time::timeout(Duration::from_millis(100), &mut first).await.is_err());
+    gate.add_permits(3);
+    let (a, b) = tokio::join!(first, second);
+    for player in [a, b] {
+        assert_eq!(player.copy, older);
+        assert_eq!(s.body(&player, "0.ts").await.unwrap(), "segment 0.ts");
+    }
+    assert_eq!(fake.jobs.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn a_retry_at_capacity_preserves_the_original_until_the_switch_is_confirmed() {
     let s = setup(Some(Fake::new(TOKEN))).await;
     let p = &s.playback;

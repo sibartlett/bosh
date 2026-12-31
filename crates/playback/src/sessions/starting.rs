@@ -11,8 +11,8 @@ use uuid::Uuid;
 use super::candidates::Candidate;
 use super::synchronized::Binding;
 use super::{
-    FilePart, PartText, PlayError, PlayRequest, PlayState, Playback, Session, SessionPart, Shown, Stream, Unplayable,
-    Who,
+    FilePart, Limit, PartText, PlayError, PlayRequest, PlayState, Playback, Session, SessionPart, Shown, Stream,
+    Unplayable, Who,
 };
 use crate::decide::{Decision, Delivery};
 use crate::history::Record;
@@ -108,6 +108,7 @@ impl Playback {
         candidate: &Candidate<'_>,
         request: &PlayRequest,
         binding: Option<Binding>,
+        tried: &[Uuid],
     ) -> Result<(Session, bool, Option<StreamOut>), NotStarted> {
         let copy = candidate.copy;
         if copy.parts.is_empty() {
@@ -281,23 +282,34 @@ impl Playback {
                     let stream = plan.stream.as_ref().ok_or(NotStarted::NextCopy(Unplayable::PartPlaysAsItIs))?;
                     requests.push(Self::job_request(work, candidate, &parts[index], sidecars[index], media, stream)?);
                 }
-                self.wait_for_start(who).await;
+                self.wait_for_start(who, None).await;
+                let mut fallback = binding.filter(|_| !tried.is_empty());
                 let requests = std::sync::Arc::new(requests);
                 let mut share = binding;
                 let (jobs, made_parts) = loop {
-                    let (jobs, joined) = self
-                        .conversion(
-                            who,
-                            request.replaces,
-                            share,
-                            work.id,
-                            copy,
-                            decision.method,
-                            transcoder.clone(),
-                            requests.clone(),
-                            starting,
-                        )
-                        .map_err(NotStarted::Limit)?;
+                    let admission = self.conversion(
+                        who,
+                        request.replaces,
+                        share,
+                        work.id,
+                        copy,
+                        decision.method,
+                        transcoder.clone(),
+                        requests.clone(),
+                        starting,
+                    );
+                    // A peer may have started a copy we already tried just
+                    // before we asked for the last slot. Wait once for that
+                    // attempt, then recheck sharing and both limits.
+                    if matches!(
+                        admission,
+                        Err(PlayError::LimitReached { limit: Limit::VideoConversions | Limit::Conversions, .. })
+                    ) && let Some(b) = fallback.take()
+                    {
+                        self.wait_for_start(who, Some((b, tried))).await;
+                        continue;
+                    }
+                    let (jobs, joined) = admission.map_err(NotStarted::Limit)?;
                     let made_parts = jobs.created().await?;
                     // A copy without a keyframe index can come back encoded.
                     // Wait for that decision, but give true remuxes their own jobs.
@@ -310,7 +322,7 @@ impl Playback {
                 if !decision.method.converts_video() && jobs.video() {
                     let settings = self.settings();
                     let result = if !settings.convert_video {
-                        Err(PlayError::LimitReached { limit: super::Limit::NoVideoConversion, sessions: vec![] })
+                        Err(PlayError::LimitReached { limit: Limit::NoVideoConversion, sessions: vec![] })
                     } else if let Some(limits) = self.conversion_limits_with(settings) {
                         super::counts::conversions_limit(
                             &self.state(),

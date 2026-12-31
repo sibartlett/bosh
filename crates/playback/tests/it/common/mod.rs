@@ -329,11 +329,11 @@ async fn create_job(State(fake): State<Fake>, headers: HeaderMap, Json(request):
     if !fake.allows(&headers) {
         return error(StatusCode::UNAUTHORIZED, "unauthorized");
     }
-    if request.input.contains("broken") || request.input.contains("unencodable") {
-        return error(StatusCode::INTERNAL_SERVER_ERROR, "ffmpeg_failed");
-    }
     if let Some(gate) = &fake.hold_create {
         gate.acquire().await.unwrap().forget();
+    }
+    if request.input.contains("broken") || request.input.contains("unencodable") {
+        return error(StatusCode::INTERNAL_SERVER_ERROR, "ffmpeg_failed");
     }
     let mut jobs = fake.jobs.lock().unwrap();
     let id = format!("job{}", jobs.len() + 1);

@@ -60,19 +60,28 @@ impl Playback {
 
     // A canceled POST can still own the last slot. Wait for the answer
     // and cleanup rather than charge a device twice or overbook the slot.
-    pub(super) async fn wait_for_start(&self, who: Who) {
+    pub(super) async fn wait_for_start(&self, who: Who, fallback: Option<(Binding, &[Uuid])>) {
         let mut pending = Vec::new();
         let mut deleting = Vec::new();
-        for entry in &self.state().conversions {
-            if let Some(c) = entry.conversion.upgrade() {
-                if (entry.owner == who || c.remake.failed.load(Ordering::Acquire))
-                    && self.current_transcoder(&c.transcoder)
-                    && c.ready.borrow().is_none()
-                {
-                    pending.push(c.ready.clone());
+        {
+            let state = self.state();
+            let retrying = fallback.and_then(|(binding, tried)| {
+                let slot = state.slots.get(&binding.ticket)?;
+                Some(((binding.group, slot.occurrence), tried))
+            });
+            for entry in &state.conversions {
+                if let Some(c) = entry.conversion.upgrade() {
+                    let retry =
+                        retrying.is_some_and(|(scope, tried)| entry.scope == Some(scope) && tried.contains(&c.copy));
+                    if (retry || entry.owner == who || c.remake.failed.load(Ordering::Acquire))
+                        && self.current_transcoder(&c.transcoder)
+                        && c.ready.borrow().is_none()
+                    {
+                        pending.push(c.ready.clone());
+                    }
+                } else if entry.released.has_changed().is_ok() && self.current_transcoder(&entry.released.borrow()) {
+                    deleting.push(entry.released.clone());
                 }
-            } else if entry.released.has_changed().is_ok() && self.current_transcoder(&entry.released.borrow()) {
-                deleting.push(entry.released.clone());
             }
         }
         for mut released in deleting {
