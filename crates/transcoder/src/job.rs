@@ -4,8 +4,8 @@
 // b1699ddf1, #301; CUDA and Metal from commit 280997b26, #468), Copyright (c) 2026 the Pley authors.
 //! HLS transcode jobs.
 //!
-//! A job owns a fixed segment layout (its VOD playlist never changes) and at
-//! most one ffmpeg process producing a window of segments. Segment requests
+//! A job owns a fixed segment layout (its VOD playlist never changes) and
+//! at most one FFmpeg process per active rendition. Segment requests
 //! are served from disk (or memory, see [`crate::memory`]) when ready;
 //! otherwise the running process is awaited when it is about to produce the
 //! segment, or a new process is started right at the requested segment
@@ -493,9 +493,11 @@ pub struct Job {
     /// What its players were given, in whichever rendition: its variants
     /// share it ([`Job::hand_out_to`]).
     given: Arc<Mutex<Readers>>,
-    // One producer across all renditions. A late seek or a different
-    // rendition waits its turn instead of interrupting a pending miss.
+    // A seek or rendition switch waits its turn instead of
+    // interrupting a pending miss. Ready files bypass the queue.
     delivery: tokio::sync::Mutex<()>,
+    /// Server-admitted active sizes. Revision zero is a single player.
+    selected: Mutex<(u64, Vec<usize>)>,
     notify: Notify,
     process: tokio::sync::Mutex<Option<Proc>>,
     runtime: Mutex<Runtime>,
@@ -508,8 +510,8 @@ pub struct Job {
     /// What the segments are named with: "" for a job's own, "v1-"… for its
     /// variants'.
     prefix: String,
-    /// The rendition its player asked for last: 0 for its own, 1 for its
-    /// first variant…
+    /// The rendition activated by the latest miss, used for status and
+    /// the position to make a new init at.
     active: AtomicU32,
     /// Its folder in RAM, when it asked for memory and may have it.
     memory: Option<JobMemory>,
@@ -837,6 +839,8 @@ struct Runtime {
     /// in software before.
     rkmpp_decode_guessed: Option<bool>,
     failures: HashMap<u32, u32>,
+    /// MPEG-TS segments tried past the picture without an encoder error.
+    no_picture: HashSet<u32>,
     /// An fMP4 job's segments with a picture and no sound, though its sound
     /// is converted, as a process that started at one found: a process
     /// starting at one makes them with silence.
@@ -1501,17 +1505,16 @@ impl JobManager {
         let pin = Waiting::register(&rendition, n);
         // A speculative init can still be discarded with its segments.
         // Only serve a cache hit directly after the rendition is settled.
-        let path = if rendition.settled() && rendition.is_ready(n) {
-            rendition.hand_out_to(n, reader)?
-        } else {
-            let deadline = Instant::now() + SEGMENT_WAIT;
-            let _turn = job.turn().await?;
+        let deadline = Instant::now() + SEGMENT_WAIT;
+        let path = if let Some(_turn) = job.turn(&rendition, || rendition.is_ready(n), deadline).await? {
             self.stop_ahead(job, k).await;
             self.settle_ahead(&rendition).await;
             if !rendition.is_ready(n) {
                 job.activate(k).await?;
             }
             self.segment_for(&rendition, n, reader, deadline).await?
+        } else {
+            rendition.hand_out_to(n, reader)?
         };
         let handle = tokio::fs::File::open(&path).await?;
         drop(pin);
@@ -1534,12 +1537,11 @@ impl JobManager {
         if !rendition.fmp4() {
             return Err(ApiError::NotFound("its segments are MPEG-TS: it has no init.mp4".into()));
         }
-        if rendition.settled() && rendition.has_init() {
-            job.touch();
-            return Ok((rendition.clone(), rendition.init_path()));
-        }
+        job.touch();
         let deadline = Instant::now() + SEGMENT_WAIT;
-        let _turn = job.turn().await?;
+        let Some(_turn) = job.turn(&rendition, || rendition.has_init(), deadline).await? else {
+            return Ok((rendition.clone(), rendition.init_path()));
+        };
         self.stop_ahead(job, k).await;
         self.settle_ahead(&rendition).await;
         if rendition.has_init() {
@@ -1990,6 +1992,9 @@ impl JobManager {
         }
         {
             let rt = job.runtime.lock();
+            if rt.no_picture.contains(&n) {
+                return Err(no_picture(n));
+            }
             if rt.failures.get(&n).copied().unwrap_or(0) >= MAX_FAILURES {
                 return Err(ApiError::Failed(rt.last_error.clone().unwrap_or_else(|| "transcode failed".into())));
             }
@@ -3138,6 +3143,7 @@ impl Job {
             started: AtomicBool::new(false),
             given: Arc::default(),
             delivery: tokio::sync::Mutex::new(()),
+            selected: Mutex::default(),
             notify: Notify::new(),
             process: tokio::sync::Mutex::new(None),
             runtime: Mutex::new(Runtime::default()),
@@ -3167,24 +3173,49 @@ impl Job {
         }
     }
 
-    /// Rendition `k`, the one its player takes from now on: the others stop
-    /// making segments (those made stay, for when it comes back). With the
-    /// one it took before.
+    /// A stream may switch sizes while another request is in flight.
+    /// A delayed update cannot restore a size its last reader left.
+    pub async fn select(self: &Arc<Self>, revision: u64, sizes: Vec<usize>) -> ApiResult<()> {
+        if revision <= self.selected.lock().0 {
+            return Ok(());
+        }
+        if sizes.len() > self.variants.len() + 1 || sizes.iter().any(|&k| k > self.variants.len()) {
+            return Err(ApiError::BadRequest("invalid rendition selection".into()));
+        }
+        let _turn = self.delivery.lock().await;
+        if revision > self.selected.lock().0 {
+            self.park_others(&sizes).await;
+            *self.selected.lock() = (revision, sizes);
+        }
+        Ok(())
+    }
+
+    async fn park_others(self: &Arc<Self>, sizes: &[usize]) {
+        for (i, other) in self.renditions().into_iter().enumerate() {
+            if !sizes.contains(&i)
+                && let Some(p) = other.process.lock().await.take()
+            {
+                p.stop().await;
+            }
+        }
+    }
+
+    /// Activate a cache miss without stopping another reader's encoder.
     async fn activate(self: &Arc<Self>, k: usize) -> ApiResult<(Arc<Job>, usize)> {
         let rendition = self.rendition(k)?;
         self.touch();
         let before = self.active.load(Relaxed) as usize;
-        if before != k {
-            tracing::info!(job = %self.id, "the player moved from rendition {before} to {k}");
-            for (i, other) in self.renditions().into_iter().enumerate() {
-                if i != k
-                    && let Some(p) = other.process.lock().await.take()
-                {
-                    // Release its slot before the next rendition starts.
-                    p.stop().await;
-                }
+        let managed = {
+            let selected = self.selected.lock();
+            if selected.0 != 0 && !selected.1.contains(&k) {
+                return Err(ApiError::Busy("this rendition is no longer selected".into()));
             }
-            // A canceled switch must still park the old process on retry.
+            selected.0 != 0
+        };
+        if before != k {
+            if !managed {
+                self.park_others(&[k]).await;
+            }
             self.active.store(k as u32, Relaxed);
         }
         Ok((rendition, before))
@@ -3194,10 +3225,32 @@ impl Job {
         self.asked.load(Relaxed) && !self.ahead.load(Relaxed)
     }
 
-    async fn turn(&self) -> ApiResult<tokio::sync::MutexGuard<'_, ()>> {
-        tokio::time::timeout(SEGMENT_WAIT, self.delivery.lock())
-            .await
-            .map_err(|_| ApiError::Timeout("another segment is still being made".into()))
+    /// Keep queue position while watching for the running process to
+    /// produce our file. A hit needs no turn, even behind a stalled seek.
+    async fn turn(
+        &self,
+        rendition: &Job,
+        ready: impl Fn() -> bool,
+        deadline: Instant,
+    ) -> ApiResult<Option<tokio::sync::MutexGuard<'_, ()>>> {
+        let turn = self.delivery.lock();
+        tokio::pin!(turn);
+        loop {
+            let notified = rendition.notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if rendition.settled() && ready() {
+                return Ok(None);
+            }
+            if rendition.closed.load(Relaxed) {
+                return Err(ApiError::JobNotFound("job removed".into()));
+            }
+            tokio::select! {
+                guard = &mut turn => return Ok(Some(guard)),
+                _ = &mut notified => {},
+                _ = tokio::time::sleep_until(deadline.into()) => return Err(ApiError::Timeout("another segment is still being made".into())),
+            }
+        }
     }
 
     /// Whether its segments are fragmented MP4 (see [`crate::fmp4`]).
@@ -3297,6 +3350,9 @@ impl Job {
         let mut rt = self.runtime.lock();
         let failures = rt.failures.entry(n).or_insert(0);
         *failures = if error.is_some() { *failures + 1 } else { MAX_FAILURES };
+        if error.is_none() {
+            rt.no_picture.insert(n);
+        }
         rt.last_error = Some(error.unwrap_or_else(|| no_picture_from(n)));
     }
 
@@ -4299,7 +4355,7 @@ fn is_error(line: &str) -> bool {
 
 /// The answer for segment `n`, past the end of the media.
 fn no_picture(n: u32) -> ApiError {
-    ApiError::Failed(no_picture_from(n))
+    ApiError::NoPicture(no_picture_from(n))
 }
 
 fn no_picture_from(n: u32) -> String {
@@ -8666,7 +8722,7 @@ mod tests {
         let job = jobs.get(&created.id).unwrap();
         for _ in 0..3 {
             let err = jobs.segment(&job, 8).await.unwrap_err();
-            assert!(matches!(&err, ApiError::Failed(m) if m == "there is no picture from segment 8 on"), "{err:?}");
+            assert!(matches!(&err, ApiError::NoPicture(m) if m == "there is no picture from segment 8 on"), "{err:?}");
         }
         assert_eq!(job.status().restarts, 1, "one process at the start, one for all of these");
         stopped(&job).await;
@@ -8788,7 +8844,7 @@ mod tests {
             for n in [8, 8, 7] {
                 let err = jobs.segment(&job, n).await.unwrap_err();
                 let told = format!("there is no picture from segment {n} on");
-                assert!(matches!(&err, ApiError::Failed(m) if *m == told), "{err:?}");
+                assert!(matches!(&err, ApiError::NoPicture(m) if *m == told), "{err:?}");
             }
             // One that plays on to the end has nothing more to wait for.
             let path = jobs.segment(&job, 5).await.unwrap();
@@ -8820,7 +8876,7 @@ mod tests {
         let created = jobs.create(taken_whole(&jobs, request).await).await.unwrap();
         let job = jobs.get(&created.id).unwrap();
         let err = jobs.segment(&job, 8).await.unwrap_err();
-        assert!(matches!(&err, ApiError::Failed(m) if m.contains("no picture from segment 8 on")), "{err:?}");
+        assert!(matches!(&err, ApiError::NoPicture(m) if m.contains("no picture from segment 8 on")), "{err:?}");
         assert!(!job.init_path().exists());
         // Its player asks for the init before it can seek back.
         let init = tokio::time::timeout(Duration::from_secs(20), jobs.rendition_init(&job, 0)).await.unwrap();
@@ -8829,6 +8885,21 @@ mod tests {
         let path = jobs.segment(&job, 2).await.unwrap();
         assert_eq!(decoded(&job, &path).0, 50);
         jobs.remove(&created.id).await;
+    }
+
+    #[tokio::test]
+    async fn a_queued_reader_can_take_a_new_segment_before_the_producer_finishes() {
+        let dir = crate::testing::tempdir();
+        let job = job(dir.path(), vec![0, 4_000, 8_000]);
+        job.asked.store(true, Relaxed);
+        let _turn = job.delivery.lock().await;
+        let wait = job.turn(&job, || job.is_ready(0), Instant::now() + Duration::from_secs(1));
+        let (turn, ()) = tokio::join!(wait, async {
+            tokio::task::yield_now().await;
+            job.mark_ready(0, Place::Disk);
+            job.notify.notify_waiters();
+        });
+        assert!(turn.unwrap().is_none());
     }
 
     #[test]

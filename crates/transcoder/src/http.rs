@@ -623,8 +623,18 @@ fn parse_range(value: &str, total: u64) -> Option<Option<(u64, u64)>> {
     Some(Some((start, end)))
 }
 
-async fn touch_job(State(state): Shared, Path(id): Path<String>) -> ApiResult<StatusCode> {
+async fn select_sizes(job: &Arc<crate::job::Job>, headers: &HeaderMap) -> ApiResult<()> {
+    if let Some(sizes) = headers.get(transcoder_api::RENDITIONS_HEADER) {
+        let (revision, sizes) = serde_json::from_slice(sizes.as_bytes())
+            .map_err(|_| ApiError::BadRequest("invalid active renditions".into()))?;
+        job.select(revision, sizes).await?;
+    }
+    Ok(())
+}
+
+async fn touch_job(State(state): Shared, Path(id): Path<String>, headers: HeaderMap) -> ApiResult<StatusCode> {
     let job = state.jobs.get(&id).ok_or_else(|| ApiError::JobNotFound(format!("job {id} not found")))?;
+    select_sizes(&job, &headers).await?;
     job.touch();
     Ok(StatusCode::NO_CONTENT)
 }
@@ -646,6 +656,7 @@ async fn job_file(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let job = state.jobs.get(&id).ok_or_else(|| ApiError::JobNotFound(format!("job {id} not found")))?;
+    select_sizes(&job, &headers).await?;
     let unknown = || ApiError::NotFound(format!("unknown file {file}"));
     let (k, n) = match JobFile::parse(&file).ok_or_else(unknown)? {
         // A segment in a format the job doesn't make names nothing.

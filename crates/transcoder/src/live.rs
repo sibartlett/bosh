@@ -876,6 +876,7 @@ fn error_text(e: &ApiError) -> String {
         | ApiError::Conflict(m)
         | ApiError::Busy(m)
         | ApiError::Timeout(m)
+        | ApiError::NoPicture(m)
         | ApiError::Failed(m) => m.clone(),
         ApiError::Unauthorized => "unauthorized".into(),
         ApiError::Internal(e) => format!("{e:#}"),

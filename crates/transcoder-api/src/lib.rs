@@ -15,9 +15,10 @@ use serde::{Deserialize, Serialize};
 /// Protocol version spoken by this crate. Bumped on breaking changes.
 pub const API_VERSION: u32 = 2;
 
-/// Opaque playback session id (32 hex digits). Distinguishes readers
-/// of the same HLS job, never authorizes a request.
+/// Opaque playback session id (32 hex digits), never an authorization.
 pub const READER_HEADER: &str = "x-bosh-reader";
+/// JSON pair of revision and active rendition indexes.
+pub const RENDITIONS_HEADER: &str = "x-bosh-renditions";
 
 /// The longest the transcoder waits for a drive that doesn't answer before it
 /// says so to whoever asked for a job, a conversion or a player's subtitles.
@@ -1616,10 +1617,9 @@ pub struct JobRequest {
     /// more bits than it says, and everything else the same; the job's
     /// `master.m3u8` lists them after `video`'s `index.m3u8`, as
     /// `v1.m3u8`… with segments `v1-{n}.ts`…, laid out as `index.m3u8`'s,
-    /// so the player can move at any segment. Only one makes segments at a
-    /// time: the one the player asked last. Ignored unless the video is
-    /// transcoded into segments (a copy, a conversion), and a rendition no
-    /// smaller than the one above it is left out ([`JobCreated::variants`]).
+    /// so a player can move at any segment. Only active sizes produce
+    /// segments. Ignored unless transcoding to segments. Sizes no smaller
+    /// than the one above are omitted ([`JobCreated::variants`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variants: Vec<VariantRequest>,
     /// How the segments are packaged: MPEG-TS (`{n}.ts`), or fragmented MP4
