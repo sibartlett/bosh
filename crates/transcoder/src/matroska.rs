@@ -2251,6 +2251,9 @@ pub(crate) mod tests {
         let clusters = (0..8).map(|n| (n * 1_000, vec![(1, 0, None, unit(&[0x65, 9, 9]))])).collect();
         let mut keyframes = TestFile::new(tracks, clusters);
         keyframes.extra_cues = (0..8).map(|cluster| (1, cluster, 0, 0)).collect();
+        let dir = tempfile::tempdir().unwrap();
+        let sent = PreviewFrames::new(&keyframes.write(dir.path()), &movie_media(), 1_000, 1, 8, &plenty());
+        assert_eq!(pieces(&sent.unwrap()).unwrap().len(), 8, "its keyframes are read as it is");
         let files = [movie(), pictures_every_second(3), second, short, nowhere, unplaced, keyframes];
         let mut seeds: Vec<Vec<u8>> = files.iter().map(TestFile::bytes).collect();
         seeds.push(with_attachments(&[("a.ttf", "font/ttf", b"font"), ("b.jpg", "image/jpeg", b"picture")]));
@@ -2259,9 +2262,6 @@ pub(crate) mod tests {
             Bytes(if rng.one_in(8) { rng.bytes(1024) } else { rng.mutate(seed) })
         };
         let limit = |file: &Bytes| (16 << 20) + 64 * file.0.len();
-        let dir = tempfile::tempdir().unwrap();
-        let sent = std::sync::Arc::new(AtomicBool::new(false));
-        let some = sent.clone();
         fuzz::check("Matroska files", 500, input, limit, move |file| {
             let path = dir.path().join("film.mkv");
             std::fs::write(&path, &file.0).unwrap();
@@ -2282,7 +2282,7 @@ pub(crate) mod tests {
                 media.streams[0].codec = codec.into();
                 let budget = budget();
                 if let Ok(frames) = PreviewFrames::new(&path, &media, 1_000, 1, 8, &budget) {
-                    some.fetch_or(frames.send(&budget, &|_| {}, |_| true).is_ok(), Ordering::Relaxed);
+                    let _ = frames.send(&budget, &|_| {}, |_| true);
                 }
             }
             for (hevc, length_size) in [(false, 1), (false, 4), (true, 2), (true, 3)] {
@@ -2290,7 +2290,6 @@ pub(crate) mod tests {
             }
             elements(&file.0, 0);
         });
-        assert!(sent.load(Ordering::Relaxed), "no keyframes were ever sent");
 
         /// Every element's payload, three deep, through what reads one.
         fn elements(data: &[u8], depth: usize) {
