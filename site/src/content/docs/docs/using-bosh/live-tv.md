@@ -17,8 +17,31 @@ first.
 3. Pause the channel or drag back along the timeline to replay a moment.
    Choose **Back to live** to catch up.
 
-When casting a channel, choose **Watch here** to pause or rewind.
+When casting to one TV, choose **Watch here** to pause or rewind.
 This stops playback on the TV and starts the live broadcast on your device.
+
+## Watch together
+
+1. Open Bosh on the same profile in each browser. In **Casting and
+   remote control**, choose a [saved group](/docs/using-bosh/watch-on-tv/#save-a-group-for-next-time)
+   or **Select multiple**. You can include a compatible Apple TV.
+2. Choose **Watch** in the guide. Give the players a few seconds to
+   load. Bosh keeps them a little behind the broadcast so they can
+   play the same moment together.
+3. Check the devices under **Now playing** in Casting. Pause, skip
+   back, change channel or choose **Back to live** for everyone.
+   Each device keeps its own sound. **Stop** ends the channel for
+   everyone, even from the small player.
+
+If a browser drops out, reopen Bosh there and add it under **Now
+playing → Devices**. Stop any other playback on it first. Each device
+counts toward your profile’s stream limit. If the players can’t use
+one stream, try fewer devices or choose **This browser** and watch
+again. A channel change may need to release the previous channel
+first. If the new one fails, choose a channel again in the guide.
+
+If the channel stops on every device, choose **The guide**. Check
+that your group is still selected, then choose **Watch** to start again.
 
 ## Record a program or series
 

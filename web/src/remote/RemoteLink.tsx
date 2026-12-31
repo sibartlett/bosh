@@ -12,7 +12,7 @@ import type { Opened } from "../player/store";
 import { openUnpressed, playUnpressed } from "../player/unpressed";
 import { onSwitchedElsewhere, profileTakenUp, takeUp } from "../askedAs";
 import { askWho, meQuery, nowWatching } from "../signin/session";
-import { profileSwitched, startRemote, type PlayCommand } from "./socket";
+import { currentRemote, profileSwitched, startRemote, type PlayCommand } from "./socket";
 
 export function RemoteLink() {
   const client = useQueryClient();
@@ -56,11 +56,20 @@ export function RemoteLink() {
     if (!account) return;
     return startRemote({
       account,
-      onSynchronized: (work, ordinary) => {
+      onSynchronized: (work, ordinary, channel) => {
+        // An abandoned channel's plan can beat its POST response.
+        // Keep a newer Watch on its own route until its plan arrives.
+        if (
+          channel &&
+          path.current.startsWith("/live/watch/") &&
+          path.current !== `/live/watch/${work}` &&
+          currentRemote().group?.starting
+        )
+          return;
         openUnpressed(
           () =>
-            void go.current(`/play/${work}`, {
-              replace: path.current.startsWith("/play/"),
+            void go.current(channel ? `/live/watch/${work}` : `/play/${work}`, {
+              replace: path.current.startsWith("/play/") || path.current.startsWith("/live/watch/"),
               state: ordinary ? null : ({ synchronized: true } satisfies Opened),
             }),
         );

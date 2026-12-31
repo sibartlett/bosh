@@ -16,7 +16,7 @@ import { selectionName } from "../../remote/groups";
 import { awayName, playsOn, useRemote } from "../../remote/socket";
 import { playingLine } from "../../shell/DeviceMenu";
 import { BareButton, DialogHead, Icon, Menu, NamesLine, Problem, Spinner, useModal } from "../../ui";
-import { castOf, channelDevices, kindName, watchGoesTo } from "../cast";
+import { castOf, channelDevices, kindName, watchDestination } from "../cast";
 import { ChannelLogo } from "../logo";
 import { ProgramPicture } from "../picture";
 import { minutesLeft, programLine, progressAt, timeSpan } from "../player/data";
@@ -302,7 +302,7 @@ function WatchButton(props: {
   const anchor = useRef<HTMLDivElement>(null);
   const [at, setAt] = useState<{ top: number; left: number; up: boolean; room: number } | null>(null);
   const playing = castOf(remote, props.channel.id);
-  const to = watchGoesTo(remote);
+  const to = watchDestination(remote);
   if (playing)
     return (
       <button type="button" className="lv-btn primary" onClick={() => props.onWatch()}>
@@ -313,11 +313,11 @@ function WatchButton(props: {
   const main = (
     <button type="button" className="lv-btn primary" onClick={() => props.onWatch()}>
       <Icon name={to ? "cast" : "play"} className="lv-icon" />
-      {to ? t("cast.watchOn", { device: to.name }) : t("program.watch")}
+      {to ? t("cast.watchOn", { device: to }) : t("program.watch")}
     </button>
   );
   const devices = channelDevices(remote);
-  if (!devices.length && !open) return main;
+  if (!devices.length && !open && !remote.group) return main;
   return (
     <span className="lv-split relative">
       {main}

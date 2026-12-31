@@ -50,7 +50,8 @@ impl Access {
     }
 
     fn group(&self, c: &Connection, g: &Group) -> bool {
-        g.account == c.who.account
+        g.live.is_none()
+            && g.account == c.who.account
             && g.owner.profile == c.who.profile
             && g.players.iter().all(|p| g.browser(p.target) || self.tvs.get(&p.target) == Some(&true))
     }

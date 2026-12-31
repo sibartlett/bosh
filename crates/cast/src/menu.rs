@@ -299,7 +299,13 @@ impl Casting {
                 return TargetState {
                     playing,
                     title: Some(live.title.clone()),
-                    channel: channel_of(&live.channel, Some(*session)),
+                    // A group has its own remote. Never advertise its viewer
+                    // as a solo channel that another browser can resume.
+                    channel: if state.synchronized.contains_key(&live.asked) {
+                        None
+                    } else {
+                        channel_of(&live.channel, Some(*session))
+                    },
                     volume,
                     problem,
                     ..TargetState::default()
@@ -316,7 +322,7 @@ impl Casting {
                 ..TargetState::default()
             };
         }
-        if let Some((_, starting)) = state.starting.get(key) {
+        if let Some((id, starting)) = state.starting.get(key) {
             if !sees(&starting.shown_to) {
                 return TargetState { playing: Playing::Starting, problem, ..TargetState::default() };
             }
@@ -324,7 +330,7 @@ impl Casting {
                 playing: Playing::Starting,
                 work: starting.channel.is_none().then_some(starting.work),
                 title: Some(starting.title.clone()),
-                channel: channel_of(&starting.channel, None),
+                channel: if state.synchronized.contains_key(id) { None } else { channel_of(&starting.channel, None) },
                 problem,
                 ..TargetState::default()
             };

@@ -71,7 +71,8 @@ impl Players<Command> for Coordinator {
         Box::pin(async move {
             let viewer = Viewer { account, profile, admin: false };
             let body = StartSynchronizedSession {
-                work,
+                work: Some(work),
+                channel: None,
                 start_ms,
                 from: None,
                 members: group.members.iter().map(|member| member.id).collect(),
@@ -129,7 +130,8 @@ async fn players(state: &AppState, viewer: Viewer, saved: Vec<groups::Group>) ->
             };
             // A TV still following this plan during a handoff needs
             // the same household access as before the replacement.
-            let allowed = g.owner.profile == viewer.profile
+            let allowed = g.live.is_none()
+                && g.owner.profile == viewer.profile
                 && g.players.iter().filter(|p| p.follows_plan()).all(|p| p.guest() || devices.allows(p.target));
             running.insert(id, (allowed, current));
         }

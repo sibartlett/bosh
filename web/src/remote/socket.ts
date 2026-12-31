@@ -15,6 +15,7 @@
 // and sends its commands to its tab that plays, else the one focused or
 // shown last: each tab says when it's focused or shown (`focus`), which
 // is when the browser was last used, kept in its record on the server.
+import { screenSize, supportsLiveSync } from "../profile";
 import { useSyncExternalStore } from "react";
 import { hearWhoItIs, noteIfMovedOn, profileNow, SWITCHED } from "../askedAs";
 import { locale, t } from "../i18n";
@@ -178,7 +179,7 @@ interface Handlers {
   account: string;
   /** Plays a work here, as a remote said. */
   onPlay: (command: PlayCommand) => void;
-  onSynchronized?: (work: string, ordinary?: boolean) => void;
+  onSynchronized?: (work: string, ordinary?: boolean, channel?: boolean) => void;
   /** The server closed the socket for the sign-in. */
   onSignedOut: () => void;
   /**
@@ -517,6 +518,8 @@ function open() {
       can: PLAYER_CAN,
       synchronized: !!announcedDevice,
       attachment: !!announcedDevice,
+      live_sync: !!announcedDevice && supportsLiveSync(),
+      screen_height: screenSize()?.height,
     });
   };
   ws.onmessage = (event: MessageEvent) => {

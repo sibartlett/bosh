@@ -6,7 +6,17 @@ import { readPressed } from "../queries";
 import type { components } from "../schema";
 import { controlSession } from "./controlSession";
 import { beginLaunch, currentRemote } from "./socket";
-import { MAX_DEVICES, deviceName, eligible, groupQuery, sessionQuery, type Selection, type Session } from "./groups";
+import {
+  sameMembers,
+  memberIds,
+  MAX_DEVICES,
+  deviceName,
+  eligible,
+  groupQuery,
+  sessionQuery,
+  type Selection,
+  type Session,
+} from "./groups";
 
 type Start = components["schemas"]["StartSynchronizedSession"];
 type Control = components["schemas"]["Control"];
@@ -38,7 +48,7 @@ interface Options {
   follow?: string[];
 }
 
-type Play = Pick<Start, "work" | "start_ms" | "from">;
+type Play = Pick<Start, "work" | "start_ms" | "from" | "channel">;
 export function startGroup(client: QueryClient, choice: Selection, play: Play, options: Options = {}) {
   const owner = options.owner ?? beginLaunch(choice);
   const run = (sendQueue?: (send: Promise<unknown>) => void) =>
@@ -91,6 +101,17 @@ async function launch(
     const devices = group?.members ?? listing.devices;
     if (members.some((id) => !devices.some((d) => d.id === id && eligible(d))))
       throw new Error(t("shell:groups.review"));
+    // A new channel for the exact running selection is one change.
+    // Reopening each device separately would contend for its connection.
+    if (play.channel && choice.session) {
+      const list = await readPressed(client, sessions);
+      check();
+      const running = list.find((s) => s.id === choice.session);
+      if (running?.live && sameMembers(memberIds(running), members)) {
+        await control(client, running.id, { action: "channel", channel: play.channel });
+        return running;
+      }
+    }
     const body: Start = { ...play, members, ...(saved && { group: saved.id, version: saved.version }) };
     if (beforeSend) {
       await beforeSend();
@@ -101,6 +122,7 @@ async function launch(
     } catch (error) {
       if (answerLost(error)) throw new UncertainStart(t("shell:groups.failed"));
       check();
+      if (play.channel && error instanceof Failure && error.code === "no_connection_free") throw error;
       if (error instanceof Failure && [409, 422].includes(error.status)) {
         const fresh = await readPressed(client, groups);
         check();
@@ -114,7 +136,9 @@ async function launch(
       throw error;
     }
     const { id } = created;
-    owner.bind(id);
+    // A later Watch may reuse the selection. It must never inherit a
+    // live session still waiting for confirmation when the user left.
+    if (!play.channel) owner.bind(id);
     const stop = () => control(client, id, { action: "stop" }).catch(() => {});
     // A 201 only means preparation. A replacing member can be absent
     // until handoff, and a paused slot can be listed before it is ready.
@@ -168,7 +192,10 @@ async function launch(
         if (!owner.latest()) return;
         if (!staged?.(id)) {
           if (queued && lost) break;
-          if (queued && ((paused && !beforeSend) || members.every((target) => hasJoined(live, target)))) return live;
+          if (queued && ((paused && !beforeSend) || members.every((target) => hasJoined(live, target)))) {
+            if (play.channel) owner.bind(id);
+            return live;
+          }
         }
       } else if (found) break;
       await new Promise((resolve) => setTimeout(resolve, 500));
@@ -184,5 +211,18 @@ async function launch(
       throw new UncertainStart((error as Error).message);
     }
     throw error;
+  } finally {
+    // A second Watch can take the selection before the first POST
+    // returns. Retire an abandoned live start even then, unless the
+    // new launch is using that same running session.
+    if (
+      play.channel &&
+      created &&
+      round === takingUp() &&
+      !owner.latest() &&
+      currentRemote().group?.session !== created.id &&
+      cancelled(created.id)
+    )
+      await control(client, created.id, { action: "stop" }).catch(() => {});
   }
 }

@@ -49,12 +49,12 @@ impl Auth for As {
     }
 }
 
-const PLAYLIST: &str = "#EXTM3U\n\
+pub(crate) const PLAYLIST: &str = "#EXTM3U\n\
 #EXTINF:-1 tvg-id=\"cbeebies\" group-title=\"Kids\",CBeebies\nBASE/live/secret-token/1.ts\n\
 #EXTINF:-1 tvg-id=\"news\" group-title=\"News\",News 24\nBASE/live/secret-token/2.ts\n";
 
 /// MPEG-TS, a keyframe every chunk, every 20 ms, for as long as it's read.
-async fn feed() -> Body {
+pub(crate) async fn feed() -> Body {
     let chunks = futures_util::stream::unfold(0u8, |n| async move {
         tokio::time::sleep(Duration::from_millis(20)).await;
         Some((Ok::<_, std::io::Error>(axum::body::Bytes::from(fake::gop(n, 3))), n.wrapping_add(1)))

@@ -6,6 +6,8 @@ import { takingUp } from "../askedAs";
 import { QIcon } from "../queue/icons";
 import { BareButton, Button, Field, useStepBack } from "../ui";
 import {
+  memberIds,
+  sameMembers,
   MAX_DEVICES,
   complete,
   deviceCount,
@@ -22,7 +24,7 @@ import {
   type Group,
 } from "./groups";
 import { refreshChoice, chooseGroup, currentRemote, useRemote } from "./socket";
-import { applySession, memberIds, sameMembers } from "./applySession";
+import { applySession } from "./applySession";
 
 export type Panel =
   | { page: "new"; initial?: string[] }
@@ -303,7 +305,7 @@ export function GroupPanel({
                     !d.apple_tv &&
                     target?.reachable &&
                     target.can.includes("volume") &&
-                    target.state.work === session?.work &&
+                    (session?.live ? target.state.channel?.id === session.work : target.state.work === session?.work) &&
                     target.state.volume;
                   const muted = sound.get(d.id) ?? (volume && volume.muted);
                   const status = !d.available

@@ -126,6 +126,7 @@ enum Devices {
     BrowsersAndTvs,
     Synchronized,
     Screens(cast::airplay::player::fake::Receivers),
+    Channels(cast::airplay::player::fake::Receivers, Option<Arc<tokio::sync::Barrier>>),
 }
 
 async fn server_made(every: Duration, devices: Devices) -> Server {
@@ -136,6 +137,9 @@ async fn server_made(every: Duration, devices: Devices) -> Server {
     let accounts = accounts::Accounts::new(context.clone(), db.clone());
     let mut registry = integrations::Registry::new();
     registry.register(Arc::new(sources_local::Local)).unwrap();
+    if matches!(devices, Devices::Channels(..)) {
+        registry.register(Arc::new(live_m3u::M3u)).unwrap();
+    }
     let connections = integrations::Connections::new(
         context.clone(),
         db.clone(),
@@ -159,7 +163,7 @@ async fn server_made(every: Duration, devices: Devices) -> Server {
         Arc::new(auth.clone()),
     )
     .with_session_check(every);
-    let films = if matches!(devices, Devices::Synchronized | Devices::Screens(_)) {
+    let films = if matches!(devices, Devices::Synchronized | Devices::Screens(_) | Devices::Channels(..)) {
         let connection = sources_local::this_computer(&connections).await.unwrap();
         let media = dir.path().join("media");
         std::fs::create_dir(&media).unwrap();
@@ -194,11 +198,26 @@ async fn server_made(every: Duration, devices: Devices) -> Server {
             context.clone(),
             db.clone(),
             catalog.clone(),
-            connections,
+            connections.clone(),
             playback::Transcoders::new(),
         );
-        if matches!(devices, Devices::BrowsersAndTvs | Devices::Screens(_)) {
-            let screens = if let Devices::Screens(screens) = devices { Some(screens) } else { None };
+        if let Devices::Channels(_, ref barrier) = devices {
+            api = synchronized::channels::serve(
+                api,
+                context.clone(),
+                db.clone(),
+                connections,
+                dir.path(),
+                barrier.clone(),
+            )
+            .await;
+        }
+        if matches!(devices, Devices::BrowsersAndTvs | Devices::Screens(_) | Devices::Channels(..)) {
+            let screens = if let Devices::Screens(screens) | Devices::Channels(screens, _) = devices {
+                Some(screens)
+            } else {
+                None
+            };
             let (with_tvs, casting) = groups::with_tvs(api, context, &db, catalog, playback.clone(), screens).await;
             api = with_tvs;
             receiver = Some((casting, playback.clone()));

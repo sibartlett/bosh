@@ -5,6 +5,7 @@
 pub(crate) mod browser;
 mod clock;
 mod joining;
+pub(crate) mod live;
 mod players;
 mod receivers;
 
@@ -62,7 +63,8 @@ pub(crate) struct ServerTime {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct StartSynchronizedSession {
-    work: Uuid,
+    work: Option<Uuid>,
+    channel: Option<Uuid>,
     start_ms: Option<i64>,
     from: Option<crate::play::FromBody>,
     /// Exact confirmed selection, first player's queue first.
@@ -91,6 +93,8 @@ pub(crate) struct SavedGroupSnapshot {
 
 #[derive(Serialize, ToSchema)]
 pub(crate) struct SessionInfo {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    live: Option<live::LiveInfo>,
     id: Uuid,
     work: Uuid,
     position_ms: i64,
@@ -121,6 +125,11 @@ pub(crate) enum Control {
         if_confirmed: Option<Uuid>,
     },
     Next,
+    Previous,
+    Channel {
+        channel: Uuid,
+    },
+    Live,
     Stop,
 }
 
@@ -233,13 +242,30 @@ pub(crate) async fn list(
         groups.retain(|_, g| g.account != viewer.account || g.tick(playback, at));
         groups
             .values()
-            .filter(|g| g.account == viewer.account)
+            .filter(|g| g.account == viewer.account && (g.live.is_none() || g.owner.profile == viewer.profile))
             .map(|g| g.info(playback, &state.targets, viewer, at, home))
             .collect()
     };
-    let works: Vec<_> = visible.iter().map(|s| s.work).collect();
+    let works: Vec<_> = visible.iter().filter(|s| s.live.is_none()).map(|s| s.work).collect();
     let seen = state.catalog.sees_all(&access, &works).await.map_err(failed)?;
-    visible.retain(|s| !s.members.is_empty() && seen.contains(&s.work));
+    let watching: HashSet<_> =
+        visible.iter().filter(|s| s.live.is_some() && !s.members.is_empty()).map(|s| s.work).collect();
+    let mut channels = HashSet::new();
+    if !watching.is_empty()
+        && let Some(live) = state.live.get()
+        && let Ok(effective) = state.seer.effective(viewer.profile, false).await
+        && effective.live.watch
+    {
+        let seeing = ::live::Seeing { profile: viewer.profile, groups: effective.live.groups };
+        for channel in watching {
+            if live.sees_channel(&seeing, channel).await.unwrap_or(false) {
+                channels.insert(channel);
+            }
+        }
+    }
+    visible.retain(|s| {
+        !s.members.is_empty() && if s.live.is_some() { channels.contains(&s.work) } else { seen.contains(&s.work) }
+    });
     visible.sort_by_key(|g| g.id);
     Ok(Json(visible))
 }
@@ -249,7 +275,7 @@ pub(crate) async fn list(
     operation_id = "start_synchronized_session", tag = "remote",
     request_body = StartSynchronizedSession,
     responses((status = 201, body = SessionInfo), (status = 400, body = ApiError), (status = 401, body = ApiError),
-        (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError), (status = 503, body = ApiError)),
+        (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError), (status = 429, body = ApiError), (status = 503, body = ApiError)),
     extensions(("x-access" = json!("session"))))]
 pub(crate) async fn start(
     State(state): State<AppState>,
@@ -275,17 +301,6 @@ async fn begin(
     let first = selection.first().ok_or_else(invalid)?;
     let owner = Who { profile: viewer.profile, device: first.1.link.device };
     let id = state.context.new_id();
-    let play = playback
-        .group_play(
-            id,
-            owner,
-            body.work,
-            access(&state, viewer.profile).await?,
-            body.start_ms,
-            body.from.map(Into::into),
-        )
-        .await
-        .map_err(play_error)?;
     let saved = match (body.group, body.version) {
         (None, None) => None,
         (Some(group), Some(version)) => {
@@ -306,6 +321,17 @@ async fn begin(
         }
         _ => return Err(invalid()),
     };
+    if let Some(channel) = body.channel {
+        if require_all || body.work.is_some() || body.from.is_some() || body.start_ms.is_some() {
+            return Err(invalid());
+        }
+        return live::begin(&state, viewer, id, channel, selection, saved, owner).await;
+    }
+    let work = body.work.ok_or_else(invalid)?;
+    let play = playback
+        .group_play(id, owner, work, access(&state, viewer.profile).await?, body.start_ms, body.from.map(Into::into))
+        .await
+        .map_err(play_error)?;
     let mut groups = state.synchronized.lock();
     let at = now(&state);
     for (target, player) in &selection {
@@ -324,7 +350,7 @@ async fn begin(
     }) {
         return Err(conflict());
     }
-    let mut group = Group::new(id, viewer.account, owner, body.work, play.duration, play.position, at);
+    let mut group = Group::new(id, viewer.account, owner, work, play.duration, play.position, at);
     group.offer = playback.player_id();
     group.saved = saved;
     if require_all {
@@ -356,7 +382,7 @@ async fn begin(
     operation_id = "control_synchronized_session", tag = "remote",
     params(("id" = Uuid, Path, description = "Running session")), request_body = Control,
     responses((status = 204), (status = 400, body = ApiError), (status = 401, body = ApiError),
-        (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError), (status = 503, body = ApiError)),
+        (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError), (status = 429, body = ApiError), (status = 503, body = ApiError)),
     extensions(("x-access" = json!("session"))))]
 pub(crate) async fn control(
     State(state): State<AppState>,
@@ -379,7 +405,7 @@ enum Origin {
 
 async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin: Origin) -> Result<(), ApiError> {
     let playback = playback(state)?;
-    let (epoch, work, owner, profiles, has_tv, guests) = {
+    let (epoch, work, owner, profiles, has_tv, guests, channel) = {
         let mut groups = state.synchronized.lock();
         if !tick(&mut groups, playback, id, now(state)) {
             return Err(ApiError::not_found());
@@ -392,11 +418,18 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
             g.players.iter().map(|p| p.who.profile).collect::<HashSet<_>>(),
             g.has_tv(),
             g.players.iter().filter_map(|p| Some((p.target, p.connection()?.clone()))).collect::<Vec<_>>(),
+            g.live.is_some(),
         )
     };
     let automatic = matches!(origin, Origin::Ended(_));
     if matches!(origin, Origin::Remote(e) | Origin::Ended(e) | Origin::Member(e, ..) if e != epoch) {
         return Err(conflict());
+    }
+    if channel {
+        if owner.profile != viewer.profile || matches!(origin, Origin::Member(..) | Origin::Ended(_)) {
+            return Err(ApiError::not_found());
+        }
+        return live::act(state, viewer, id, epoch, action).await;
     }
     if !matches!(action, Control::Stop | Control::Pause | Control::Resume)
         && !state.catalog.sees(&access(state, viewer.profile).await?, work).await.map_err(failed)?
@@ -476,6 +509,8 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
         Control::Pause if !g.paused() => g.hold(position, true, at),
         Control::Resume if g.paused() => g.hold(position, false, at),
         Control::Pause | Control::Resume => {}
+        Control::Live | Control::Channel { .. } => return Err(invalid()),
+        Control::Previous => g.seek(playback, 0, at),
         Control::Seek { position_ms } => g.seek(playback, position_ms.max(0), at),
         Control::Join { target } => {
             if g.players.len() >= MAX_PLAYERS {
@@ -616,7 +651,7 @@ fn transport(command: &Command) -> Option<Control> {
         Command::Resume => Control::Resume,
         Command::Seek { position_ms } => Control::Seek { position_ms: *position_ms },
         Command::Next => Control::Next,
-        Command::Previous => Control::Seek { position_ms: 0 },
+        Command::Previous => Control::Previous,
         Command::Stop => Control::Stop,
         _ => return None,
     })

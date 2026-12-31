@@ -245,8 +245,9 @@ impl Inner {
         watch: &Watch,
         zap: u64,
         channel: &ChannelRow,
+        group: bool,
     ) -> Result<(Arc<Tuner>, Joining), TuneError> {
-        self.tuner_with(channel, Some((watch, zap))).await
+        self.tuner_with(channel, Some((watch, zap)), group).await
     }
 
     /// The channel's running tuner, or a new one, held by the one asking
@@ -255,6 +256,7 @@ impl Inner {
         self: &Arc<Self>,
         channel: &ChannelRow,
         watch: Option<(&Watch, u64)>,
+        group: bool,
     ) -> Result<(Arc<Tuner>, Joining), TuneError> {
         let _starting = self.starting.lock().await;
         // Overtaken as it waited its turn: it takes no connection.
@@ -263,7 +265,7 @@ impl Inner {
         {
             return Err(TuneError::Ended(EndReason::Replaced));
         }
-        let tuner = self.choose_tuner(channel, watch).await?;
+        let tuner = self.choose_tuner(channel, watch, group).await?;
         let now = self.now();
         tuner.state().last_activity = now;
         let starting = watch.map(|(w, zap)| Starting {
@@ -283,9 +285,12 @@ impl Inner {
         self: &Arc<Self>,
         channel: &ChannelRow,
         watch: Option<(&Watch, u64)>,
+        group: bool,
     ) -> Result<Arc<Tuner>, TuneError> {
         let asking = watch.map(|(watch, zap)| (watch, Own::of(watch, zap)));
-        let own = asking.as_ref().map(|(_, own)| own);
+        // A group must qualify every viewer before ending even the first
+        // viewer's previous play. A full provider can refuse the group.
+        let own = asking.as_ref().filter(|_| !group).map(|(_, own)| own);
         let claimant = if asking.is_some() { Holder::LocalViewers } else { Holder::LocalRecording };
         let running = self.state().tuners.values().find(|t| t.channel.id == channel.id && t.is_live()).cloned();
         if let Some(tuner) = running {
@@ -349,7 +354,7 @@ impl Inner {
         };
         let viewer = &watch.viewer;
         // Taking one over, where they may.
-        if let Some(connection) = watch.take_over {
+        if let Some(connection) = watch.take_over.filter(|_| !group) {
             let target = order.iter().copied().find_map(|i| {
                 let (_, in_use) = decisions.get(&feeds[i].provider)?;
                 in_use.iter().find(|(t, _)| t.id == connection).map(|(t, _)| (i, t.clone()))

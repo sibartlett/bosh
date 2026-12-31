@@ -695,6 +695,9 @@ async fn serve(state: &AppState, method: &Method, key: &str, file: &str, behind_
     if key.len() != 64 || !key.chars().all(|c| c.is_ascii_hexdigit()) {
         return ApiError::not_found().into_response();
     }
+    if matches!(file, "stream.ts" | "index.m3u8") && tuning.group_stream(key) {
+        return ApiError::not_found().into_response();
+    }
     if file == "stream.ts" {
         // A HEAD reads nothing: it's no reader.
         if method == Method::HEAD {
@@ -711,6 +714,13 @@ async fn serve(state: &AppState, method: &Method, key: &str, file: &str, behind_
     }
     if !is_file_name(file) {
         return ApiError::not_found().into_response();
+    }
+    if file.starts_with('g') && file.ends_with(".m3u8") {
+        let Some(text) = tuning.group_playlist(key, file, method == Method::HEAD) else {
+            return ApiError::not_found().into_response();
+        };
+        return ([(header::CONTENT_TYPE, "application/vnd.apple.mpegurl"), (header::CACHE_CONTROL, "no-store")], text)
+            .into_response();
     }
     let (transcoder, id) = match tuning.hls(key).await {
         Ok(found) => found,

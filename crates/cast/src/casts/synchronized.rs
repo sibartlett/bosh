@@ -43,6 +43,11 @@ impl Route {
 }
 
 impl State {
+    fn available_for_live(&self, key: &str, caster: Caster) -> bool {
+        !self.sessions.values().any(|s| s.device.key() == key && s.caster != caster)
+            && !self.asked_for.values().any(|a| a.key == key && a.profile != caster.profile && !a.ours.is_cancelled())
+    }
+
     /// A Stop for a pending cast leaves another profile's play alone.
     /// Return true when canceling that request completes the Stop.
     pub(crate) fn stop_replacement(&self, key: &str, profile: Uuid) -> bool {
@@ -80,6 +85,13 @@ impl Casting {
         })
     }
 
+    /// A group choice does not authorize taking a busy TV from another
+    /// profile. Registration checks again under the cast lock.
+    pub fn available_for_live(&self, caster: Caster, target: Uuid) -> bool {
+        let Some(device) = self.receiver(caster, target) else { return false };
+        self.state().available_for_live(&device.key(), caster)
+    }
+
     /// Call only after checking group_tvs and the account. No connection
     /// is opened until the whole selection is committed and has a plan.
     pub fn synchronized_player(
@@ -100,8 +112,10 @@ impl Casting {
         let (events, read) = mpsc::channel(16);
         let timing = self.state().timings.for_player(caster, target);
         let player = Receiver { timing: timing.clone(), casting: self.clone(), target, device, caster, who, events };
-        tokio::spawn(player.run(receive, None));
-        Some((SyncLink { device: who.device, plans }, read, Correction::new(timing)))
+        // A slow tune must not displace a newer cast on the same TV.
+        let order = self.state().next_cast;
+        tokio::spawn(player.run(receive, None, order));
+        Some((SyncLink { live: None, device: who.device, plans }, read, Correction::new(timing)))
     }
 }
 
@@ -150,7 +164,7 @@ impl Sample {
 }
 
 impl Receiver {
-    async fn run(self, mut plans: Plans, mut joined: Option<u64>) {
+    async fn run(self, mut plans: Plans, mut joined: Option<u64>, selected: u64) {
         if plans.changed().await.is_err() {
             return;
         }
@@ -159,9 +173,14 @@ impl Receiver {
             if plan.release {
                 break;
             }
-            let (Some(ticket), Some(work)) = (plan.ticket, plan.work) else { break };
+            let (Some(ticket), Some(work)) = (plan.ticket, plan.work.or_else(|| plan.live.as_ref().map(|l| l.channel)))
+            else {
+                break;
+            };
             let asked = Noted::title(&self.casting, &self.device.key(), self.caster.profile, None);
-            let order = *joined.get_or_insert(asked.id);
+            // Live tuning may take several seconds before the first plan.
+            // A newer cast made in the meantime keeps the screen.
+            let order = *joined.get_or_insert(if plan.live.is_some() { selected } else { asked.id });
             let mut registration = Registration {
                 receiver: &self,
                 asked,
@@ -218,6 +237,12 @@ impl Receiver {
     }
 }
 
+struct Item {
+    session: Uuid,
+    start_ms: i64,
+    duration_ms: Option<i64>,
+}
+
 /// The cast id guards every removal. Even cancellation in the middle of a
 /// converter start must leave the next attempt's menu entry intact.
 struct Registration<'a> {
@@ -264,6 +289,7 @@ impl Registration<'_> {
         let key = self.receiver.device.key();
         let id = self.asked.id;
         if state.casting != Some(true)
+            || (start.channel.is_some() && !state.available_for_live(&key, self.receiver.caster))
             || self.asked.ours.is_cancelled()
             || state.pending.get(&key).is_some_and(|p| p.0 > self.order)
             || state.playing.get(&key).is_some_and(|p| p.0 > self.order)
@@ -288,7 +314,7 @@ impl Registration<'_> {
         Ok(())
     }
 
-    fn report(&mut self, played: &Played, left_out: bool, sample: Sample) -> Result<(), CastError> {
+    fn report(&mut self, played: &Item, left_out: bool, sample: Sample) -> Result<(), CastError> {
         let mut state = self.receiver.casting.state();
         let key = self.receiver.device.key();
         let id = self.asked.id;
@@ -329,7 +355,7 @@ impl Registration<'_> {
                     commands: None,
                     stop: self.asked.given_up.clone(),
                     shown_to: start.shown_to,
-                    channel: None,
+                    channel: start.channel,
                     stepped: Stepped::default(),
                 },
             );
@@ -356,7 +382,7 @@ impl Registration<'_> {
         work: Uuid,
         session: Uuid,
         model: Model,
-    ) -> Result<(Played, Media, bool), CastError> {
+    ) -> Result<(Item, Media, bool), CastError> {
         let r = self.receiver;
         let c = &r.casting;
         let key = r.device.key();
@@ -419,13 +445,20 @@ impl Registration<'_> {
         }
         self.asked.started(played.session);
         let (media, left_out) = attempt.media(model, &played, left_out);
-        self.stream = Some(played.key.clone());
-        Ok((played, media, left_out))
+        self.stream = Some(played.key);
+        Ok((
+            Item { session: played.session, start_ms: played.start_ms, duration_ms: played.duration_ms },
+            media,
+            left_out,
+        ))
     }
 
     async fn play(&mut self, plans: &mut Plans, ticket: Uuid, work: Uuid, session: Uuid) -> Result<(), CastError> {
         let r = self.receiver;
         r.casting.count_cast(&r.device.key())?;
+        if plans.borrow().as_ref().is_some_and(|plan| plan.live.is_some()) {
+            return self.try_model(plans, ticket, work, session, Model::basic(Protocol::AirPlay)).await;
+        }
         let identity = r.device.model.as_deref();
         let basic = Model::basic(Protocol::AirPlay);
         let model = if identity.is_some_and(|m| r.casting.state().refused.contains(m)) {
@@ -455,7 +488,32 @@ impl Registration<'_> {
         session: Uuid,
         model: Model,
     ) -> Result<(), CastError> {
-        let (played, media, left_out) = self.prepare(ticket, work, session, model).await?;
+        let plan = plans.borrow().clone().ok_or(CastError::Superseded)?;
+        let (played, media, left_out) = if let Some(live) = plan.live {
+            let r = self.receiver;
+            let base = r.casting.inner.listening.base_url(r.device.address).ok_or(CastError::Unreachable)?;
+            let channel = channels::OnChannel { id: live.channel, name: live.name, number: live.number };
+            let start = Starting {
+                work: Uuid::nil(),
+                title: channel.label(),
+                shown_to: Arc::new(HashSet::from([r.caster.profile])),
+                device: r.device.clone(),
+                channel: Some(channel.clone()),
+            };
+            self.register(start, Route { session, account: r.caster.account, ticket, events: r.events.clone() })?;
+            let media = Media {
+                url: format!("{base}{}", live.stream),
+                content_type: "application/x-mpegurl".into(),
+                start_ms: plan.position_ms,
+                title: channel.label(),
+                subtitle: None,
+                fmp4: false,
+                live: true,
+            };
+            (Item { session: live.playback, start_ms: plan.position_ms, duration_ms: None }, media, false)
+        } else {
+            self.prepare(ticket, work, session, model).await?
+        };
         let r = self.receiver;
         let c = &r.casting;
         if !r.allowed().await {
@@ -491,13 +549,16 @@ impl Registration<'_> {
         session: Session<S>,
         plans: &mut Plans,
         ticket: Uuid,
-        played: Played,
+        played: Item,
         media: Media,
         left_out: bool,
     ) -> Result<(), CastError> {
         let mut closing = Closing(Some(Transport::new(session, media)));
         let tv = closing.0.as_mut().ok_or(CastError::Superseded)?;
         tv.use_timing(self.receiver.timing.clone(), self.remember_basic);
+        if let Some(live) = plans.borrow().as_ref().and_then(|p| p.live.as_ref()) {
+            tv.window(live);
+        }
         let timeout = |_| CastError::Failed("groups.cannotJoin");
         tokio::time::timeout(Duration::from_secs(10), tv.load()).await.map_err(timeout)?.map_err(timing_error)?;
         loop {
@@ -512,6 +573,7 @@ impl Registration<'_> {
                 let r = self.receiver;
                 let mut state = r.casting.state();
                 let live = state.sessions.get_mut(&played.session).ok_or(CastError::Stopped)?;
+                let key = self.stream.take().ok_or(CastError::Superseded)?;
                 live.position_ms = plan.position_ms;
                 live.commands = Some(commands);
                 state.synchronized.remove(&self.asked.id);
@@ -519,7 +581,7 @@ impl Registration<'_> {
                     casting: r.casting.clone(),
                     caster: r.caster,
                     session: played.session,
-                    key: played.key,
+                    key,
                     device: r.device.clone(),
                     duration_ms: played.duration_ms,
                     start_ms: plan.position_ms,

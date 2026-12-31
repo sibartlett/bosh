@@ -89,6 +89,10 @@ pub(crate) struct Transport<S> {
     session: Session<S>,
     item: String,
     url: String,
+    // Replacing the queue item loads a new sliding playlist. A window
+    // update alone never changes the origin of an item already loaded.
+    window: Option<(u64, i64)>,
+    origin: i64,
     retired: std::collections::VecDeque<String>,
     requests: Requests,
     feedback: i64,
@@ -121,6 +125,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             item: uuid(&session.context),
             session,
             url,
+            window: None,
+            origin: 0,
             retired: Default::default(),
             requests: Requests::default(),
             feedback: 0,
@@ -155,12 +161,26 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         context::ms(self.session.context.clock().elapsed())
     }
 
+    pub fn window(&mut self, live: &targets::LivePlan) {
+        self.window = Some((live.first, live.origin_ms));
+    }
+
+    fn item_url(&mut self) -> String {
+        if let Some((first, origin)) = self.window {
+            self.origin = origin;
+            format!("{}g{first}-{}.m3u8", self.url, uuid(&self.session.context))
+        } else {
+            self.url.clone()
+        }
+    }
+
     pub async fn load(&mut self) -> io::Result<()> {
         // Check fractional command support with an empty queue. Never
         // play a bit of the person's movie as a calibration signal.
         self.session.command(rate(0.995)).await?;
         self.session.command(rate(0.)).await?;
-        self.session.command(insert(&self.item, &self.url, Some(self.position))).await?;
+        let url = self.item_url();
+        self.session.command(insert(&self.item, &url, Some((self.position - self.origin).max(0)))).await?;
         for command in properties(&self.item) {
             self.session.command(command).await?;
         }
@@ -191,7 +211,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
     }
 
     async fn seek(&mut self, position: i64, kind: Start) -> io::Result<()> {
-        let next = self.session.replace_item(&self.item, &self.url, position).await?;
+        let url = self.item_url();
+        let next = self.session.replace_item(&self.item, &url, (position - self.origin).max(0)).await?;
         if self.retired.len() == 8 {
             self.retired.pop_front();
         }
@@ -206,6 +227,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
     // Only waiting between commands may be interrupted by a plan update.
     // Canceling a partially written request would corrupt the channel.
     pub async fn apply(&mut self, plan: &SyncPlan) -> io::Result<()> {
+        if let Some(live) = &plan.live {
+            self.window(live);
+        }
         if self.revision == Some(plan.revision) {
             if plan.mode == SyncMode::Play && self.rate != 0 && self.rate != plan.rate_per_mille {
                 self.speed(plan.rate_per_mille).await?;
@@ -327,7 +351,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
                 self.moving = 0;
                 return Ok(None);
             }
-            let told = read_notice(&notice);
+            let mut told = read_notice(&notice);
+            if self.window.is_some() {
+                told.duration_ms = None;
+                told.position_ms = told.position_ms.filter(|p| *p >= 0).and_then(|p| p.checked_add(self.origin));
+            }
             if let Some(item) = &told.item_changed {
                 if item.as_ref().is_some_and(|item| self.retired.contains(item)) {
                     continue;
@@ -370,7 +398,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
     }
 
     fn measure(&mut self, plan: &SyncPlan, told: Told, ready: bool, at: i64) -> io::Result<Option<Sample>> {
-        let position = told.position_ms.filter(|p| (0..=86_400_000).contains(p));
+        // A channel and its rolling origin can both be more than a day old.
+        let limit = plan.live.as_ref().map_or(86_400_000, |live| live.edge_ms.saturating_add(6000));
+        let position = told.position_ms.filter(|p| (0..=limit).contains(p));
         let rate = told.rate.filter(|r| r.is_finite() && (0.0..=2.).contains(r)).map(|r| (r * 1000.).round() as i32);
         self.duration = told.duration_ms.or(self.duration);
         if let Some(position) = position
@@ -522,6 +552,7 @@ mod tests {
 
     fn plan() -> SyncPlan {
         SyncPlan {
+            live: None,
             attached: None,
             release: false,
             session: Uuid::nil(),
@@ -727,5 +758,33 @@ mod tests {
             assert!(tv.poll(&plan).await.is_err());
         };
         tokio::join!(server, client);
+    }
+
+    #[tokio::test]
+    async fn a_rolling_live_position_can_be_more_than_a_day_from_the_first_segment() {
+        let (session, _tell, _device) = super::super::tests::session();
+        let mut tv = Transport::new(session, media(0));
+        let mut plan = plan();
+        let origin = 86_400_000;
+        plan.position_ms = origin + 4500;
+        plan.live = Some(targets::LivePlan {
+            channel: Uuid::nil(),
+            name: String::new(),
+            number: None,
+            playback: Uuid::nil(),
+            stream: String::new(),
+            first: 50000,
+            origin_ms: origin,
+            start_ms: origin,
+            edge_ms: origin + 10000,
+        });
+        plan.mode = SyncMode::Prepare;
+        tv.rate = 0;
+        let mut notice = read_notice(&super::super::tests::info(4.5, 600., 0.));
+        notice.position_ms = Some(plan.position_ms);
+        let _ = tv.measure(&plan, notice.clone(), true, 1000).unwrap();
+        let reading = tv.measure(&plan, notice, true, 1200).unwrap().unwrap();
+        assert_eq!(reading.position, plan.position_ms);
+        assert_eq!(reading.state, SyncState::Ready);
     }
 }

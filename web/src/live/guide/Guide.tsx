@@ -32,7 +32,7 @@ import { useRemote } from "../../remote/socket";
 import { directionOf, Icon, matches, NamesLine, PHONE } from "../../ui";
 import { directional, onTv, putThere, showWhole } from "../../shell/tv";
 import { drawnScale, shown } from "../../ui/focusable";
-import { useChannelCasts, watchGoesTo } from "../cast";
+import { useChannelCasts, watchDestination } from "../cast";
 import { ChannelLogo } from "../parts";
 import { RegionTag, spokenName, twinRegion } from "../region";
 import { ProgramPicture } from "../picture";
@@ -246,7 +246,7 @@ export function Guide(props: {
   );
   // The channels playing on a device for this profile, and where Watch goes.
   const casting = useChannelCasts();
-  const watchTo = watchGoesTo(useRemote())?.name ?? null;
+  const watchTo = watchDestination(useRemote());
   /** The last cell focus was in, by its place in its section: a row's number changes with the sections above it. */
   const held = useRef<(Active & { section: string; index: number }) | null>(null);
   const laid = useRef<Layout | null>(null);

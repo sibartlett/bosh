@@ -1,6 +1,6 @@
 import { attach, interrupt, release } from "../player/attachment";
 import { Receiver, type Instruction } from "../player/synchronized";
-import { discardReceiver, playTogether, takeOver, watchingHere } from "../player/store";
+import { openLive, discardReceiver, playTogether, takeOver, watchingHere } from "../player/store";
 import type { components } from "../schema";
 
 type Plan = components["schemas"]["SyncPlan"];
@@ -11,19 +11,20 @@ type Reading = components["schemas"]["SyncReading"];
 export function connectPlayer(
   device: string,
   send: (reading: Reading) => void,
-  show: (work: string, ordinary?: boolean) => void,
+  show: (work: string, ordinary?: boolean, channel?: boolean) => void,
   decline: (session: string, ticket: string, playback: string) => void,
 ) {
   let current: Receiver | undefined;
   let pending: Receiver | undefined;
-  const remove = (receiver: Receiver) => {
-    discardReceiver(receiver);
+  const remove = (receiver: Receiver, unavailable = false) => {
+    discardReceiver(receiver, unavailable);
     if (pending === receiver) pending = undefined;
     if (current === receiver) current = undefined;
   };
   return {
     receive(plan: Plan) {
-      const { work, ticket, session, revision, mode } = plan;
+      const { ticket, session, revision, mode } = plan;
+      const work = plan.live?.channel ?? plan.work;
       const previous = [pending, current].find((r) => r?.plan.session === session);
       if (plan.release) {
         release(plan, previous);
@@ -31,15 +32,30 @@ export function connectPlayer(
         return;
       }
       if (mode === "stop" || mode === "unavailable") {
-        if (previous && revision >= previous.plan.revision) remove(previous);
+        if (previous && revision >= previous.plan.revision) remove(previous, mode === "unavailable");
         return;
       }
-      if (!work || !ticket || (previous && revision < previous.plan.revision)) return;
+      if (
+        !work ||
+        !ticket ||
+        (previous && (!plan.live || previous.plan.ticket === ticket) && revision < previous.plan.revision)
+      )
+        return;
       const instruction: Instruction = { ...plan, work, ticket };
       if (previous && previous.plan.ticket === ticket) {
         if (previous.plan.work !== work) return;
         if (pending && previous === current) remove(pending);
         previous.update(instruction);
+        return;
+      }
+      if (plan.live) {
+        const volume = current?.volume;
+        if (pending) remove(pending);
+        if (current) remove(current);
+        current = new Receiver(instruction, device, send, () => {});
+        current.volume = volume;
+        openLive(work, { name: plan.live.name, number: plan.live.number }, null, null, current);
+        show(work, false, true);
         return;
       }
       if (plan.attached) {

@@ -1201,7 +1201,23 @@ Against the Synology unless the results say otherwise.
 - Check a second home account sees only the shared TV and can stop
   it without stopping the group. Stop from the original account
   and check all the players close. Try an ordinary cast afterward.
-- Covers [playing devices](playback.md#playing-devices).
+- Repeat with a synthetic live channel, a saved group and a one-time
+  selection. Check a late join after the playlist rolls, time shifts,
+  an expired pause, Back to live, rapid channel changes, a feed break
+  and reconnect. Verify one connection and compatible output, separate
+  viewer keys and uninterrupted recording. Check a revoked profile,
+  busy TV and a failed join. Back out during startup. Repeat at the
+  profile limit with the same devices in reverse order. Stop one TV
+  from another home account. Stop the group from the small player,
+  then try a single-device cast. Check the live label and holds on a
+  stream with widely spaced keyframes.
+- For an authorized idle Apple TV, compare the first segment actually
+  loaded on each queue replacement with the requested start and reported
+  position. Check readiness, pause and rate changes on the rolling HLS
+  output. Record receiver software, measured coverage and missing timing.
+  Measure broadcast lag, rendered output and speaker delay separately.
+- Covers [playing devices](playback.md#playing-devices) and
+  [live groups](playback.md#live-tv-groups).
 
 **CLI-37 · Join a running play from a Jellyfin app**
 - Sign in to Bosh and an unmodified Jellyfin Web client as the same

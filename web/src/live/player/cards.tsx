@@ -212,7 +212,7 @@ export function OfflineCard(props: {
 export function EndedCard(props: {
   name: string;
   ended: Ended;
-  onChoose: () => void;
+  onChoose?: () => void;
   onGuide: () => void;
   pill?: string | null;
 }) {
@@ -264,11 +264,13 @@ export function EndedCard(props: {
     <Card icon={icon} title={title} pill={props.pill}>
       <p>{line}</p>
       <div className="p-card-actions">
-        <button type="button" className="p-action p-first" onClick={props.onChoose}>
-          <PIcon name="guide" />
-          {t("ended.another")}
-        </button>
-        <button type="button" className="p-quiet" onClick={props.onGuide}>
+        {props.onChoose && (
+          <button type="button" className="p-action p-first" onClick={props.onChoose}>
+            <PIcon name="guide" />
+            {t("ended.another")}
+          </button>
+        )}
+        <button type="button" className={props.onChoose ? "p-quiet" : "p-action p-first"} onClick={props.onGuide}>
           {t("offline.guide")}
         </button>
       </div>

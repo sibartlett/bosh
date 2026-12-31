@@ -65,6 +65,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         // A probe never sends a rate, seek or load. A queued local command
         // invalidates it, as does a gap in the two measured intervals.
         let plan = SyncPlan {
+            live: None,
             attached: Some(probe.media),
             release: false,
             session: uuid::Uuid::nil(),

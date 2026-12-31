@@ -2102,6 +2102,25 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   "in a small player" after its device, and can be taken over; one whose
   channel is still starting, with "starting the channel". Someone whose
   start is taken over sees who took it, as someone watching does.
+- **Watching together**: with a saved group or one-time selection in
+  Casting, Watch starts [one live session](playback.md#live-tv-groups).
+  The live player shows the group and timing beside the channel. Pause,
+  seek, change channel or return to live for everyone. Volume stays local.
+  In Casting, Now playing has the same channel and time controls and
+  Devices changes membership and browser sound. Channel steps wrap at
+  either end. The small player names the group. Stop ends playback on
+  every member. Keep the player open until the server sends Stop.
+  Leaving during startup cancels that request even if the session
+  arrives later. A second Watch can reuse a confirmed group. An older
+  channel's late plan must not take over the new address.
+  Announce shared controls after the server accepts them
+  and show a refusal in the player. A refused selection
+  never sends separate plays. An explicit Watch here stays local.
+  If the stream ends or a browser can no longer play it, that browser
+  shows that the channel stopped and offers **The guide**. It never
+  tunes the channel on its own. Channel keys do nothing on this card
+  and G opens the full guide.
+  Keep channels out of a movie's Join menu.
 - **Casting a channel** ([casting.md](casting.md#live-tv)): Watch goes
   where Play goes, with a ▾ for just this time (or plays here, and says so
   once, where Play goes to a player that takes no channel), and the live player has a

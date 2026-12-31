@@ -13,9 +13,21 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import { PIcon } from "../../player/icons";
 import { useFullScreen, useVolume } from "../../player/hooks";
+import type { Receiver } from "../../player/synchronized";
+import { followChannel } from "./synchronized";
 import type { WatchOpened } from "../../player/store";
 import { whyNoStreams } from "../../profile";
-import { chooseTarget, playsOn, useRemote, type Target } from "../../remote/socket";
+import {
+  chooseTarget,
+  obey,
+  playsOn,
+  reportState,
+  useRemote,
+  type Target,
+  type PlayerCommand,
+} from "../../remote/socket";
+import { useSessionStatus } from "../../remote/GroupRows";
+import { useSessions, sessionName } from "../../remote/groups";
 import { useDevicesLookedFor } from "../../shell/DeviceMenu";
 import { STOPPED_EVENT, type StoppedNote } from "../../shell/events";
 import { castsChannels, channelDevices, takeHandedOver } from "../cast";
@@ -38,6 +50,7 @@ import { BusyCard, EndedCard, FailedCard, OfflineCard } from "./cards";
 import { CastButton } from "../../player/CastPanel";
 import { sayOver } from "../../player/unpressed";
 import { ChannelCastPanel } from "./CastPanel";
+import { LIVE_WITHIN_MS } from "../data";
 import { GuideBand } from "./GuideBand";
 import { NamesLine, usePageTitle } from "../../ui";
 import { giveBack, modalOpen } from "../../ui/modal";
@@ -62,8 +75,6 @@ import "./livePlayer.css";
 
 /** A report every so often, playing or paused: a session lives 20 s unheard. */
 const REPORT_EVERY_MS = 10_000;
-/** Less than this behind is live. */
-const LIVE_WITHIN_MS = 2000;
 /** The controls hide after this long without a touch, while it plays. */
 const HIDE_AFTER_MS = 3000;
 /** Seeking steps by this much. */
@@ -86,6 +97,8 @@ let stopping: Promise<void> = Promise.resolve();
 
 export default function LivePlayer(props: {
   channel: string;
+  receiver?: Receiver;
+  stopped?: boolean;
   opened: WatchOpened | null;
   /** Play goes to this target, which takes no channel: said once, as it plays here. */
   notSentTo: NotSent | null;
@@ -113,13 +126,14 @@ export default function LivePlayer(props: {
    */
   onCast: (target: Target, session: string | null, opened: WatchOpened) => void;
 }) {
-  const { t } = useTranslation(["live", "player", "common"]);
-  const { channel, mini } = props;
+  const { t } = useTranslation(["live", "player", "common", "shell"]);
+  const { channel, mini, receiver, stopped } = props;
   const client = useQueryClient();
-  const [watching, setWatching] = useState<Watching | null>(null);
+  const [local, setWatching] = useState<Watching | null>(null);
+  const watching = local ?? receiver?.plan.live;
   // Start with the server's delivery. Only a fallback during this session overrides it.
   const [fallback, setFallback] = useState(false);
-  const delivery = watching && (fallback ? "hls" : watching.delivery);
+  const delivery = receiver ? "hls" : local && (fallback ? "hls" : local.delivery);
   const [card, setCard] = useState<Card | null>({ kind: "starting" });
   const carded = card !== null && card.kind !== "starting";
   const [state, setState] = useState<SessionState | null>(null);
@@ -135,7 +149,7 @@ export default function LivePlayer(props: {
   const [attempt, setAttempt] = useState<{ n: number; takeOver: string | null }>({ n: 0, takeOver: null });
   const miniRef = useRef(mini);
   miniRef.current = mini;
-  const session = watching?.session ?? null;
+  const session = local?.session ?? null;
   const sessionRef = useRef(session);
   sessionRef.current = session;
   // Lets the session go now, on purpose, as a failure leaves nothing playing.
@@ -143,6 +157,17 @@ export default function LivePlayer(props: {
 
   // ---- The session: asked for, and stopped on purpose as it goes ----
   useEffect(() => {
+    if (stopped) {
+      setPanel(null);
+      setCard({ kind: "ended", ended: { reason: "gone" } });
+      return;
+    }
+    if (receiver) {
+      setCard(null);
+      const sync = () => setPaused(receiver.paused());
+      sync();
+      return receiver.subscribe(sync);
+    }
     let cancelled = false;
     let mine: string | null = null;
     setWatching(null);
@@ -211,7 +236,7 @@ export default function LivePlayer(props: {
       // Handed to a device, the cast ends it as the device starts, keeping its tuner.
       if (mine && !takeHandedOver(mine)) stopping = stop(mine, true);
     };
-  }, [channel, attempt]);
+  }, [channel, attempt, stopped]);
 
   // ---- Ended by someone else, as the event stream says ----
   useEffect(() => {
@@ -265,6 +290,7 @@ export default function LivePlayer(props: {
     };
   }, [state]);
   const heldNow = () => {
+    if (receiver?.plan.live) return receiver.plan.live.edge_ms - receiver.plan.live.start_ms;
     const h = held.current;
     return h.growing ? h.held + (performance.now() - h.at) : h.held;
   };
@@ -275,11 +301,23 @@ export default function LivePlayer(props: {
   };
 
   // The stream itself.
-  const { volume, setVolume, setVolumeNow } = useVolume();
+  const { volume, setVolume, setVolumeNow } = useVolume(false, receiver);
   const [notice, setNotice] = useNotice();
   const tsPaused = delivery === "ts" && paused;
   useEffect(() => {
     const element = video.current;
+    const watching = local;
+    if (element && receiver) {
+      const opened = followChannel(receiver, element, setWaiting, () => {
+        setVolumeNow((v) => ({ ...v, muted: true }));
+        setNotice(t("player:ui.soundTurnedOff"));
+      });
+      stream.current = opened;
+      return () => {
+        opened.close();
+        stream.current = null;
+      };
+    }
     if (!element || !watching || !delivery || tsPaused) return;
     const events = {
       onWaiting: setWaiting,
@@ -351,7 +389,7 @@ export default function LivePlayer(props: {
       opened.close();
       if (stream.current === opened) stream.current = null;
     };
-  }, [watching, delivery, reader, tsPaused]);
+  }, [local, receiver, delivery, reader, tsPaused]);
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
 
@@ -382,6 +420,7 @@ export default function LivePlayer(props: {
   // ---- Reports: every 10 s, and as it pauses or plays on ----
   const reportNow = useRef<() => void>(() => {});
   reportNow.current = () => {
+    const watching = local;
     if (!watching) return;
     const at = behindNow();
     const asked = watching.session;
@@ -440,6 +479,23 @@ export default function LivePlayer(props: {
   // ---- Doing what's asked ----
   const blocked = card !== null || !watching;
   const isBehind = shown.behind >= LIVE_WITHIN_MS;
+  // Only announce the latest request. Rapid seeks can supersede a
+  // queued command before it reaches the server.
+  const lastCommand = useRef(0);
+  const feedback = (result: Promise<void>, message?: string) => {
+    const turn = ++lastCommand.current;
+    void result.then(
+      () => {
+        if (message && receiver?.active && turn === lastCommand.current) say(message);
+      },
+      (error: Error) => {
+        if (receiver?.active && turn === lastCommand.current) setNotice(error.message);
+      },
+    );
+  };
+  const command = (action: Parameters<Receiver["control"]>[0], message?: string) => {
+    if (receiver) feedback(receiver.control(action), message);
+  };
   /** Moves to `ms` behind live, within the buffer. */
   const goBehind = (ms: number, announce = true) => {
     if (!watching) return;
@@ -447,19 +503,25 @@ export default function LivePlayer(props: {
     const from = behindNow();
     // Where it is already (live, or the same place): a raw stream isn't reopened for it.
     const there = Math.abs(to - from) < 500 || (to < LIVE_WITHIN_MS && from < LIVE_WITHIN_MS);
+    const message = announce
+      ? to < LIVE_WITHIN_MS
+        ? t("watch.saidLive")
+        : t("watch.saidBehind", { behind: spokenBehind(to) })
+      : undefined;
     if (there) {
-      if (announce)
-        say(to < LIVE_WITHIN_MS ? t("watch.saidLive") : t("watch.saidBehind", { behind: spokenBehind(to) }));
+      if (message) say(message);
       return;
     }
-    if (delivery === "hls") stream.current?.seekBehind(to);
-    else {
+    if (delivery === "hls") {
+      const result = stream.current?.seekBehind(to);
+      if (result) return feedback(result, message);
+    } else {
       behind.current = to;
       if (pausedAt.current !== null) pausedAt.current = performance.now();
       else setReader((n) => n + 1);
     }
     setShown({ behind: to, held: heldNow() });
-    if (announce) say(to < LIVE_WITHIN_MS ? t("watch.saidLive") : t("watch.saidBehind", { behind: spokenBehind(to) }));
+    if (message) say(message);
   };
   const toLive = () => {
     if (!watching) return;
@@ -468,6 +530,7 @@ export default function LivePlayer(props: {
       say(t("watch.saidLive"));
       return;
     }
+    if (receiver) return command({ action: "live" }, t("watch.saidBackToLive"));
     if (paused) {
       pausedAt.current = null;
       setPaused(false);
@@ -478,6 +541,15 @@ export default function LivePlayer(props: {
   };
   const toggle = () => {
     if (!watching || blocked) return;
+    if (receiver)
+      return paused
+        ? command(
+            { action: "resume" },
+            isBehind
+              ? t("watch.saidPlayingBehind", { behind: spokenBehind(shown.behind) })
+              : t("watch.saidPlayingLive"),
+          )
+        : command({ action: "pause" }, t("watch.saidPaused"));
     const element = video.current;
     if (!paused) {
       // A raw stream is let go while paused, its last picture kept: it
@@ -512,12 +584,13 @@ export default function LivePlayer(props: {
   const goTo = (
     to: { id: string; name: string; number?: string | null; logo?: boolean; group?: string | null } | null | undefined,
   ) => {
-    if (!to) return;
+    if (!to || stopped) return;
     setPanel(null);
+    if (receiver) return command({ action: "channel", channel: to.id });
     props.onSwitch(to.id, { name: to.name, number: to.number, logo: to.logo, group: to.group });
   };
-  const channelUp = () => goTo(neighbors.data?.up);
-  const channelDown = () => goTo(neighbors.data?.down);
+  const channelUp = () => (receiver ? command({ action: "next" }) : goTo(neighbors.data?.up));
+  const channelDown = () => (receiver ? command({ action: "previous" }) : goTo(neighbors.data?.down));
   const changeVolume = (by: number) => {
     const level = Math.max(0, Math.min(100, volume.level + by));
     setVolume({ level, muted: false });
@@ -554,7 +627,12 @@ export default function LivePlayer(props: {
 
   // ---- Casting: a device chosen, here or in the cast menu, takes the channel ----
   const remote = useRemote();
-  const devices = channelDevices(remote);
+  const [idle, setIdle] = useState(false);
+  const { sessions } = useSessions(remote.self, receiver && (!idle || mini) ? true : undefined);
+  const group = sessions.find((s) => s.id === receiver?.plan.session);
+  const status = useSessionStatus(group);
+  const groupName = group ? sessionName(group, remote) : null;
+  const devices = receiver ? [] : channelDevices(remote);
   const chosen = remote.group ? remote.groupPick : (remote.chosen?.id ?? null);
   const wasChosen = useRef(chosen);
   const castTo = (target: Target) =>
@@ -571,15 +649,70 @@ export default function LivePlayer(props: {
     if (chosen === was || !chosen) return;
     const target = playsOn(remote);
     // One that takes no channel leaves it here, and says so.
-    if (remote.group || (target && !castsChannels(target))) return setSentSince(notSentTo());
+    if (remote.group) {
+      if (card || stopped) return;
+      const choice = remote.group;
+      void import("../../remote/startGroup")
+        .then(({ startGroup }) => startGroup(client, choice, { channel }))
+        .then(
+          (started) => {
+            if (started && !choice.members.includes(remote.self ?? "")) props.onClose();
+          },
+          (error: Error) => setNotice(error.message),
+        );
+      return;
+    }
+    if (receiver) return;
+    if (target && !castsChannels(target)) return setSentSince(notSentTo());
     // It moves while it plays here (a card has nothing to move).
     if (target && !card) castTo(target);
   }, [chosen]);
 
+  // Remote transport belongs to the group. Sound is local to this tab.
+  const told = useRef<(action: PlayerCommand) => boolean>(() => false);
+  told.current = (action) => {
+    if (!receiver?.active) return false;
+    switch (action.type) {
+      case "volume":
+        setVolume({
+          level: action.level ?? volume.level,
+          muted: action.muted ?? (action.level == null && volume.muted),
+        });
+        return true;
+      case "resume":
+      case "pause":
+      case "stop":
+        command({ action: action.type });
+        return true;
+      case "seek":
+        command({ action: "seek", position_ms: action.position_ms });
+        return true;
+      default:
+        return false;
+    }
+  };
+  useEffect(() => {
+    if (!receiver) return;
+    const done = obey((action) => told.current(action));
+    return () => {
+      done();
+      reportState({ playing: "idle" });
+    };
+  }, [receiver]);
+  useEffect(() => {
+    const live = receiver?.plan.live;
+    if (live)
+      reportState({
+        channel: { id: channel, name: live.name, number: live.number },
+        title: live.name,
+        volume,
+        playing: paused ? "paused" : waiting ? "buffering" : "playing",
+      });
+  }, [receiver, channel, paused, waiting, volume]);
+
   // ---- The controls hide while it plays ----
-  const [idle, setIdle] = useState(false);
   // While its cast button shows: not over a card.
-  useDevicesLookedFor(!mini && !idle && (!card || card.kind === "starting"));
+  useDevicesLookedFor(!receiver && !mini && !idle && (!card || card.kind === "starting"));
   const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const canHide = !mini && !paused && !panel && !help && !blocked && !recording && !asking;
   const poke = () => {
@@ -618,7 +751,7 @@ export default function LivePlayer(props: {
       arrowleft: () => goBehind(behindNow() + STEP_MS),
       arrowright: () => isBehind && goBehind(behindNow() - STEP_MS),
       e: toLive,
-      g: () => (panel === "guide" ? closeGuide() : setPanel("guide")),
+      g: () => (stopped ? props.onGuide() : panel === "guide" ? closeGuide() : setPanel("guide")),
       r: () => canRecord && !panel && setRecording((open) => !open),
       m: toggleMute,
       f: toggleFullScreen,
@@ -711,7 +844,14 @@ export default function LivePlayer(props: {
   const heldShown = Math.max(shown.held, shown.behind, 1);
   const at = Math.max(0, Math.min(1, 1 - shown.behind / heldShown));
   const progress = now.now ? progressAt(now.now, Date.now()) : null;
-  const stopLabel = t(name ? "watch.stopWatching" : "watch.stopWatchingUnnamed", { name });
+  // The Stop plan closes this receiver. Closing it locally first
+  // would report a failed member while the shared Stop was in flight.
+  const stopWatching = () => (receiver ? command({ action: "stop" }) : props.onClose());
+  const stopLabel = groupName
+    ? t("shell:devices.channel.stop", { channel: name, name: groupName })
+    : receiver
+      ? t("watch.stopGroup")
+      : t(name ? "watch.stopWatching" : "watch.stopWatchingUnnamed", { name });
   const liveness = isBehind ? (
     <>
       <span className="lv-behind">{t("watch.behind", { time: behindWords(shown.behind) })}</span>
@@ -746,7 +886,14 @@ export default function LivePlayer(props: {
   else if (card?.kind === "offline")
     overlay = <OfflineCard name={name} onNext={neighbors.data?.up ? channelUp : null} onGuide={props.onGuide} />;
   else if (card?.kind === "ended")
-    overlay = <EndedCard name={name} ended={card.ended} onChoose={() => setPanel("guide")} onGuide={props.onGuide} />;
+    overlay = (
+      <EndedCard
+        name={name}
+        ended={card.ended}
+        onChoose={stopped ? undefined : () => setPanel("guide")}
+        onGuide={props.onGuide}
+      />
+    );
   else if (card?.kind === "failed")
     overlay = (
       <FailedCard
@@ -799,7 +946,7 @@ export default function LivePlayer(props: {
           else toggle();
         }}
       >
-        <video ref={video} playsInline aria-label={t("player:ui.video")} hidden={!watching || tsPaused} />
+        {!stopped && <video ref={video} playsInline aria-label={t("player:ui.video")} hidden={!watching || tsPaused} />}
         <canvas ref={snapshot} className="lv-still" hidden={!tsPaused} aria-hidden="true" />
         {!watching && !covered && (
           <span className="p-noframe lv-plate" aria-hidden="true">
@@ -841,13 +988,15 @@ export default function LivePlayer(props: {
                   <NamesLine
                     lead={<RegionTag region={view ? twinRegion(view) : null} className="lv-region lv-pregion" />}
                     text={[
+                      groupName,
+                      receiver ? status : null,
                       label,
                       now.now ? programLine(now.now) : null,
                       now.now ? timeSpan(now.now.start, now.now.stop) : null,
                     ]
                       .filter(Boolean)
                       .join(" · ")}
-                    names={[name, now.now?.subtitle]}
+                    names={[name, now.now?.subtitle, groupName]}
                   />
                 </p>
               </div>
@@ -873,8 +1022,8 @@ export default function LivePlayer(props: {
                 type="button"
                 className="p-button"
                 aria-label={stopLabel}
-                title={t("watch.stopTitle")}
-                onClick={props.onClose}
+                title={receiver ? stopLabel : t("watch.stopTitle")}
+                onClick={stopWatching}
               >
                 <PIcon name="close" />
               </button>
@@ -1016,7 +1165,7 @@ export default function LivePlayer(props: {
                       : t("watch.channelUp")
                   }
                   title={t("player:ui.withKey", { what: t("watch.channelUp"), key: t("keys.pageUp") })}
-                  aria-disabled={!neighbors.data?.up || undefined}
+                  aria-disabled={(!receiver && !neighbors.data?.up) || undefined}
                   onClick={channelUp}
                 >
                   <PIcon name="chUp" />
@@ -1030,7 +1179,7 @@ export default function LivePlayer(props: {
                       : t("watch.channelDown")
                   }
                   title={t("player:ui.withKey", { what: t("watch.channelDown"), key: t("keys.pageDown") })}
-                  aria-disabled={!neighbors.data?.down || undefined}
+                  aria-disabled={(!receiver && !neighbors.data?.down) || undefined}
                   onClick={channelDown}
                 >
                   <PIcon name="chDown" />
@@ -1135,7 +1284,16 @@ export default function LivePlayer(props: {
         <div className="p-mini-bar lv-mini-bar">
           <button type="button" className="p-mini-open" onClick={props.onExpand}>
             <span className="sr-only">{t("player:ui.openThe")} </span>
-            <strong dir="auto">{programTitle ?? name}</strong>
+            <strong dir="auto">
+              {groupName ? (
+                <NamesLine
+                  text={[groupName, programTitle].filter(Boolean).join(" · ")}
+                  names={[groupName, programTitle]}
+                />
+              ) : (
+                (programTitle ?? name)
+              )}
+            </strong>
             <small>
               <span className="lv-mini-ch">
                 <NamesLine text={label} names={[name]} />
@@ -1159,7 +1317,13 @@ export default function LivePlayer(props: {
                 )}
               </span>
             </small>
-            {whyHere && <small className="p-mini-said">{whyHere}</small>}
+            {receiver && notice ? (
+              <small role="status" className="p-mini-said">
+                {notice}
+              </small>
+            ) : (
+              whyHere && <small className="p-mini-said">{whyHere}</small>
+            )}
           </button>
           {watching && isBehind && (
             <button
@@ -1195,8 +1359,8 @@ export default function LivePlayer(props: {
             type="button"
             className="p-button"
             aria-label={stopLabel}
-            title={t("watch.stopTitle")}
-            onClick={props.onClose}
+            title={receiver ? stopLabel : t("watch.stopTitle")}
+            onClick={stopWatching}
           >
             <PIcon name="close" />
           </button>

@@ -1555,9 +1555,46 @@ would let people on different accounts share a timeline by invitation.
 **What can join**: the account's Bosh web players. The [Apple TV
 experiment](#household-playback-on-apple-tvs-and-browsers) adds compatible
 Apple TVs over AirPlay. Google Cast, DLNA and other AirPlay devices can't
-join, since Bosh can't yet hold their players to a shared clock, and Live
-TV channels aren't synchronized. The device checklist offers only what
-can join.
+join, since Bosh can't yet hold their players to a shared clock.
+[Live TV groups](#live-tv-groups) also need a common HLS output.
+
+### Live TV groups
+
+A saved selection or a one-time selection can watch a channel on the
+same profile. The server checks all selected players before sending any
+plans. Each player has a [viewer and private stream](live.md#tuning).
+No play queue, catalog reservation, resume point, SyncPlay offer or
+independent fallback starts for a channel.
+
+The group clock measures media time in the shared output. It starts
+six seconds behind the end of the completed segments, once that
+much media exists. Readiness, the scheduled release, the hold on a
+stall, the 20 ms spread goal and the evidence required for **In sync**
+are the same as for a title. A live browser aims to close small gaps in
+half a second, still within 5% of normal speed. Leave 1 ms for rounding
+by correcting outside 9 ms. At normal speed, take extra readings every
+150 ms for the first two seconds after release. Report every 100 ms
+during correction. The clock never estimates speaker or broadcast delay.
+On a copied stream with widely spaced keyframes, the completed end
+can jump by several seconds. The live label can change between updates
+and a segment longer than the delay can cause a group hold.
+
+Pause and seek hold the whole group. Back to live resumes at the common
+delay. Once the oldest segment starts moving, allow three seconds at
+that end for a seek and release. If a paused point expires, move all
+players forward together. A late join loads its own view of the same
+output and prepares at the group's position. A lost browser leaves.
+Reopen Bosh there and add it again. A replacement output needs a fresh
+start even if its segment numbers look familiar.
+
+Channel changes run in order. Recheck the new channel, selection and
+limits before releasing the old viewers to free a provider connection.
+A channel change cannot replace a newer play, even on a retry after a
+TV leaves.
+A failed tune after release ends the session and tells the remaining
+browsers the channel stopped. Stop and a canceled request cannot bring
+back the retired viewers. Repeating Pause or Resume in the same state
+leaves the schedule alone.
 
 ### Saved device groups
 

@@ -1139,6 +1139,28 @@ for the timing and access rules. The [SyncPlay adapter](syncplay.md#jellyfin-req
 shares the coordinator through the server. Jellyfin app tokens do
 not grant access to these web routes.
 
+For a live channel, send `channel` in place of `work`, without `start_ms`
+or `from`. The membership and version checks below still apply. Only a
+browser announcing `synchronized`, `live_sync` and all four capabilities
+`play`, `pause`, `seek`, `stop` can receive a live plan. Include
+`screen_height` in pixels when known. The server uses the socket's
+network and sign-in. It checks Live TV access on this profile and the
+household's eligible Apple TVs. A browser sharing a tuner id with a
+selected TV gets 409. No common stream answers 503. Exceeding
+the profile stream limit on start or join answers 429.
+
+For a channel, the session list uses the channel id in `work`, with
+`live` carrying the name, number and seek bounds `start_ms` to `edge_ms`.
+The private plan instead omits the catalog work and carries
+`live.channel`, `playback`, `stream`, `first`, `origin_ms` and `edge_ms`.
+Load `g{first}-{ticket}.m3u8` relative to that private stream directory.
+Report the viewer id as `playback` and use [media time](live.md#watching-together)
+throughout. A failed or ended receiver gets an `unavailable` plan.
+Losing the shared stream sends that plan to all remaining browsers.
+Alongside pause, resume, seek, join, leave and stop, use
+`next`, `previous`, `channel` with a channel id, or `live` to return
+to the shared live point.
+
 1. Announce `hello` with `play` in `can` and `synchronized: true` only if
    the player can schedule playback, change rate and seek. Sample
    `GET /api/v1/time` several times. Map its `at_ms` to the midpoint

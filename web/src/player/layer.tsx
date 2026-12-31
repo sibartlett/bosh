@@ -4,6 +4,7 @@
 // in one, so the video carries on from page to page. The player's code
 // (and hls.js with it) loads only once something is played
 // (specs/web.md#performance).
+import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode, type RefObject } from "react";
 import { matchPath, useLocation, useNavigate, useNavigationType, useParams } from "react-router";
@@ -20,6 +21,7 @@ import { OverPlayer } from "./over";
 import {
   closeLive,
   closePlayer,
+  liveSessionHere,
   MINI_GAP,
   openAddress,
   openLive,
@@ -197,22 +199,72 @@ export function LiveRoute({ profile }: { profile: string }) {
   const { channel } = useParams();
   const location = useLocation();
   const watching = useWatching();
+  const client = useQueryClient();
+  const navigate = useNavigate();
+  const { t } = useTranslation("shell");
+  const [problem, setProblem] = useState("");
+  const back = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (problem) back.current?.focus({ preventScroll: true });
+  }, [problem]);
   const [waiting, setWaiting] = useState(false);
   const opens = useOpens(profile);
   useEffect(() => {
     if (!channel || !opens()) return;
+    setProblem("");
+    if ((location.state as WatchOpened | null)?.synchronized) {
+      setWaiting(false);
+      return;
+    }
+    let current = true;
+    // A private plan replaces this route too. Remember the session
+    // already installed at departure, never one arriving after Back.
+    let received: string | undefined;
+    const leave = () => {
+      current = false;
+      received = liveSessionHere();
+    };
     const search = new URLSearchParams(location.search);
     const opened = (location.state as WatchOpened | null) ?? null;
     // Asked again: the wait for the devices may have seen the page go to another profile.
     const open = () => {
       if (!opens()) return;
+      const group = currentRemote().group;
+      if (group && !search.has("here") && !search.has("on") && (watching?.channel !== channel || watching.stopped)) {
+        setWaiting(true);
+        void import("../remote/startGroup")
+          .then(({ startGroup }) =>
+            current
+              ? startGroup(client, group, { channel }, { cancelled: (id) => !current && (!id || received !== id) })
+              : undefined,
+          )
+          .then(
+            (session) => {
+              if (current && session && opens() && !group.members.includes(currentRemote().self ?? ""))
+                void navigate("/live", { replace: true });
+            },
+            (error: Error) => {
+              if (current && opens()) {
+                setWaiting(false);
+                setProblem(error.message);
+              }
+            },
+          );
+        return;
+      }
       const on = whereToWatch(channel, search, watching);
+      // Reopening this receiver from the guide also needs a way back
+      // when the server stops it.
+      if (!on && watching?.receiver && watching.channel === channel) {
+        void navigate(location.pathname, { replace: true, state: { synchronized: true } satisfies WatchOpened });
+        return;
+      }
       openLive(channel, opened, on, on !== null ? null : search.has("here") ? "asked" : notSentTo());
     };
     if (!waitsForList(channel, search, watching)) {
       setWaiting(false);
       open();
-      return;
+      return leave;
     }
     // The devices first, a moment at most: then it plays where Play goes.
     setWaiting(true);
@@ -231,12 +283,30 @@ export function LiveRoute({ profile }: { profile: string }) {
     });
     const timer = setTimeout(go, LIST_WITHIN_MS);
     return () => {
+      leave();
       done = true;
       stop();
       clearTimeout(timer);
     };
   }, [channel, location.key]);
-  return waiting ? <Starting /> : null;
+  useEffect(() => {
+    if ((location.state as WatchOpened | null)?.synchronized && !watching?.receiver && !watching?.stopped)
+      void navigate("/live", { replace: true });
+  }, [watching, location.key]);
+  if (problem)
+    return (
+      <div className="fixed inset-0 z-[35] flex flex-col items-center justify-center gap-4 bg-night text-on-night">
+        <p role="alert">{problem}</p>
+        <button
+          ref={back}
+          className="cursor-pointer rounded-sm bg-well px-4 py-3 text-ink"
+          onClick={() => navigate("/live", { replace: true })}
+        >
+          {t("groups.guide")}
+        </button>
+      </div>
+    );
+  return waiting && !watching?.receiver ? <Starting /> : null;
 }
 
 const FILM = "/play/:work";
@@ -399,6 +469,7 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
   // Another channel, from the player, plays where this one does: here, even while Play goes to a device,
   // or, asked for here, to a player that takes no channel.
   const here = () => {
+    if (currentRemote().group) return "?here";
     const goesTo = playsOn(currentRemote());
     return goesTo && (castsChannels(goesTo) || watching.whyHere === "asked") ? "?here" : "";
   };
@@ -412,6 +483,7 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
     });
   };
   const closed = () => closeLive(watching.key);
+  const synchronized = watching.receiver || watching.stopped ? { synchronized: true } : null;
   if (on !== null)
     return (
       <Opening key={watching.key} full={full} close={closed}>
@@ -460,6 +532,8 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
   return (
     <Opening key={watching.key} full={full} close={closed}>
       <LivePlayer
+        receiver={watching.receiver}
+        stopped={watching.stopped}
         channel={watching.channel}
         opened={watching.opened}
         notSentTo={watching.whyHere === "asked" ? null : watching.whyHere}
@@ -469,8 +543,8 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
           closeLive(watching.key);
           if (full) back();
         }}
-        onExpand={() => expand(watching.key, `/live/watch/${watching.channel}`)}
-        onCard={() => openUnpressed(() => navigate(`/live/watch/${watching.channel}`))}
+        onExpand={() => expand(watching.key, `/live/watch/${watching.channel}`, synchronized)}
+        onCard={() => openUnpressed(() => navigate(`/live/watch/${watching.channel}`, { state: synchronized }))}
         // Another channel, from the player: its address, in place of this one's.
         onSwitch={(channel, opened) => navigate(`/live/watch/${channel}${here()}`, { replace: true, state: opened })}
         // Chosen in the cast menu, small over a page that may ask before it's left:

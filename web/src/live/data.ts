@@ -41,6 +41,8 @@ export const MERGE_AT_MOST = 10;
 export const START_AT_MOST = 8;
 /** An open region lists this many groups; finding narrows them. */
 export const LISTED_AT_MOST = 300;
+export const LIVE_WITHIN_MS = 2000;
+
 /** Days of guide kept ahead. */
 export const DAYS = { min: 1, max: 14 };
 /** The pause buffer's minutes, as the server allows them. */

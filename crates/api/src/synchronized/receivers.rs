@@ -10,7 +10,7 @@ pub(super) struct Choice {
     pub tv: Option<cast::synchronized::Correction>,
 }
 
-fn unsupported(target: Uuid) -> ApiError {
+pub(super) fn unsupported(target: Uuid) -> ApiError {
     ApiError::new(ErrorCode::NotSupported, "groups.cannotJoin").with_details(serde_json::json!({"target":target}))
 }
 
@@ -72,7 +72,9 @@ async fn control_tv(
     let epoch = {
         let mut groups = state.synchronized.lock();
         let g = groups.get_mut(&id).filter(|g| g.receiver(target, ticket).is_some()).ok_or(TargetError::Gone)?;
-        if from.account != g.account {
+        if from.account != g.account
+            || (g.live.is_some() && (from.profile != g.owner.profile || matches!(command, Command::Stop)))
+        {
             // Sharing the TV never grants a remote control of the other rooms.
             if !matches!(command, Command::Stop) {
                 return Err(TargetError::Refused);
@@ -82,11 +84,11 @@ async fn control_tv(
             let player = g.players.iter().find(|p| p.target == target).ok_or(TargetError::Gone)?;
             let replacing = player.replacing;
             player.leave(playback);
-            g.remove(playback, target, at, false);
+            g.withdraw(playback, target, at);
             if let Some(destination) = replacing
                 && let Some(next) = groups.get_mut(&destination)
             {
-                next.remove(playback, target, at, false);
+                next.withdraw(playback, target, at);
                 tick(&mut groups, playback, destination, at);
             }
             tick(&mut groups, playback, id, at);

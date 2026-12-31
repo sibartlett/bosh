@@ -592,6 +592,41 @@ A stream read again, from the same feed or the next, can start its
 timestamps over; the web player takes that as Pley's does
 ([web.md](web.md#live-tv)).
 
+### Watching together
+
+A [live group](playback.md#live-tv-groups) requests HLS for every viewer.
+Count each device against its profile's stream limit, including other
+playback. For a replacement, set aside only the plays on selected
+devices that this profile will replace. Check the count and the plays
+again together before ending any of them. Count every reserved viewer
+and any shared movie once if a player keeps it. A late join needs a
+free device. Reject duplicate tuner ids. A browser and a TV using the
+same tuner id cannot replace each other's viewers. A TV's tuner id
+does not identify a title the TV can replace.
+Choose a common size from the selected browsers' screens and
+network estimates. Use the ordinary provider, tuner, recording reservation
+and conversion rules. Never ask to take over a connection. Reuse a
+running feed and its compatible live output. Each viewer still has a
+separate stream key and lifetime. A missing transcoder, a forbidden
+conversion or different output jobs refuse the start or join. Two
+renditions can have quite different windows even on the same tuner.
+
+The clock binds to one live job. Track its media sequence and add the
+actual EXTINF durations of departing segments in microseconds. Never
+multiply the sequence by a nominal segment length. Verify the overlapping
+segments on every refresh. Stop on a rewind, lost overlap, changed
+duration, explicit discontinuity, end marker or lost job. A provider
+reconnect can continue while the same output stays continuous. Retry
+transport errors and 5xx responses from that job every 250 ms for up
+to three seconds. A missing job or malformed playlist ends the clock.
+
+Each load requests a unique playlist naming its first segment. Serve
+that window on first use, retaining the preceding origin for a request
+that crossed one refresh. Further reads follow the window. The player
+keeps the origin of the load and adds it to local readings, subtracting
+it for seeks. The channel's ordinary playlist and raw transport stream
+are unavailable with a group key.
+
 ## Connections
 
 Each provider's connections are counted on their own. A tuner holds one

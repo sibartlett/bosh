@@ -88,7 +88,7 @@ impl Casting {
             id,
             events,
             read,
-            link: SyncLink { device: source.who.device, plans },
+            link: SyncLink { live: None, device: source.who.device, plans },
             at: sample.at,
             position: sample.position,
         })
@@ -135,7 +135,7 @@ impl Adoption {
                 .is_ok_and(|p| p.as_ref().is_some_and(|p| p.ticket.is_some() && !p.release));
             if changed {
                 next.mark_changed();
-                receiver.run(next, Some(id)).await;
+                receiver.run(next, Some(id), id).await;
             }
         });
         Some((self.link, self.read, newcomer, ticket))

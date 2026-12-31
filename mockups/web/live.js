@@ -2567,7 +2567,20 @@
     // device already playing this channel for this profile (its remote opens), else
     // where Play goes. "here" is this browser, just this time.
     const onArg = parts.find((x) => /^on-\d+$/.test(x || ""));
-    let to = parts.includes("here") ? null : onArg ? Number(onArg.slice(3)) : (castOf(c.id) ?? playsTo());
+    const destination = onArg ? Number(onArg.slice(3)) : selectedDevice;
+    const together = !parts.includes("here") && !sample && window.playGroups.name(destination);
+    LP.group = together ? destination : null;
+    if (together) {
+      const session = window.playGroups.start(destination);
+      casts.set(destination, { ...session, title: [c.id, c.name], channel: c.id, paused: false, behind: 0 });
+      updateDevices();
+      if (!session.members.includes(thisBrowser)) {
+        location.hash = lastLive;
+        if (!devicePicker.matches(":popover-open")) devicePicker.showPopover();
+        return;
+      }
+    }
+    let to = parts.includes("here") || together ? null : onArg ? destination : (castOf(c.id) ?? playsTo());
     if (!canCastLive(to)) to = null;
     // Opening the channel already playing here (the small player's Open) keeps it here.
     if (!onArg && LP.ch === c.id && !lp.hidden && LP.cast === null && (LP.mini || !LP.state)) to = null;
@@ -2680,13 +2693,15 @@
   function drawPlayer() {
     if (LP.cast !== null) return drawRemote();
     // A card (no connection, offline) plays nothing, so this browser stays in its group. Changing feed plays on.
-    if (!LP.state || LP.state === "switching") window.playGroups.leaveHere();
+    const group = casts.get(LP.group);
+    if (!group && (!LP.state || LP.state === "switching")) window.playGroups.leaveHere();
     const c = chById(LP.ch),
       p = onNow(c),
       n = p && nextOf(c, p),
       wk = workOf(p);
     const up = neighbor(c, 1),
       down = neighbor(c, -1);
+    const stop = group ? `Stop ${esc(c.name)} on ${esc(castName(LP.group))}` : `Stop watching ${esc(c.name)}`;
     const rec = p && isRecorded(p);
     lp.className =
       "player lv-player" + (LP.mini ? " mini" : "") + (LP.paused ? " is-paused" : "") + (LP.state ? " is-blocked" : "");
@@ -2698,10 +2713,10 @@
       <div class="p-scrim" aria-hidden="true"></div>
       <div class="p-top">
         <button class="p-button" data-lv-p="leave" aria-label="${LP.state ? "Back to the guide" : "Leave the player (it keeps playing)"}" title="${LP.state ? "Back to the guide" : "Leave the player"}">${icon(LP.state ? "left" : "minimize")}</button>
-        <div class="p-titles lv-ptitles">${logo(c)}<div><h1><span class="lv-program-title" dir="auto">${esc(p?.title || c.name)}</span>${rec ? ` <span class="lv-prec">${recMark(recNow(p) ? "Recording" : "Will record")}</span>` : ""}</h1><p>${namesLine(dotted(channelled(c), p && linedUp(progLine(p)), p && [span(p.at, p.at + p.len)]))}</p></div></div>
+        <div class="p-titles lv-ptitles">${logo(c)}<div><h1><span class="lv-program-title" dir="auto">${esc(p?.title || c.name)}</span>${rec ? ` <span class="lv-prec">${recMark(recNow(p) ? "Recording" : "Will record")}</span>` : ""}</h1><p>${namesLine(dotted(group && [castName(LP.group)], group && [window.playGroups.statusOf(group)], channelled(c), p && linedUp(progLine(p)), p && [span(p.at, p.at + p.len)]))}</p></div></div>
         ${LP.state ? "" : castButton()}
         <button class="p-button" data-lv-p="help" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">${icon("keyboard")}</button>
-        ${LP.state ? "" : `<button class="p-button" data-lv-p="stop" aria-label="Stop watching ${esc(c.name)}" title="Stop watching: frees the connection">${icon("close")}</button>`}
+        ${LP.state ? "" : `<button class="p-button" data-lv-p="stop" aria-label="${stop}" title="${group ? stop : "Stop watching: frees the connection"}">${icon("close")}</button>`}
       </div>
       <div class="p-center"><button class="p-button p-big" data-lv-p="toggle" aria-label="${LP.paused ? "Play" : "Pause"}">${filled(LP.paused ? "play" : "pause")}</button></div>
       <div class="p-cornered lv-cornered"><p class="p-notice lv-notsent" hidden>${esc(notSentLine())}</p><div class="p-notice lv-failover" role="status" hidden></div></div>
@@ -2736,11 +2751,11 @@
       <div class="p-overlay"${LP.state && LP.panel !== "guide" ? "" : " hidden"}>${LP.state && LP.panel !== "guide" ? blockCard(c, p) : ""}</div>
       ${helpDialog()}
       <div class="p-mini-bar lv-mini-bar">
-        <button class="p-mini-open" data-lv-p="expand"><span class="p-sr">Open the player: </span><strong dir="auto">${esc(p?.title || c.name)}</strong><small><span class="lv-mini-ch">${namesLine(channelled(c))}</span><span>·</span><span class="lv-mini-state"></span></small><small class="p-mini-said lv-notsent" hidden>${esc(notSentLine())}</small></button>
+        <button class="p-mini-open" data-lv-p="expand"><span class="p-sr">Open the player: </span><strong dir="auto">${group ? namesLine(dotted([castName(LP.group)], p && [p.title])) : esc(p?.title || c.name)}</strong><small><span class="lv-mini-ch">${namesLine(channelled(c))}</span><span>·</span><span class="lv-mini-state"></span></small><small class="p-mini-said lv-notsent" hidden>${esc(notSentLine())}</small></button>
         <button class="p-button lv-mini-tolive" data-lv-p="live" aria-label="Back to live" title="Back to live" hidden>${icon("toLive")}<span>Live</span></button>
         <button class="p-button" data-lv-p="toggle" aria-label="${LP.paused ? "Play" : "Pause"}">${filled(LP.paused ? "play" : "pause")}</button>
         <button class="p-button p-mini-expand" data-lv-p="expand" aria-label="Open the player" title="Open the player">${icon("expand")}</button>
-        <button class="p-button" data-lv-p="stop" aria-label="Stop watching ${esc(c.name)}" title="Stop watching: frees the connection">${icon("close")}</button>
+        <button class="p-button" data-lv-p="stop" aria-label="${stop}" title="${group ? stop : "Stop watching: frees the connection"}">${icon("close")}</button>
         ${p && !LP.state ? `<span class="p-mini-progress" aria-hidden="true"><span style="width:${pct}%"></span></span>` : ""}
       </div>
       <p class="p-sr" aria-live="polite" data-lv-live></p>`;
@@ -2759,6 +2774,11 @@
   }
   // The buffer as a bar: what's held, where you are, and how far behind live.
   function drawSeek() {
+    const group = casts.get(LP.group);
+    if (group?.channel) {
+      group.behind = LP.behind;
+      group.paused = LP.paused;
+    }
     const bar = lp.querySelector(".lv-bar-live");
     if (!bar) return;
     const full = 300,
@@ -2797,9 +2817,13 @@
   // Play goes to one of the account's own players, which takes no channel.
   const notSentLine = () =>
     `Channels can’t be sent to ${LP.notSentTo ?? (devices.find((d) => d[1] === "Bosh player") ?? devices[0])[0]}, so this one plays here.`;
-  // Play sent somewhere while a channel plays here: it moves there, or stays and says why at once where channels can't go (a Bosh player, or a group).
+  // Play sent somewhere while a channel plays here: it moves there, or stays and says why at once where channels can't go (a solo Bosh player).
   window.livePlaceChosen = (i) => {
     if (lp.hidden || LP.cast !== null || LP.state) return;
+    if (window.playGroups.name(i)) {
+      location.hash = "#live/watch/" + LP.ch + "/on-" + i;
+      return;
+    }
     if (canCastLive(i)) return moveToDevice(i);
     LP.notSent = true;
     LP.notSentTo = destinationName(i);
@@ -2867,10 +2891,11 @@
   }
   // Where Play (and Watch) go: a device, or null for this browser.
   function playsTo() {
-    return canCastLive(selectedDevice) ? selectedDevice : null;
+    return canCastLive(selectedDevice) || window.playGroups.name(selectedDevice) ? selectedDevice : null;
   }
   // Another channel from the player stays where this one plays: on the remote's device, or here (even while Play goes to a device).
   function staySuffix() {
+    if (LP.group != null) return "/on-" + LP.group;
     return LP.cast !== null ? "/on-" + LP.cast : playsTo() !== null ? "/here" : "";
   }
   // Cinema Classics has no connection free (Northwind IPTV's two are in use), so a cast of it is refused until someone takes one over.
@@ -3532,6 +3557,40 @@
       ${admin ? `<p class="lv-noconn-note">Taking over ${LP.cast !== null ? `plays ${esc(c.name)} on ${esc(devName(LP.cast))}, ` : ""}stops ${LP.smallHolds ? "Robin’s small player" : LP.startHolds ? "Robin’s channel" : "Robin’s picture"}, and tells them why.</p>` : LP.cast !== null ? `<p class="lv-noconn-note">${esc(devName(LP.cast))} keeps playing what it was.</p>` : ""}
       <div class="p-card-actions"><button class="p-action" data-lv-p="pick">${icon("guide")}Choose another channel</button><button class="p-quiet" data-lv-p="retry">Try again</button></div></div>`;
   }
+  window.liveGroupControls = (i) => {
+    const current = casts.get(i);
+    const atLive = current.behind < 2;
+    const button = (key, label, symbol) =>
+      `<button class="p-button" ${atLive && (key === "fwd10" || (key === "live" && !current.paused)) ? "disabled" : ""} data-group-channel="${key}" data-id="${i}" aria-label="${label}" title="${label}">${symbol ? icon(symbol) : label}</button>`;
+    return `<div class="cast-now lv-group-controls">
+      ${button("ch-down", "Channel down", "chDown")}${button("back10", "Back 10 seconds", "back10")}
+      ${button("live", "Back to live")}${button("fwd10", "Forward 10 seconds", "fwd10")}${button("ch-up", "Channel up", "chUp")}
+      </div>`;
+  };
+  window.stopLiveGroup = (i) => {
+    if (LP.group === i && !lp.hidden) closePlayer(LP.mini ? null : lastLive);
+  };
+  window.liveGroupAction = (i, key) => {
+    const session = casts.get(i);
+    if (!session?.channel) return;
+    if (key === "ch-up" || key === "ch-down") {
+      const next = neighbor(chById(session.channel), key === "ch-up" ? 1 : -1);
+      session.channel = next.id;
+      session.title = [next.id, next.name];
+    }
+    if (key === "ch-up" || key === "ch-down" || key === "live") {
+      session.paused = false;
+      session.behind = 0;
+    } else if (key === "back10" || key === "fwd10") {
+      session.behind = Math.max(0, session.behind + (key === "back10" ? 10 : -10));
+    }
+    if (LP.group === i && !lp.hidden) {
+      LP.paused = session.paused;
+      LP.ch = session.channel;
+      LP.behind = session.behind;
+      drawPlayer();
+    }
+  };
   function act(a, t) {
     const c = chById(LP.ch),
       p = onNow(c);
@@ -3540,6 +3599,11 @@
       location.hash = `#live/watch/${ch.id}${staySuffix()}`;
     };
     if (LP.cast !== null && remoteAct(a, c)) return;
+    if (LP.group != null && (a === "ch-up" || a === "ch-down")) {
+      window.liveGroupAction(LP.group, a);
+      updateDevices();
+      return;
+    }
     switch (a) {
       case "close":
       case "leave":
@@ -3548,6 +3612,10 @@
       case "stop": {
         const name = c.name;
         const wasMini = LP.mini;
+        if (LP.group != null) {
+          endCast(LP.group);
+          updateDevices();
+        }
         closePlayer(wasMini ? null : lastLive);
         if (wasMini) view.focus({ preventScroll: true });
         announce(`Stopped ${name}. Its connection is free.`);
@@ -3559,6 +3627,10 @@
         return;
       case "toggle":
         LP.paused = !LP.paused;
+        if (casts.get(LP.group)?.channel) {
+          casts.get(LP.group).paused = LP.paused;
+          updateDevices();
+        }
         say(
           LP.paused
             ? "Paused. The pause buffer keeps up to 5 minutes."
