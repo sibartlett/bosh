@@ -18,7 +18,8 @@
 //! but for the inputs' kinds and the lints it allows: the two share no
 //! code, and a fix to one is made to the other. Its counting
 //! allocator is the global allocator of this crate's test build only, the
-//! one place the crate has `unsafe` (`Cargo.toml`).
+//! one place the crate has `unsafe` (`Cargo.toml`). `live-api`'s tests take
+//! this very file for theirs.
 
 // Its own clock, for a case's time; tests may read one (clippy.toml).
 #![allow(clippy::disallowed_methods, reason = "a case's time is the computer's, in tests alone")]

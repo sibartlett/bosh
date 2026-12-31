@@ -1,8 +1,9 @@
 // From Pley's apps/server/src/livetv/tuner.rs (its HLS part), Copyright (c) 2026 the Pley authors.
 //! A feed the provider serves as HLS: its media playlist followed, each new
 //! segment handed on as it comes, so what's tuned is one MPEG-TS stream as
-//! a provider sending MPEG-TS gives it. A variant whose audio is a
-//! rendition of its own has that rendition's segments put in its own, read
+//! a provider sending MPEG-TS gives it. Segments in fragmented MP4 are made
+//! MPEG-TS as they're read ([`segments`], [`fmp4`]). A variant whose audio is
+//! a rendition of its own has that rendition's segments put in its own, read
 //! alongside them ([`audio`]).
 //!
 //! A connection goes on where the last one to the feed stopped ([`Place`]),
@@ -16,22 +17,27 @@
 mod audio;
 #[cfg(test)]
 mod feed_tests;
+mod fmp4;
+#[cfg(test)]
+mod fmp4_feed_tests;
+mod mpegts;
 mod numbering;
+mod segments;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
 use futures_util::StreamExt;
-use integrations::{Answer, Call, OutsideClient, OutsideError};
+use integrations::{Answer, Call, HeaderValue, OutsideClient, OutsideError, StatusCode};
 use url::Url;
 
 use crate::{ByteStream, LiveError};
 
+use fmp4::Written;
 use numbering::{Contents, Numbering};
+use segments::{Init, Of, Part, Segments};
 
-/// The most of a provider's HLS segment read whole.
-const SEGMENT_BYTES: usize = 64 << 20;
 /// The pieces a segment read whole is handed on in.
 const PUSH_BYTES: usize = 64 << 10;
 /// The most of a playlist read.
@@ -74,25 +80,47 @@ impl Fetch {
         tokio::time::sleep(wait).await;
     }
 
-    async fn get(&self, url: &Url, wait: Duration, limit: usize) -> Result<Vec<u8>, String> {
-        let call = Call::get(url.clone()).interactive().timeout(wait).at_most(limit);
-        body(self.http.send(call).await.map_err(|err| err.to_string())?)
+    async fn text(&self, url: &Url, wait: Duration) -> Result<String, String> {
+        let call = Call::get(url.clone()).timeout(wait).at_most(PLAYLIST_BYTES);
+        self.answer(call).await.map(|answer| as_text(answer.body))
     }
 
-    pub(crate) async fn text(&self, url: &Url, wait: Duration) -> Result<String, String> {
-        self.get(url, wait, PLAYLIST_BYTES).await.map(as_text)
+    async fn answer(&self, call: Call) -> Result<Answer, String> {
+        came(self.http.send(call.interactive()).await.map_err(|err| err.to_string())?)
     }
 
-    pub(crate) async fn segment(&self, url: &Url, wait: Duration, limit: usize) -> Result<Vec<u8>, String> {
-        self.get(url, wait, limit).await
+    /// A segment, or an initialization section, of `limit` bytes at most:
+    /// the file at `url`, or the `part` of it that it is.
+    async fn part(&self, url: &Url, part: Option<Part>, of: Of, limit: usize) -> Result<Vec<u8>, Missed> {
+        let mut call = Call::get(url.clone()).at_most(limit);
+        if let Some(Part { start, length }) = part {
+            // All of the file may come.
+            call = call.at_most(of.at_most());
+            if length == 0 {
+                return Err(Missed::Failed(BAD_PART.to_owned()));
+            }
+            if length > limit as u64 {
+                return Err(Missed::Failed(fmp4::TOO_LARGE.to_owned()));
+            }
+            let range = format!("bytes={start}-{}", start.saturating_add(length) - 1);
+            call.headers.insert("range", HeaderValue::try_from(range).map_err(|err| Missed::Failed(err.to_string()))?);
+        }
+        let answer = match of {
+            Of::Picture => self.answer(call.timeout(SEGMENT_WAIT)).await.map_err(Missed::Failed)?,
+            Of::Sound { within } => self.sound(call, within).await?,
+        };
+        match part {
+            Some(part) => cut(answer, part).map_err(Missed::Failed),
+            None => Ok(answer.body),
+        }
     }
 
     /// Sound, which the picture may be waiting for: all of it within `wait`,
     /// a quarter of which is kept from the wait for the connection's turn.
-    async fn sound(&self, url: &Url, wait: Duration, limit: usize) -> Result<Vec<u8>, Missed> {
-        let call = Call::get(url.clone()).interactive().waiting_at_most(wait * 3 / 4).timeout(wait).at_most(limit);
+    async fn sound(&self, call: Call, wait: Duration) -> Result<Answer, Missed> {
+        let call = call.interactive().waiting_at_most(wait * 3 / 4).timeout(wait);
         match tokio::time::timeout(wait, self.http.send(call)).await {
-            Ok(Ok(answer)) => body(answer).map_err(Missed::Failed),
+            Ok(Ok(answer)) => came(answer).map_err(Missed::Failed),
             Ok(Err(OutsideError::Busy)) => Err(Missed::NoTurn),
             Ok(Err(err)) => Err(Missed::Failed(err.to_string())),
             Err(_) => Err(Missed::Failed("the provider didn't answer in time".to_owned())),
@@ -100,13 +128,29 @@ impl Fetch {
     }
 
     async fn sound_playlist(&self, url: &Url, wait: Duration) -> Result<String, Missed> {
-        self.sound(url, wait, PLAYLIST_BYTES).await.map(as_text)
+        let call = Call::get(url.clone()).at_most(PLAYLIST_BYTES);
+        self.sound(call, wait).await.map(|answer| as_text(answer.body))
     }
 }
 
-fn body(answer: Answer) -> Result<Vec<u8>, String> {
+/// The bytes `part` of a file, of the answer to a request for them.
+fn cut(answer: Answer, part: Part) -> Result<Vec<u8>, String> {
+    let mut data = answer.body;
+    if answer.status != StatusCode::PARTIAL_CONTENT {
+        // A server that knows no ranges gives the file from its start.
+        let start = usize::try_from(part.start).unwrap_or(usize::MAX).min(data.len());
+        data.drain(..start);
+    }
+    data.truncate(usize::try_from(part.length).unwrap_or(usize::MAX));
+    // What's kept of the file is no larger than the part.
+    data.shrink_to_fit();
+    // Fewer: a file still being written.
+    if data.len() as u64 == part.length { Ok(data) } else { Err("the provider's segment isn't all there".to_owned()) }
+}
+
+fn came(answer: Answer) -> Result<Answer, String> {
     if answer.status.is_success() {
-        Ok(answer.body)
+        Ok(answer)
     } else {
         Err(match answer.status.as_u16() {
             404 => NOT_THERE.to_owned(),
@@ -125,6 +169,15 @@ enum Missed {
     /// the sound may take, as when the provider said to slow down.
     NoTurn,
     Failed(String),
+}
+
+impl Missed {
+    fn why(self) -> String {
+        match self {
+            Self::NoTurn => "the provider's connection had no turn for it".to_owned(),
+            Self::Failed(why) => why,
+        }
+    }
 }
 
 /// How far a feed served as HLS was read: kept by whoever tunes it from one
@@ -154,6 +207,8 @@ struct At {
     came: u64,
     /// What the last that came held.
     contents: Contents,
+    /// How far the MPEG-TS made of them has got.
+    written: Written,
 }
 
 impl Place {
@@ -262,6 +317,7 @@ async fn pull(fetch: &Fetch, mut url: Url, mut text: String, mut at: At, tx: &Se
         };
     }
     let mut numbering = Numbering::after(at.contents);
+    let mut segments = Segments::new(url.clone(), at.written);
     let mut joined = false;
     let mut empty = 0;
     let mut wait = Duration::from_secs(1);
@@ -327,9 +383,10 @@ async fn pull(fetch: &Fetch, mut url: Url, mut text: String, mut at: At, tx: &Se
             at = At { next: Some(if again { following } else { segment.sequence }), missing: true, ..at };
             send(tx, Sent::At(at.clone())).await?;
             let behind = last.saturating_sub(segment.sequence);
-            match read_segment(fetch, &url, segment, (behind, lacked), &mut numbering, &mut sound).await {
+            match read_segment(fetch, &mut segments, segment, (behind, lacked), &mut numbering, &mut sound).await {
                 Ok(video) => {
-                    at = At { next: Some(following), missing: false, contents: numbering.contents, ..at };
+                    let (contents, written) = (numbering.contents, segments.written());
+                    at = At { next: Some(following), missing: false, contents, written, ..at };
                     (missing, lacked) = (None, 0.0);
                     match video {
                         Some(video) => {
@@ -383,20 +440,23 @@ async fn pull(fetch: &Fetch, mut url: Url, mut text: String, mut at: At, tx: &Se
 /// it, and `lacked` seconds just before it didn't come.
 async fn read_segment(
     fetch: &Fetch,
-    playlist: &Url,
+    segments: &mut Segments,
     segment: &Segment,
     (behind, lacked): (u64, f64),
     numbering: &mut Numbering,
     sound: &mut Option<audio::Rendition>,
 ) -> Result<Option<Vec<u8>>, String> {
-    let url = playlist.join(&segment.uri).map_err(|_| BAD_ADDRESS.to_owned())?;
     let video = async {
-        let video = fetch.segment(&url, SEGMENT_WAIT, SEGMENT_BYTES).await?;
-        if video.is_empty() { Err("the provider's segment is empty".to_owned()) } else { Ok(video) }
+        let video = segments.fetch(fetch, segment, Of::Picture).await.map_err(Missed::why)?;
+        if video.is_empty() {
+            return Err("the provider's segment is empty".to_owned());
+        }
+        if numbering.came_before(segment, &video) {
+            return Ok(None);
+        }
+        segments.in_ts(segment, video).await.map(Some)
     };
-    let Some(rendition) = sound.as_mut().filter(|r| r.wanted()) else {
-        return video.await.map(|video| (!numbering.came_before(segment, &video)).then_some(video));
-    };
+    let Some(rendition) = sound.as_mut().filter(|r| r.wanted()) else { return video.await };
     // The audio has about the segment's length: the picture waits for it no
     // longer.
     let started = fetch.now();
@@ -408,19 +468,19 @@ async fn read_segment(
     };
     let seconds = lacked + segment.duration;
     let (video, mut heard) = if rendition.is_after_skip(segment) {
-        let video = video.await?;
+        let Some(video) = video.await? else { return Ok(None) };
         rendition.skip(&timed(&video), lacked);
         let by = round.max(fetch.now() + audio::AFTER_SKIP);
         let heard = rendition.take(fetch, segment, behind, seconds, by).await;
-        (video, heard)
+        (Some(video), heard)
     } else {
         let (video, heard) = tokio::join!(video, rendition.take(fetch, segment, behind, seconds, round));
         (video.inspect_err(|_| rendition.go_back(read))?, heard)
     };
-    if numbering.came_before(segment, &video) {
+    let Some(video) = video else {
         rendition.go_back(read);
         return Ok(None);
-    }
+    };
     // The transcoder decides from the first moment whether the channel has
     // sound: the first segment waits a little for its own, unless it has
     // sound of its own.
@@ -473,6 +533,8 @@ async fn refresh(sound: &mut Option<audio::Rendition>, fetch: &Fetch) {
 }
 
 const BAD_ADDRESS: &str = "the provider's playlist names a bad address";
+const BAD_PART: &str = "the provider's playlist names bytes that can't be";
+const ENCRYPTED: &str = "the provider's stream is encrypted";
 
 pub(crate) struct MediaPlaylist {
     target_duration: f64,
@@ -490,6 +552,21 @@ pub(crate) struct Segment {
     /// Its `#EXTINF`, in seconds.
     duration: f64,
     uri: String,
+    /// The bytes of the file it is, when it isn't all of it.
+    part: Option<Part>,
+    /// The initialization section it needs (`#EXT-X-MAP`).
+    init: Option<Arc<Init>>,
+    /// The breaks in the stream up to it that the playlist told of
+    /// (`#EXT-X-DISCONTINUITY`).
+    discontinuities: u64,
+}
+
+#[cfg(test)]
+impl Segment {
+    /// One that's all of the file at `uri`, and lasts `duration`.
+    fn of(sequence: u64, uri: &str, duration: f64) -> Self {
+        Self { sequence, duration, uri: uri.to_owned(), part: None, init: None, discontinuities: 0 }
+    }
 }
 
 impl MediaPlaylist {
@@ -543,18 +620,41 @@ struct Variant {
     audio: Option<String>,
 }
 
-/// The variant with the most bits of a multivariant playlist.
+/// How the codecs begin that aren't handed on: they come in fragmented MP4,
+/// and no MPEG-TS that players read carries them. Of pictures AV1, VP8, VP9
+/// and Dolby Vision without a picture for other players; of sound Opus, FLAC,
+/// AC-4 and xHE-AAC. Not MP3 and DTS, which variants in MPEG-TS are in too.
+const PICTURE_LEFT_OUT: [&str; 5] = ["av01", "vp09", "vp08", "dvh1", "dvhe"];
+const SOUND_LEFT_OUT: [&str; 4] = ["opus", "flac", "ac-4", "mp4a.40.42"];
+/// How the codecs of sound begin.
+const SOUND: [&str; 7] = ["mp4a", "ac-3", "ec-3", "ac-4", "opus", "flac", "dts"];
+
+/// How much of a variant in these codecs (`CODECS="…"`) is handed on: whether
+/// its picture is, then its sound. One that doesn't say is taken to be.
+fn carried(codecs: &str) -> (bool, bool) {
+    let codecs = codecs.to_ascii_lowercase();
+    let listed = || codecs.split(',').map(str::trim).filter(|codec| !codec.is_empty());
+    let any = |of: &[&str]| listed().any(|codec| of.iter().any(|start| codec.starts_with(start)));
+    let sound_alone =
+        listed().next().is_some() && listed().all(|codec| SOUND.iter().any(|start| codec.starts_with(start)));
+    (!sound_alone && !any(&PICTURE_LEFT_OUT), !any(&SOUND_LEFT_OUT))
+}
+
+/// The variant with the most bits of a multivariant playlist, of those whose
+/// picture and sound are handed on if there are any.
 fn best_variant(text: &str) -> Option<Variant> {
-    let mut best: Option<(u64, Variant)> = None;
+    let mut best: Option<((bool, bool, u64), Variant)> = None;
     let mut lines = text.lines().map(str::trim);
     while let Some(line) = lines.next() {
         if let Some(attrs) = line.strip_prefix("#EXT-X-STREAM-INF:") {
             let bandwidth = audio::attribute(attrs, "BANDWIDTH").and_then(|b| b.parse().ok()).unwrap_or(0);
+            let (picture, sound) = carried(audio::attribute(attrs, "CODECS").unwrap_or_default());
+            let rank = (picture, sound, bandwidth);
             if let Some(uri) = lines.by_ref().find(|l| !l.is_empty() && !l.starts_with('#'))
-                && best.as_ref().is_none_or(|(b, _)| bandwidth > *b)
+                && best.as_ref().is_none_or(|(b, _)| rank > *b)
             {
                 let audio = audio::attribute(attrs, "AUDIO").map(str::to_owned);
-                best = Some((bandwidth, Variant { uri: uri.to_owned(), audio }));
+                best = Some((rank, Variant { uri: uri.to_owned(), audio }));
             }
         }
     }
@@ -567,16 +667,30 @@ pub(crate) fn media_playlist(text: &str) -> Result<MediaPlaylist, String> {
     let mut segments = Vec::new();
     let mut ended = false;
     let mut duration = None;
+    let (mut init, mut part, mut discontinuities) = (None, None, 0u64);
+    // The file the last segment is part of, and where it ends in it.
+    let mut end: Option<(&str, u64)> = None;
     for line in text.lines().map(str::trim) {
         if let Some(n) = line.strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
             said = n.parse().ok();
         } else if let Some(d) = line.strip_prefix("#EXT-X-TARGETDURATION:") {
             target_duration = seconds(d).unwrap_or(6.0);
-        } else if line.starts_with("#EXT-X-MAP") {
-            return Err("the provider sends fragmented MP4, which isn't read yet".into());
+        } else if let Some(attrs) = line.strip_prefix("#EXT-X-MAP:") {
+            let uri = audio::attribute(attrs, "URI").ok_or(BAD_ADDRESS)?.to_owned();
+            let part = match audio::attribute(attrs, "BYTERANGE") {
+                Some(part) => Some(Part::read(part, 0).ok_or(BAD_PART)?),
+                None => None,
+            };
+            init = Some(Arc::new(Init { uri, part }));
+        } else if let Some(bytes) = line.strip_prefix("#EXT-X-BYTERANGE:") {
+            part = Some(bytes);
+        } else if let Some(n) = line.strip_prefix("#EXT-X-DISCONTINUITY-SEQUENCE:") {
+            discontinuities = n.parse().unwrap_or(0);
+        } else if line == "#EXT-X-DISCONTINUITY" {
+            discontinuities = discontinuities.saturating_add(1);
         } else if let Some(key) = line.strip_prefix("#EXT-X-KEY:") {
             if !key.contains("METHOD=NONE") {
-                return Err("the provider's stream is encrypted".into());
+                return Err(ENCRYPTED.into());
             }
         } else if line.starts_with("#EXT-X-ENDLIST") {
             ended = true;
@@ -586,7 +700,12 @@ pub(crate) fn media_playlist(text: &str) -> Result<MediaPlaylist, String> {
             && !line.starts_with('#')
             && let Some(duration) = duration.take()
         {
-            segments.push(Segment { sequence: 0, duration, uri: line.to_owned() });
+            let after = end.filter(|(uri, _)| *uri == line).map_or(0, |(_, end)| end);
+            // One of bytes that can't be keeps its number, and never comes.
+            let part = part.take().map(|bytes| Part::read(bytes, after).unwrap_or(Part::NONE));
+            end = part.map(|part| (line, part.end()));
+            let init = init.clone();
+            segments.push(Segment { sequence: 0, duration, uri: line.to_owned(), part, init, discontinuities });
         }
     }
     if segments.is_empty() && !ended {
@@ -621,6 +740,7 @@ mod tests {
     use integrations::{Budget, Limits, Reach, Redactor};
 
     use super::*;
+    use crate::fuzz::{self, Rng};
 
     /// A playlist of the segments numbered `shown`, 1 s each.
     fn playlist_of(shown: Range<u64>) -> String {
@@ -896,21 +1016,115 @@ mod tests {
     }
 
     #[test]
+    fn a_variant_that_can_be_handed_on_goes_before_one_with_more_bits() {
+        // Each with fewer bits than the one before.
+        let best = |variants: &[&str]| {
+            let list = variants
+                .iter()
+                .zip((1..=9).rev())
+                .map(|(codecs, bits)| format!("#EXT-X-STREAM-INF:BANDWIDTH={bits},CODECS=\"{codecs}\"\n{codecs}\n"));
+            best_variant(&list.collect::<String>()).unwrap().uri
+        };
+        let (h264, hevc, aac) = ("avc1.640028,mp4a.40.2", "hvc1.1.6.L93.B0, ec-3", "mp4a.40.2");
+        for left_out in ["av01.0.08M.08,mp4a.40.2", "vp09.00.10.08,mp4a.40.2", "mp4a.40.2, dvh1.05.06"] {
+            assert_eq!(best(&[left_out, hevc, h264]), hevc);
+            assert_eq!(best(&[left_out, aac]), left_out, "nothing else has a picture, so it's refused for that one");
+        }
+        assert_eq!(best(&["avc1.640028,Opus", h264, aac]), h264);
+        assert_eq!(best(&["hvc1.1.6,fLaC", aac]), "hvc1.1.6,fLaC", "a picture without its sound");
+        assert_eq!(best(&["mp4a.40.42", aac]), aac);
+        assert_eq!(best(&["avc1.640028,mp4a.40.34", h264]), "avc1.640028,mp4a.40.34", "MPEG-TS carries MP3");
+        assert_eq!(carried(""), (true, true), "one that doesn't say may be");
+    }
+
+    #[test]
     fn media_playlists_number_their_segments() {
         let text =
             "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:100\n#EXTINF:4.0,\na.ts\n#EXTINF:3.5,\nb.ts\n";
         let p = media_playlist(text).unwrap();
-        let segment = |sequence, duration, uri: &str| Segment { sequence, duration, uri: uri.to_owned() };
+        let segment = |sequence, duration, uri| Segment::of(sequence, uri, duration);
         assert_eq!(p.segments, [segment(100, 4.0, "a.ts"), segment(101, 3.5, "b.ts")]);
         assert_eq!((p.target_duration, p.ended, p.last_sequence()), (4.0, false, 101));
         assert!(media_playlist("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n#EXTINF:4,\na.ts\n").is_err());
-        assert!(media_playlist("#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\n").is_err());
         // Durations that aren't a number of seconds above 0 are the target.
         let text = "#EXTM3U\n#EXT-X-TARGETDURATION:NaN\n#EXTINF:0,\na.ts\n#EXTINF:-3,\nb.ts\n#EXTINF:inf,\nc.ts\n";
         let p = media_playlist(text).unwrap();
         assert_eq!(p.target_duration, 6.0);
         assert!(p.segments.iter().all(|s| s.duration == 6.0));
         assert_eq!(media_playlist("#EXTM3U\n#EXT-X-TARGETDURATION:2\n").err().as_deref(), Some(NO_SEGMENTS));
+    }
+
+    #[test]
+    fn media_playlists_name_initialization_sections_and_parts_of_files() {
+        let text = "#EXTM3U\n#EXT-X-DISCONTINUITY-SEQUENCE:4\n#EXT-X-MAP:URI=\"a.mp4\",BYTERANGE=\"700@20\"\n\
+                    #EXTINF:4,\n#EXT-X-BYTERANGE:100@720\nb.mp4\n#EXT-X-BYTERANGE:50\n#EXTINF:4,\nb.mp4\n\
+                    #EXT-X-DISCONTINUITY\n#EXT-X-MAP:URI=\"c.mp4\"\n#EXTINF:4,\n1.m4s\n\
+                    #EXTINF:4,\n#EXT-X-BYTERANGE:9\n2.m4s\n";
+        let part = |start, length| Some(Part { start, length });
+        let segments = media_playlist(text).unwrap().segments;
+        let read: Vec<_> = segments
+            .iter()
+            .map(|s| (s.init.as_deref().map(|init| (init.uri.as_str(), init.part)), s.part, s.discontinuities))
+            .collect();
+        // Bytes without a start go on from the segment before, in its file.
+        let (a, c) = (Some(("a.mp4", part(20, 700))), Some(("c.mp4", None)));
+        assert_eq!(read, [(a, part(720, 100), 4), (a, part(820, 50), 4), (c, None, 5), (c, part(0, 9), 5)]);
+        // A segment of bytes that can't be keeps its number.
+        for bad in ["0", "", "x", "5@", "5@x", "-1@0", "0@0", "2@18446744073709551615"] {
+            let text = format!("#EXTM3U\n#EXTINF:4,\n#EXT-X-BYTERANGE:{bad}\na.ts\n#EXTINF:4,\nb.ts\n");
+            let segments = media_playlist(&text).unwrap().segments;
+            assert_eq!(segments.iter().map(|s| s.part).collect::<Vec<_>>(), [Some(Part::NONE), None], "{bad}");
+            let text = format!("#EXTM3U\n#EXT-X-MAP:URI=\"a\",BYTERANGE=\"{bad}\"\n#EXTINF:4,\na\n");
+            assert_eq!(media_playlist(&text).err().as_deref(), Some(BAD_PART), "{bad}");
+        }
+        assert_eq!(Part::read(" 100 @ 7 ", 0), part(7, 100));
+        assert_eq!(media_playlist("#EXTM3U\n#EXT-X-MAP:X=1\n#EXTINF:4,\na\n").err().as_deref(), Some(BAD_ADDRESS));
+        // Encrypted, whatever the segments are.
+        let text = "#EXTM3U\n#EXT-X-MAP:URI=\"a\"\n#EXT-X-KEY:METHOD=SAMPLE-AES-CTR,URI=\"k\"\n#EXTINF:4,\n1.m4s\n";
+        assert_eq!(media_playlist(text).err().as_deref(), Some(ENCRYPTED));
+    }
+
+    #[test]
+    fn any_playlist_is_read_or_refused() {
+        const PIECES: [&str; 24] = [
+            "#EXTM3U\n",
+            "#EXT-X-STREAM-INF:BANDWIDTH=",
+            "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",URI=\"s.m3u8\"\n",
+            ",CODECS=\"",
+            ",AUDIO=\"a\"\n",
+            "#EXT-X-TARGETDURATION:",
+            "#EXT-X-MEDIA-SEQUENCE:",
+            "#EXT-X-DISCONTINUITY-SEQUENCE:",
+            "#EXT-X-DISCONTINUITY\n",
+            "#EXT-X-MAP:URI=\"",
+            "\",BYTERANGE=\"",
+            "#EXT-X-BYTERANGE:",
+            "#EXTINF:",
+            "#EXT-X-KEY:METHOD=NONE\n",
+            "#EXT-X-ENDLIST\n",
+            "18446744073709551615",
+            "9",
+            "@",
+            "\"",
+            ",",
+            "\n",
+            "a.m4s\n",
+            "b.ts?token=1\n",
+            "av01",
+        ];
+        let input = |rng: &mut Rng| [(); 2].map(|()| rng.text(&PIECES, 400));
+        let limit = |texts: &[String; 2]| (1 << 20) + 64 * texts.iter().map(String::len).sum::<usize>();
+        fuzz::check("HLS playlists", 3000, input, limit, |[text, later]| {
+            if let Some(Variant { audio: Some(group), .. }) = best_variant(text) {
+                audio::rendition(text, &group);
+            }
+            let (Ok(before), Ok(mut now)) = (media_playlist(text), media_playlist(later)) else { return };
+            for segment in &before.segments {
+                let parts = [segment.part, segment.init.as_ref().and_then(|init| init.part)];
+                assert!(parts.into_iter().flatten().all(|part| part.start.checked_add(part.length).is_some()));
+            }
+            Numbering::default().goes_on(&before, &mut now);
+        });
     }
 
     #[test]

@@ -13,8 +13,16 @@
 //! the lengths here ([`bounded`]), counts are bounded by `live`, and
 //! addresses (a stream's, a logo's) never leave the server.
 
+// No `unsafe` but the test build's counting allocator (Cargo.toml).
+#![cfg_attr(not(test), forbid(unsafe_code))]
+
 #[cfg(feature = "conformance")]
 pub mod conformance;
+// The scan's, of which not every kind of input is used here.
+#[cfg(test)]
+#[path = "../../scan/src/fuzz.rs"]
+#[allow(dead_code, reason = "the scan's tests use the rest")]
+mod fuzz;
 pub mod hls;
 pub mod http;
 mod names;

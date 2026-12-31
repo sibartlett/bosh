@@ -146,7 +146,8 @@ fn moved(before: &MediaPlaylist, now: &MediaPlaylist) -> Option<isize> {
     keys.into_iter().enumerate().find_map(|(at, key)| {
         let keyed = |playlist: &MediaPlaylist| -> Vec<u64> {
             let compared = playlist.segments.iter().take(COMPARED + MOVED_AT_MOST);
-            compared.map(|s| hash(key(&s.uri))).collect()
+            // Segments may be parts of one file.
+            compared.map(|s| hash((key(&s.uri), s.part))).collect()
         };
         let (before, now) = (keyed(before), keyed(now));
         // A part they all have alike tells none of them apart.

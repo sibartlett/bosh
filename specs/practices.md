@@ -215,9 +215,10 @@ mirrors Pley's layout, and the mockups are exempt.
 
 - Parsers of what comes from outside are fuzzed in their unit tests: the
   transcoder's (Matroska, MP4 and fragmented MP4, Dolby Vision and HDR10+
-  metadata, MPEG-TS edits) and the scan's (movie file and folder names,
+  metadata, MPEG-TS edits), the scan's (movie file and folder names,
   which files a walk keeps, NFO files, subtitle files' names, language
-  codes, pictures' headers, lossless WebPs decoded). Each test runs its parser on inputs from a fixed seed (random
+  codes, pictures' headers, lossless WebPs decoded) and Live TV's (HLS
+  playlists, fragmented MP4 segments). Each test runs its parser on inputs from a fixed seed (random
   bytes and text, and valid inputs changed) and fails at the first that
   panics, takes more than 10 seconds or holds more memory than it may (a
   counting allocator in their test builds), naming the case and its input.
