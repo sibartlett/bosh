@@ -155,7 +155,7 @@ impl Playback {
         // In a task of its own, as `discard`: a caller gone meanwhile
         // doesn't leave positions unwritten or jobs running.
         let this = self.clone();
-        tokio::spawn(async move {
+        super::ending::spawn_cleanup(async move {
             let mut jobs = Vec::new();
             for ended in ended {
                 let _ = this.inner.changes.send(LiveChange::Ended { session: ended.id, profile: ended.profile });

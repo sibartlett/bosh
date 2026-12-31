@@ -10,6 +10,14 @@ use super::{Playback, Session, State, Stream};
 use crate::live::{LiveChange, StopNote};
 use crate::transcoder::Transcoder;
 
+/// Cleanup outlives its caller, but still belongs to the same request.
+pub(super) fn spawn_cleanup(work: impl Future<Output = ()> + Send + 'static) -> tokio::task::JoinHandle<()> {
+    match context::RequestId::current() {
+        Some(id) => tokio::spawn(id.scope(work)),
+        None => tokio::spawn(work),
+    }
+}
+
 /// What ending a session leaves to do once the lock is let go.
 pub(super) struct Ended {
     pub(super) id: Uuid,
@@ -64,7 +72,7 @@ impl Playback {
         let _ = self.inner.changes.send(LiveChange::Ended { session: id, profile });
         // In a task of its own, as `finish`: a caller gone meanwhile
         // doesn't leave the jobs running.
-        if let Err(err) = tokio::spawn(ended.cleanup()).await {
+        if let Err(err) = spawn_cleanup(ended.cleanup()).await {
             tracing::warn!("discarding a session failed: {err}");
         }
     }
@@ -74,7 +82,7 @@ impl Playback {
     pub(super) async fn finish(&self, ended: Ended) {
         let _ = self.inner.changes.send(LiveChange::Ended { session: ended.id, profile: ended.profile });
         let this = self.clone();
-        let done = tokio::spawn(async move {
+        let done = spawn_cleanup(async move {
             // A stop can win the race with cancellation. Release its
             // workers even while the position waits for a database write.
             tokio::join!(this.write_now(ended.id), ended.cleanup());

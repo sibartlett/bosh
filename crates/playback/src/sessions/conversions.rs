@@ -10,7 +10,7 @@ use transcoder_api::{JobCreated, JobRequest};
 use uuid::Uuid;
 
 use super::counts::conversions_limit;
-use super::ending::end_jobs;
+use super::ending::{end_jobs, spawn_cleanup};
 use super::starting::NotStarted;
 use super::synchronized::Binding;
 use super::{Limit, Method, PlayError, Playback, Remake, State, Transcoder, Unplayable, Who};
@@ -20,6 +20,8 @@ pub(super) struct Entry {
     scope: Option<(Uuid, u64)>,
     owner: Who,
     pub conversion: Weak<Conversion>,
+    // Closed only after a canceled, unregistered conversion's DELETE.
+    released: watch::Receiver<Transcoder>,
 }
 
 pub(super) struct Conversion {
@@ -31,6 +33,7 @@ pub(super) struct Conversion {
     pub requests: Arc<Vec<JobRequest>>,
     ready: watch::Receiver<Option<Result<Arc<Vec<JobCreated>>, Failure>>>,
     pub remake: Arc<Remake>,
+    release: watch::Sender<Transcoder>,
 }
 
 #[derive(Clone, Copy)]
@@ -58,15 +61,23 @@ impl Playback {
     // A canceled POST can still own the last slot. Wait for the answer
     // and cleanup rather than charge a device twice or overbook the slot.
     pub(super) async fn wait_for_start(&self, who: Who) {
-        let pending: Vec<_> = self
-            .state()
-            .conversions
-            .iter()
-            .filter(|e| e.owner == who)
-            .filter_map(|e| e.conversion.upgrade())
-            .filter(|c| self.current_transcoder(&c.transcoder) && c.ready.borrow().is_none())
-            .map(|c| c.ready.clone())
-            .collect();
+        let mut pending = Vec::new();
+        let mut deleting = Vec::new();
+        for entry in &self.state().conversions {
+            if let Some(c) = entry.conversion.upgrade() {
+                if (entry.owner == who || c.remake.failed.load(Ordering::Acquire))
+                    && self.current_transcoder(&c.transcoder)
+                    && c.ready.borrow().is_none()
+                {
+                    pending.push(c.ready.clone());
+                }
+            } else if entry.released.has_changed().is_ok() && self.current_transcoder(&entry.released.borrow()) {
+                deleting.push(entry.released.clone());
+            }
+        }
+        for mut released in deleting {
+            let _ = released.changed().await;
+        }
         for mut ready in pending {
             let _ = ready.wait_for(Option::is_some).await;
         }
@@ -98,13 +109,16 @@ impl Playback {
             return Err(PlayError::Unavailable(Unplayable::TranscoderDown));
         }
         state.conversions.retain(|e| {
-            e.conversion.upgrade().is_some_and(|c| {
-                // A managed restart loses every job at the old endpoint.
-                if !c.transcoder.same_as(&transcoder) {
-                    c.remake.lost.store(true, Ordering::Release);
-                }
-                !c.lost()
-            })
+            e.conversion.upgrade().map_or_else(
+                || e.released.has_changed().is_ok() && e.released.borrow().same_as(&transcoder),
+                |c| {
+                    // A managed restart loses every job at the old endpoint.
+                    if !c.transcoder.same_as(&transcoder) {
+                        c.remake.lost.store(true, Ordering::Release);
+                    }
+                    !c.lost()
+                },
+            )
         });
         let scope = match binding {
             Some(b) => Some((b.group, state.slots.get(&b.ticket).ok_or(PlayError::Gone)?.occurrence)),
@@ -137,6 +151,7 @@ impl Playback {
             conversions_limit(&state, who, replaces, method, limits, None)?;
         }
         let (send, ready) = watch::channel(None);
+        let (release, released) = watch::channel(transcoder.clone());
         let conversion = Arc::new(Conversion {
             transcoder,
             method,
@@ -145,9 +160,10 @@ impl Playback {
             files,
             requests,
             ready,
+            release,
             remake: Arc::default(),
         });
-        state.conversions.push(Entry { scope, owner: who, conversion: Arc::downgrade(&conversion) });
+        state.conversions.push(Entry { scope, owner: who, released, conversion: Arc::downgrade(&conversion) });
         // Finish a POST even if its first caller disappears. Its answer
         // contains the only id with which we can delete the job.
         let worker = conversion.clone();
@@ -285,7 +301,7 @@ impl Conversion {
 
     pub async fn refused(self: Arc<Self>) {
         if let Some((transcoder, ids)) = self.release() {
-            let _ = tokio::spawn(async move { end_jobs(&transcoder, &ids).await }).await;
+            let _ = spawn_cleanup(async move { end_jobs(&transcoder, &ids).await }).await;
         }
     }
 
@@ -299,9 +315,13 @@ impl Drop for Conversion {
         // Canceled or refused before registration, including a partial
         // failure starting a copy with several parts.
         if let Some((transcoder, jobs)) = self.take_jobs()
-            && let Ok(runtime) = tokio::runtime::Handle::try_current()
+            && tokio::runtime::Handle::try_current().is_ok()
         {
-            runtime.spawn(async move { end_jobs(&transcoder, &jobs).await });
+            let release = self.release.clone();
+            spawn_cleanup(async move {
+                end_jobs(&transcoder, &jobs).await;
+                drop(release);
+            });
         }
     }
 }

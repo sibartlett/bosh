@@ -77,6 +77,7 @@ pub struct Fake {
     /// The most jobs it runs at once.
     pub max_jobs: u32,
     pub hold_create: Option<Arc<tokio::sync::Semaphore>>,
+    pub release_requests: Arc<Mutex<Vec<String>>>,
     pub hold_release: Option<Arc<tokio::sync::Barrier>>,
     pub readers: Arc<Mutex<Vec<String>>>,
     pub second_audio: bool,
@@ -138,6 +139,7 @@ impl Fake {
             max_jobs: 8,
             hold_create: None,
             hold_release: None,
+            release_requests: Arc::default(),
             readers: Arc::default(),
             second_audio: false,
             subtitles: Arc::default(),
@@ -362,6 +364,9 @@ async fn delete_job(State(fake): State<Fake>, headers: HeaderMap, Path(id): Path
     if !fake.allows(&headers) {
         return error(StatusCode::UNAUTHORIZED, "unauthorized");
     }
+    if let Some(id) = headers.get("x-request-id") {
+        fake.release_requests.lock().unwrap().push(id.to_str().unwrap().to_owned());
+    }
     if let Some(gate) = &fake.hold_release {
         gate.wait().await;
         gate.wait().await;
@@ -412,6 +417,9 @@ async fn touch_job(State(fake): State<Fake>, headers: HeaderMap, Path(id): Path<
     }
     if !fake.running.lock().unwrap().contains(&id) {
         return error(StatusCode::NOT_FOUND, "job_not_found");
+    }
+    if let Some(id) = headers.get("x-request-id") {
+        fake.release_requests.lock().unwrap().push(id.to_str().unwrap().to_owned());
     }
     if let Some(gate) = &fake.hold_release {
         gate.wait().await;

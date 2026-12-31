@@ -16,6 +16,8 @@ use crate::parts;
 pub(super) struct Sizes {
     revision: u64,
     readers: HashMap<Uuid, u32>,
+    // A cached switch can finish before its old producer stops.
+    parking: HashMap<Uuid, JoinHandle<()>>,
 }
 
 impl Sizes {
@@ -67,7 +69,8 @@ impl Playback {
         if before != after {
             sizes.revision += 1;
             if !before.is_subset(&after) {
-                drop(c.park_unused(sizes.header()));
+                let park = c.park_unused(sizes.header());
+                sizes.parking.insert(reader, park);
             }
         }
         Ok(Some(sizes.header()))
@@ -77,13 +80,14 @@ impl Playback {
 impl Conversion {
     pub fn leave_size(&self, reader: Uuid) -> Option<JoinHandle<()>> {
         let mut sizes = self.remake.sizes.lock().unwrap_or_else(PoisonError::into_inner);
+        let pending = sizes.parking.remove(&reader);
         if let Some(size) = sizes.readers.remove(&reader)
             && !sizes.readers.values().any(|&other| size == other)
         {
             sizes.revision += 1;
             return Some(self.park_unused(sizes.header()));
         }
-        None
+        pending
     }
 
     // A removed reader may never fetch again. Send the reduced selection
@@ -91,7 +95,7 @@ impl Conversion {
     fn park_unused(&self, header: String) -> JoinHandle<()> {
         let ids = self.remake.jobs.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let transcoder = self.transcoder.clone();
-        tokio::spawn(async move {
+        super::ending::spawn_cleanup(async move {
             for id in ids {
                 if let Err(err) = transcoder.touch_sizes(&id, Some(&header)).await {
                     tracing::debug!("could not update the active sizes: {err}");
