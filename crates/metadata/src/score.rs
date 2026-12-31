@@ -10,7 +10,7 @@
 //! check ([`Decision::Close`]), with what settled it and the runners-up.
 //! Candidates with the same top score are told apart, in order, by the
 //! copy's runtime (within 10 % of the candidate's, where both are known),
-//! then TMDB's vote count, then its popularity, then its own order.
+//! then, with a year, by the accents the name has, then TMDB's vote count, then its popularity, then its own order.
 //!
 //! Without a year, remakes and namesakes ("Dune" 1984 and 2021) can't be
 //! told apart by the name: the only one with the same title is taken, and
@@ -21,8 +21,8 @@
 //! year, when none can be taken by the rules above but candidates have
 //! the same title, one of them is taken all the same, always as a close
 //! call ([`Settled`] says how): the one whose runtime is near the copy's,
-//! then the one whose year is nearest, then by votes, popularity and the
-//! provider's order. One more than [`YEARS_OFF_AT_MOST`] off, or without a
+//! then the one whose year is nearest, then by accents, votes, popularity and
+//! the provider's order. One more than [`YEARS_OFF_AT_MOST`] off, or without a
 //! year, is taken only when its runtime agrees: a remake from another
 //! decade isn't taken by the name alone. One whose runtime is known not to
 //! agree isn't taken by its title alone at all.
@@ -121,7 +121,7 @@ pub fn percent(points: i64) -> u8 {
 
 /// How `candidate` scores as the work titled `title`, of `year`, and why.
 pub fn explain(title: &str, year: Option<i32>, candidate: &MovieCandidate) -> (i64, Vec<Reason>) {
-    score(&fold(title), year, candidate)
+    score(&Wanted::new(title), year, candidate)
 }
 
 /// What settled a close call (scanning.md#needs-a-match).
@@ -137,6 +137,8 @@ pub enum Settled {
     /// Taken by its title alone: of those with it, its year is nearest the
     /// file name's.
     Year,
+    /// Of those, only it has the accents the file's name has.
+    Accents,
     /// Of those, it has the most votes on the provider.
     Votes,
     /// Of those, it's the most popular on the provider.
@@ -147,21 +149,22 @@ pub enum Settled {
 
 impl Settled {
     /// Whether it's settled without the copy's runtime by what the runtime
-    /// comes before: votes, popularity, the provider's order, or, taken by
-    /// the title alone, the year. Known, the runtime could have settled it
+    /// comes before: accents, votes, popularity, the provider's order, or,
+    /// taken by the title alone, the year. Known, the runtime could have settled it
     /// otherwise.
     pub fn without_runtime(self) -> bool {
-        matches!(self, Self::Year | Self::Votes | Self::Popularity | Self::Order)
+        matches!(self, Self::Year | Self::Accents | Self::Votes | Self::Popularity | Self::Order)
     }
 
     /// Its name in the catalog and the API: `score`, `title`, `runtime`,
-    /// `year`, `votes`, `popularity` or `order`.
+    /// `year`, `accents`, `votes`, `popularity` or `order`.
     pub fn name(self) -> &'static str {
         match self {
             Self::Score => "score",
             Self::Title => "title",
             Self::Runtime => "runtime",
             Self::Year => "year",
+            Self::Accents => "accents",
             Self::Votes => "votes",
             Self::Popularity => "popularity",
             Self::Order => "order",
@@ -228,7 +231,7 @@ pub fn decide<'a>(
         None => best >= SAME_TITLE,
     };
     let Some(first) = scored.first().filter(|_| can_take) else {
-        return match year.and_then(|year| by_title(&scored, year, copy, runtime)) {
+        return match year.and_then(|year| by_title(title, &scored, year, copy, runtime)) {
             Some((taken, call)) => Decision::Close(taken, call),
             None => Decision::Unsure(scored),
         };
@@ -241,7 +244,7 @@ pub fn decide<'a>(
         [only] => Some((only.candidate, Settled::Score)),
         _ => {
             let pool = tied.iter().map(|s| s.candidate).collect();
-            break_tie(pool, year.is_some(), None, copy, runtime)
+            break_tie(title, pool, year.is_some(), None, copy, runtime)
         }
     };
     match settled {
@@ -345,6 +348,7 @@ impl RuledOut {
 /// others with it as the runners-up. One more than [`YEARS_OFF_AT_MOST`]
 /// years off, or without a year, is taken only when its runtime agrees.
 fn by_title<'a>(
+    title: &str,
     scored: &[Scored<'a>],
     year: i32,
     copy: Known<'_>,
@@ -373,7 +377,7 @@ fn by_title<'a>(
         // The others of the title are further off, or their runtimes don't
         // agree: its year is nearest of those that could be taken.
         [only] => (*only, Settled::Year),
-        _ => break_tie(pool, true, Some(year), copy, runtime)?,
+        _ => break_tie(title, pool, true, Some(year), copy, runtime)?,
     };
     same.sort_by_key(|s| years_off(s.candidate, year).unwrap_or(u32::MAX));
     let runners_up = same.into_iter().filter(|s| s.candidate.id != taken.id).cloned().collect();
@@ -382,10 +386,12 @@ fn by_title<'a>(
 
 /// Which of `pool` (best first, in the provider's order) to take: by the
 /// runtime, then (taking by the title alone) the year nearest `nearest`,
-/// then votes, then popularity, then the provider's order. Without a year
+/// then the accents of `title`, then votes, then popularity, then the
+/// provider's order. Without a year
 /// (`sure_enough` false), only the runtime or a clear lead in votes
 /// settles it.
 fn break_tie<'a>(
+    title: &str,
     mut pool: Vec<&'a MovieCandidate>,
     sure_enough: bool,
     nearest: Option<i32>,
@@ -409,6 +415,13 @@ fn break_tie<'a>(
         pool.retain(|c| off(c) == least);
         if let [only] = pool.as_slice() {
             return Some((only, Settled::Year));
+        }
+    }
+    let wanted = Wanted::new(title);
+    if sure_enough && pool.iter().any(|c| wanted.has_accents(c)) {
+        pool.retain(|c| wanted.has_accents(c));
+        if let [only] = pool.as_slice() {
+            return Some((only, Settled::Accents));
         }
     }
     let votes = |c: &MovieCandidate| c.votes;
@@ -455,9 +468,10 @@ pub fn runtime_near(ms: i64, minutes: u32) -> bool {
 }
 
 /// `candidates` scored for a work titled `title`, of `year`, with why:
-/// best first, equal scores in the provider's own order.
+/// best first; of equal scores, those with the title's accents, then in the
+/// provider's own order.
 pub fn scored<'a>(title: &str, year: Option<i32>, candidates: &'a [MovieCandidate]) -> Vec<Scored<'a>> {
-    let wanted = fold(title);
+    let wanted = Wanted::new(title);
     let mut scored: Vec<Scored<'a>> = candidates
         .iter()
         .map(|candidate| {
@@ -465,21 +479,47 @@ pub fn scored<'a>(title: &str, year: Option<i32>, candidates: &'a [MovieCandidat
             Scored { candidate, score, reasons }
         })
         .collect();
-    scored.sort_by_key(|s| std::cmp::Reverse(s.score));
+    scored.sort_by_key(|s| std::cmp::Reverse((s.score, wanted.has_accents(s.candidate))));
     scored
 }
 
-fn score(wanted: &str, year: Option<i32>, candidate: &MovieCandidate) -> (i64, Vec<Reason>) {
-    let titles = std::iter::once(candidate.title.as_str()).chain(candidate.original_title.as_deref()).map(fold);
-    let title = titles
-        .map(|title| {
-            if !wanted.is_empty() && title == wanted {
+/// A work's title, folded once to be compared with each candidate's.
+struct Wanted {
+    title: String,
+    /// The title with its accents, where it has any. One without says nothing
+    /// of them, as file names often leave them out.
+    accented: Option<String>,
+}
+
+impl Wanted {
+    fn new(title: &str) -> Self {
+        let (folded, accented) = (fold(title), folded(title, false));
+        Self { accented: (accented != folded).then_some(accented), title: folded }
+    }
+
+    /// Whether `candidate` has this very title, accents too: a namesake
+    /// without them comes after it.
+    fn has_accents(&self, candidate: &MovieCandidate) -> bool {
+        self.accented.as_ref().is_some_and(|accented| titles(candidate).any(|title| folded(title, false) == *accented))
+    }
+}
+
+/// The titles `candidate` goes by.
+fn titles(candidate: &MovieCandidate) -> impl Iterator<Item = &str> {
+    std::iter::once(candidate.title.as_str()).chain(candidate.original_title.as_deref())
+}
+
+fn score(wanted: &Wanted, year: Option<i32>, candidate: &MovieCandidate) -> (i64, Vec<Reason>) {
+    let title = titles(candidate)
+        .map(|theirs| {
+            let title = fold(theirs);
+            if !wanted.title.is_empty() && title == wanted.title {
                 SAME_TITLE
             } else {
                 // Words in common (each word of theirs counted once), as
                 // a share of both titles' words: never as much as the
                 // same title.
-                let ours: Vec<&str> = wanted.split(' ').filter(|w| !w.is_empty()).collect();
+                let ours: Vec<&str> = wanted.title.split(' ').filter(|w| !w.is_empty()).collect();
                 let mut theirs: Vec<&str> = title.split(' ').filter(|w| !w.is_empty()).collect();
                 let all = ours.len() + theirs.len();
                 let mut shared: usize = 0;
@@ -518,10 +558,27 @@ fn score(wanted: &str, year: Option<i32>, candidate: &MovieCandidate) -> (i64, V
 /// A title folded for comparing: lower case, without accents or
 /// punctuation, `&` as "and", and without a leading article.
 pub fn fold(title: &str) -> String {
+    folded(title, true)
+}
+
+/// Whether `c` is an accent: a mark Latin, Greek and Cyrillic letters take, or
+/// one that only chooses how a character is drawn. Those of other scripts make
+/// another letter or are its vowel ("バリー" isn't "ハリー", nor "काला" "कला").
+fn is_accent(c: char) -> bool {
+    matches!(c,
+        '\u{300}'..='\u{36F}' | '\u{483}'..='\u{489}' | '\u{1AB0}'..='\u{1AFF}' | '\u{1DC0}'..='\u{1DFF}'
+        | '\u{20D0}'..='\u{20FF}' | '\u{2DE0}'..='\u{2DFF}' | '\u{A66F}'..='\u{A67D}' | '\u{A69E}'..='\u{A69F}'
+        | '\u{FE00}'..='\u{FE0F}' | '\u{FE20}'..='\u{FE2F}' | '\u{E0100}'..='\u{E01EF}')
+}
+
+/// [`fold`], leaving accents where they aren't `dropped`.
+fn folded(title: &str, dropped: bool) -> String {
     let mut plain = String::with_capacity(title.len());
-    for c in title.nfkd().filter(|c| !is_combining_mark(*c)).flat_map(char::to_lowercase) {
+    // Letters and the marks left are put together again: a Korean syllable is
+    // one letter, and so is "バ".
+    for c in title.nfkd().filter(|c| !(dropped && is_accent(*c))).flat_map(char::to_lowercase).nfc() {
         match c {
-            c if c.is_alphanumeric() => plain.push(c),
+            c if c.is_alphanumeric() || is_combining_mark(c) => plain.push(c),
             '&' => plain.push_str(" and "),
             _ => plain.push(' '),
         }
@@ -584,6 +641,67 @@ mod tests {
         assert_eq!(fold("Se7en"), "se7en");
         assert_eq!(fold("The"), "the");
         assert_eq!(fold("Wall·E"), "wall e");
+        assert_eq!(fold("Οδυσσέας"), "οδυσσεας");
+        assert_eq!(fold("Чёрный"), "черныи");
+        assert_eq!(fold("Tiếng Việt"), "tieng viet");
+        assert_eq!(fold("I ❤\u{FE0F} Huckabees"), "i huckabees");
+        assert_eq!(fold("기생충"), "기생충");
+        assert_eq!(fold("हिन्दी मीडियम"), "हिन्दी मीडियम", "words stay whole");
+    }
+
+    /// The marks of scripts such as Japanese and Hindi make another letter, or
+    /// are its vowel: titles that differ in them aren't the same.
+    #[test]
+    fn marks_that_are_not_accents_tell_titles_apart() {
+        for (wanted, other) in [("ハリー", "バリー"), ("パパ", "ハハ"), ("काला", "कला"), ("दिल", "दल"), ("ป่า", "ปา")]
+        {
+            let candidates = [movie("1", other, Some(2001))];
+            assert_eq!(taken(&decide(wanted, Some(2001), &candidates)), None, "{wanted} and {other}");
+            assert_eq!(explain(wanted, None, &candidates[0]).1[0], Reason::TitleDifferent, "{wanted} and {other}");
+            let both = [movie("1", other, Some(2001)), movie("2", wanted, Some(2001))];
+            assert!(matches!(decide(wanted, Some(2001), &both), Decision::Take(c) if c.id == "2"), "{wanted}");
+        }
+        // Written with marks of their own, as a Mac's file names are, and in
+        // half-width letters.
+        for wanted in ["ハ\u{3099}リー", "ﾊﾞﾘｰ"] {
+            let candidates = [movie("1", "バリー", Some(2001))];
+            assert!(matches!(decide(wanted, Some(2001), &candidates), Decision::Take(_)), "{wanted}");
+        }
+    }
+
+    /// A name with accents means the title that has them; one without may be
+    /// either's, as file names leave them out.
+    #[test]
+    fn a_title_that_has_the_names_accents_comes_first() {
+        let films = [rated("1", "Ran", Some(1985), 5000, 9.0), rated("2", "Rån", Some(1985), 10, 1.0)];
+        let decision = decide("Rån", Some(1985), &films);
+        assert_eq!((taken(&decision), close(&decision)), (Some("2"), Some((Settled::Accents, vec!["1"]))));
+        assert!(Settled::Accents.without_runtime(), "decided again once the runtime is known");
+        let decision = decide("Ran", Some(1985), &films);
+        assert_eq!((taken(&decision), close(&decision)), (Some("1"), Some((Settled::Votes, vec!["2"]))));
+        // So does the runtime, where it's known, and without a year accents
+        // alone settle nothing.
+        let runtimes = |id: &str| Some(if id == "1" { 162 } else { 90 });
+        let known = Known { durations: &[162 * 60_000] };
+        for year in [Some(1985), None] {
+            let decision = super::decide("Rån", year, &films, known, &runtimes);
+            assert_eq!((taken(&decision), close(&decision).map(|c| c.0)), (Some("1"), Some(Settled::Runtime)));
+            assert_eq!(tied("Rån", year, &films).len(), 2, "their runtimes are asked for");
+        }
+        let few = [rated("1", "Ran", Some(1985), 50, 9.0), rated("2", "Rån", Some(2015), 10, 1.0)];
+        assert_eq!(taken(&decide("Rån", None, &few)), None);
+        assert_eq!(scored("Rån", None, &few)[0].candidate.id, "2", "listed first all the same");
+        // The year counts for more.
+        let years = [movie("1", "Ran", Some(1985)), movie("2", "Rån", Some(1986))];
+        assert_eq!(taken(&decide("Rån", Some(1985), &years)), Some("1"));
+        for (wanted, title) in
+            [("Bjornstad", "Björnstad"), ("Björnstad", "Bjornstad"), ("Bjo\u{308}rnstad", "Björnstad")]
+        {
+            let films = [movie("1", title, Some(2020))];
+            let (score, reasons) = explain(wanted, Some(2020), &films[0]);
+            assert_eq!((percent(score), reasons[0]), (100, Reason::TitleSame), "{wanted}");
+            assert!(matches!(decide(wanted, Some(2020), &films), Decision::Take(_)), "{wanted}");
+        }
     }
 
     #[test]

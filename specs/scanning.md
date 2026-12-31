@@ -15,7 +15,7 @@ for shows as that section's last paragraph says). In
 movies identified on TMDB by the ids in their names or by searching for
 their title and year, scored, and their metadata fetched in the library's
 language, on a schedule and after a library is added or scanned; matches
-taken without a clear lead (ties broken by runtime, votes, popularity and
+taken without a clear lead (ties broken by runtime, accents, votes, popularity and
 TMDB's order) kept as close calls to check; works that can't be matched
 wait, with their candidates, and are tried again after a week; shows
 matched likewise, by the ids in their folders' names or `tvshow.nfo`
@@ -686,7 +686,7 @@ A copy's work is decided by the first of these that answers:
 
 | Signal | Counts |
 |---|---|
-| Title | Compared after folding case, accents, punctuation and articles, against the work's title, original title and aliases; an exact match counts most |
+| Title | Compared after folding case, accents, punctuation and articles, against the work's title, original title and aliases; an exact match counts most. Accents are the marks of Latin, Greek and Cyrillic letters: other scripts' make another letter or are its vowel (Japanese ガ and カ), so they count. Of titles that are otherwise the same, one with the accents the file name has is listed first. A name without any says nothing of them, since names often leave them out |
 | Year | The same, or one off (release dates differ by country) |
 | Kind | A movie library's file is a movie; a show's, a series |
 | Runtime | The copy's duration within 10 % of the work's, where both are known |
@@ -705,8 +705,8 @@ A copy's work is decided by the first of these that answers:
   order by the runtime (the copy's duration within 10 % of the
   candidate's, where both are known: the provider is asked for the tied
   candidates' runtimes, each its details alone, and for the one taken
-  whole after), TMDB's vote count (steadier than its
-  popularity), its popularity, and last its own order. The probe runs as
+  whole after), with a year by the accents the name has, TMDB's vote count
+  (steadier than its popularity), its popularity, and last its own order. The probe runs as
   its own job, so a copy matched soon after its scan often has no
   duration yet: a tie with a file the probe is yet to read (not tried, or
   to be tried again) waits for it, up to 30 minutes after that file's copy
@@ -715,7 +715,7 @@ A copy's work is decided by the first of these that answers:
   probed, so a first scan's posters aren't held for a probe far down the
   line),
   without asking the provider again meanwhile, then is settled without
-  the runtime. Settled so (by votes, popularity, the provider's
+  the runtime. Settled so (by accents, votes, popularity, the provider's
   order, or taken by its title alone by the year), it's decided again
   once the probe has read the copy, as it would have been with the
   runtime known: the same movie stays (a sure match now, or a close call
@@ -735,8 +735,8 @@ A copy's work is decided by the first of these that answers:
   exactly the same title (or original title, folded), one of them is
   taken all the same, always as a close call: the one whose runtime is
   near the copy's (waiting for the probe as a tie does), then the one
-  whose year is nearest the name's, then by votes, popularity and the
-  provider's order. "Beast (2026)", against "The Beast" (2024) and
+  whose year is nearest the name's, then by accents, votes, popularity and
+  the provider's order. "Beast (2026)", against "The Beast" (2024) and
   "Beast" (2024), is taken so. Still waiting: a copy with no candidate of
   the same title, one without a year in its name (as above), and a
   candidate more than five years off, or without a year, unless its
@@ -793,9 +793,10 @@ come from that library. A file shared by two episodes counts once.
 - **Close calls** are listed quietly under the works waiting ("Matched,
   worth a look"), not counted in the tab's badge: each match taken
   without a clear lead, with what settled it (a score only a little
-  ahead, the runtime, votes, popularity or the provider's order; taken
+  ahead, the runtime, accents, votes, popularity or the provider's order; taken
   by the title alone, how far off its year is, and that it was the only
-  one with the title or the nearest year), the candidate taken and the
+  one with the title or the nearest year; not worded yet: accents, of which it
+  says that others scored the same), the candidate taken and the
   runners-up. A movie's are kept per copy, for the copies it matched,
   each listed with its own file (a show's, with its folder): one that went into a work matched
   already (by an id it shares) is kept and listed too, while the work's
@@ -901,10 +902,10 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
   (`ruled_out`: its runtime is off, and it was among those the runtime
   told apart: those that scored best, when another of them agrees, or
   those of the same title, when it was taken by the title alone). One ruled out isn't counted among those the
-  votes, popularity or order were against, and shows its runtime as what
+  accents, votes, popularity or order were against, and shows its runtime as what
   set it apart. A close call settled without the runtime keeps what
   the work was searched for as, to be decided again if settled by the
-  year, votes, popularity or order. One that went into a work matched already isn't
+  year, accents, votes, popularity or order. One that went into a work matched already isn't
   decided again (that work was matched without it, and may have been
   made for a request), nor then are the work's own: they're left for the
   owner to check. A work is

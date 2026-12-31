@@ -136,15 +136,15 @@ pub struct CopyLengths {
 /// beside Needs a match for the owner to check.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CloseCall {
-    /// What settled it: `score`, `title`, `runtime`, `year`, `votes`,
-    /// `popularity` or `order`.
+    /// What settled it: `score`, `title`, `runtime`, `year`, `accents`,
+    /// `votes`, `popularity` or `order`.
     pub settled: String,
     /// The candidate taken.
     pub chosen: MatchCandidate,
     /// The others that came near, best first.
     pub runners_up: Vec<MatchCandidate>,
-    /// Settled without the copy's runtime by what it comes before (votes,
-    /// popularity, the provider's order, the year) while the probe was yet
+    /// Settled without the copy's runtime by what it comes before (accents,
+    /// votes, popularity, the provider's order, the year) while the probe was yet
     /// to read it: decided again once it has
     /// ([`Catalog::close_calls_to_revisit`]).
     pub revisit: bool,
