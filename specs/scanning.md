@@ -686,7 +686,7 @@ A copy's work is decided by the first of these that answers:
 
 | Signal | Counts |
 |---|---|
-| Title | Compared after folding case, accents, punctuation and articles, against the work's title, original title and aliases; an exact match counts most. Accents are the marks of Latin, Greek and Cyrillic letters: other scripts' make another letter or are its vowel (Japanese ガ and カ), so they count. Of titles that are otherwise the same, one with the accents the file name has is listed first. A name without any says nothing of them, since names often leave them out |
+| Title | Compared after folding case, accents, punctuation and articles, against the work's title, original title and aliases; an exact match counts most. Accents are the marks of Latin, Greek and Cyrillic letters, and those that writers of other scripts often leave out: in Arabic the vowel marks, the superscript alef, and the hamza and madda above or below a letter (أبو and ابو), in Hebrew the points and cantillation marks, and in Hindi and other Indic scripts the nukta (ज़ and ज). Other marks make another letter or are its vowel (Japanese ガ and カ, Hindi काला and कला), so they count. Of titles that are otherwise the same, one with the accents the file name has is listed first. A name without any says nothing of them, since names often leave them out |
 | Year | The same, or one off (release dates differ by country) |
 | Kind | A movie library's file is a movie; a show's, a series |
 | Runtime | The copy's duration within 10 % of the work's, where both are known |

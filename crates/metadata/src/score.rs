@@ -10,7 +10,8 @@
 //! check ([`Decision::Close`]), with what settled it and the runners-up.
 //! Candidates with the same top score are told apart, in order, by the
 //! copy's runtime (within 10 % of the candidate's, where both are known),
-//! then, with a year, by the accents the name has, then TMDB's vote count, then its popularity, then its own order.
+//! then, with a year, by the accents the name has, then TMDB's vote count,
+//! then its popularity, then its own order.
 //!
 //! Without a year, remakes and namesakes ("Dune" 1984 and 2021) can't be
 //! told apart by the name: the only one with the same title is taken, and
@@ -561,14 +562,36 @@ pub fn fold(title: &str) -> String {
     folded(title, true)
 }
 
-/// Whether `c` is an accent: a mark Latin, Greek and Cyrillic letters take, or
-/// one that only chooses how a character is drawn. Those of other scripts make
-/// another letter or are its vowel ("バリー" isn't "ハリー", nor "काला" "कला").
+/// Whether `c` is an accent: a mark Latin, Greek and Cyrillic letters take, one
+/// that writers of Arabic, Hebrew and Indic scripts often leave out, or one that
+/// only chooses how a character is drawn. Others make another letter or are its
+/// vowel ("バリー" isn't "ハリー", nor "काला" "कला").
 fn is_accent(c: char) -> bool {
     matches!(c,
         '\u{300}'..='\u{36F}' | '\u{483}'..='\u{489}' | '\u{1AB0}'..='\u{1AFF}' | '\u{1DC0}'..='\u{1DFF}'
         | '\u{20D0}'..='\u{20FF}' | '\u{2DE0}'..='\u{2DFF}' | '\u{A66F}'..='\u{A67D}' | '\u{A69E}'..='\u{A69F}'
         | '\u{FE00}'..='\u{FE0F}' | '\u{FE20}'..='\u{FE2F}' | '\u{E0100}'..='\u{E01EF}')
+        || is_often_left_out(c)
+}
+
+/// Whether `c` is a mark that writers of its script often leave out: "ابو" is
+/// "أبو", and "फिल्म" "फ़िल्म". By Unicode's names; the letters and punctuation
+/// among them aren't marks (Hebrew's maqaf parts two words).
+fn is_often_left_out(c: char) -> bool {
+    // Arabic: vowels, the hamza and madda above or below a letter, the
+    // superscript alef, and the signs of honorifics and of reciting the Quran.
+    // Not the tones of Rohingya (U+08EA to U+08EF).
+    matches!(c,
+        '\u{610}'..='\u{61A}' | '\u{64B}'..='\u{65F}' | '\u{670}' | '\u{6D6}'..='\u{6DC}' | '\u{6DF}'..='\u{6E4}'
+        | '\u{6E7}' | '\u{6E8}' | '\u{6EA}'..='\u{6ED}' | '\u{897}'..='\u{89F}' | '\u{8CA}'..='\u{8E1}'
+        | '\u{8E3}'..='\u{8E9}' | '\u{8F0}'..='\u{8FF}' | '\u{10EFA}'..='\u{10EFF}')
+        // Hebrew: cantillation marks and points.
+        || matches!(c,
+            '\u{591}'..='\u{5BD}' | '\u{5BF}' | '\u{5C1}' | '\u{5C2}' | '\u{5C4}' | '\u{5C5}' | '\u{5C7}' | '\u{FB1E}')
+        // The nukta of Devanagari, Bengali, Gurmukhi, Gujarati (and its own
+        // three), Odia, Telugu and Kannada.
+        || matches!(c,
+            '\u{93C}' | '\u{9BC}' | '\u{A3C}' | '\u{ABC}' | '\u{AFD}'..='\u{AFF}' | '\u{B3C}' | '\u{C3C}' | '\u{CBC}')
 }
 
 /// [`fold`], leaving accents where they aren't `dropped`.
@@ -666,6 +689,41 @@ mod tests {
         for wanted in ["ハ\u{3099}リー", "ﾊﾞﾘｰ"] {
             let candidates = [movie("1", "バリー", Some(2001))];
             assert!(matches!(decide(wanted, Some(2001), &candidates), Decision::Take(_)), "{wanted}");
+        }
+    }
+
+    /// The marks that Arabic, Hebrew and Indic names often leave out don't tell
+    /// titles apart, but one that has those of the file's name comes first.
+    #[test]
+    fn marks_often_left_out_are_accents() {
+        for (plain, marked) in [
+            ("ابو شنب", "أبو شنب"),
+            ("الاسلام", "الإسلام"),
+            ("القران", "القرآن"),
+            ("محمد", "مُحَمَّد"),
+            ("الرحمن", "الرَّحْمٰن"),
+            ("שלום", "שָׁלוֹם"),
+            ("בראשית", "בְּרֵאשִׁ֖ית"),
+            ("जमीन", "ज़मीन"),
+            ("फिल्म", "फ़िल्म"),
+            ("ਜਮੀਨ", "ਜ਼ਮੀਨ"),
+        ] {
+            for (wanted, title) in [(plain, marked), (marked, plain)] {
+                let films = [movie("1", title, Some(2001))];
+                assert!(matches!(decide(wanted, Some(2001), &films), Decision::Take(_)), "{wanted} is {title}");
+            }
+            let films = [rated("1", plain, Some(2001), 5000, 9.0), rated("2", marked, Some(2001), 10, 1.0)];
+            let decision = decide(marked, Some(2001), &films);
+            assert_eq!((taken(&decision), close(&decision).map(|c| c.0)), (Some("2"), Some(Settled::Accents)));
+        }
+        // Hebrew's hyphen parts words, as others do.
+        assert_eq!(fold("תל־אביב"), "תל אביב");
+        // Vowel signs, the virama and the nasal signs count, as do a tone of
+        // Burmese and one of Rohingya.
+        for (one, other) in
+            [("क\u{94D}ल", "कल"), ("हंस", "हस"), ("हँस", "हंस"), ("က\u{1037}", "က"), ("\u{10D01}\u{8EA}", "\u{10D01}")]
+        {
+            assert_ne!(fold(one), fold(other), "{one} and {other}");
         }
     }
 
