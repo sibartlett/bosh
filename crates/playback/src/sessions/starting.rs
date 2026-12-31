@@ -281,26 +281,59 @@ impl Playback {
                     let stream = plan.stream.as_ref().ok_or(NotStarted::NextCopy(Unplayable::PartPlaysAsItIs))?;
                     requests.push(Self::job_request(work, candidate, &parts[index], sidecars[index], media, stream)?);
                 }
-                let jobs = self
-                    .conversion(
-                        who,
-                        request.replaces,
-                        binding,
-                        work.id,
-                        copy,
-                        decision.method,
-                        transcoder.clone(),
-                        requests,
-                        starting,
-                    )
-                    .map_err(NotStarted::Limit)?;
-                let made_parts = jobs.created().await?;
+                self.wait_for_start(who).await;
+                let requests = std::sync::Arc::new(requests);
+                let mut share = binding;
+                let (jobs, made_parts) = loop {
+                    let (jobs, joined) = self
+                        .conversion(
+                            who,
+                            request.replaces,
+                            share,
+                            work.id,
+                            copy,
+                            decision.method,
+                            transcoder.clone(),
+                            requests.clone(),
+                            starting,
+                        )
+                        .map_err(NotStarted::Limit)?;
+                    let made_parts = jobs.created().await?;
+                    // A copy without a keyframe index can come back encoded.
+                    // Wait for that decision, but give true remuxes their own jobs.
+                    if joined && !jobs.video() {
+                        share = None;
+                        continue;
+                    }
+                    break (jobs, made_parts);
+                };
+                if !decision.method.converts_video() && jobs.video() {
+                    let settings = self.settings();
+                    let result = if !settings.convert_video {
+                        Err(PlayError::LimitReached { limit: super::Limit::NoVideoConversion, sessions: vec![] })
+                    } else if let Some(limits) = self.conversion_limits_with(settings) {
+                        super::counts::conversions_limit(
+                            &self.state(),
+                            who,
+                            request.replaces,
+                            decision.method,
+                            limits,
+                            Some(&jobs),
+                        )
+                    } else {
+                        Ok(())
+                    };
+                    if let Err(error) = result {
+                        jobs.refused().await;
+                        return Err(NotStarted::Limit(error));
+                    }
+                }
                 let remake = jobs.remake.clone();
                 let mut lengths = Vec::with_capacity(parts.len());
                 let mut variants = u32::MAX;
                 // The part it starts in: what plays first.
                 let mut output = None;
-                for (index, (created, request)) in made_parts.iter().zip(&jobs.requests).enumerate() {
+                for (index, (created, request)) in made_parts.iter().zip(jobs.requests.iter()).enumerate() {
                     let (media, _) = plans[index];
                     let out = StreamOut::of(request, created);
                     if index == first {

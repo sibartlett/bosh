@@ -143,21 +143,19 @@ impl Playback {
         let Some((streams, videos)) = self.conversion_limits() else { return false };
         let state = self.state();
         let Some(job) = state.sessions.get(&session).and_then(|s| s.conversion.as_ref()) else { return false };
-        if job.lost()
-            || Arc::strong_count(job) != 1
-            || !(limit == Limit::Conversions || limit == Limit::VideoConversions && job.video())
-        {
+        if job.lost() || !(limit == Limit::Conversions || limit == Limit::VideoConversions && job.video()) {
             return false;
         }
         let (others, video) = count_conversions(&state, |s| s.id != session);
         // Past the streams' limit, the play converts no video or has room to.
-        others < streams && (limit == Limit::Conversions || video < videos)
+        let (running, _) = count_conversions(&state, |_| true);
+        others < running && others < streams && (limit == Limit::Conversions || video < videos)
     }
 }
 
 /// A conversion counts even before registration. Exclude one being
 /// replaced only if no other player still needs it.
-fn count_conversions(state: &State, keep: impl Fn(&Session) -> bool) -> (usize, usize) {
+pub(super) fn count_conversions(state: &State, keep: impl Fn(&Session) -> bool) -> (usize, usize) {
     // Each start or registered consumer holds one strong reference.
     // Count pending joins too when deciding what a replacement frees.
     let mut excluded = HashMap::new();
@@ -172,7 +170,15 @@ fn count_conversions(state: &State, keep: impl Fn(&Session) -> bool) -> (usize, 
         .filter(|e| e.conversion.strong_count() > excluded.get(&e.conversion.as_ptr()).copied().unwrap_or(0))
         .filter_map(|e| e.conversion.upgrade())
         .filter(|c| !c.lost())
-        .fold((0, 0), |(streams, videos), c| (streams + 1, videos + usize::from(c.video())))
+        .fold((0, 0), |(streams, videos), c| {
+            let n = c
+                .remake
+                .sizes
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .count(|id| state.sessions.get(id).is_some_and(&keep));
+            (streams + n, videos + n * usize::from(c.video()))
+        })
 }
 
 // Keep a real session id for the limit answer. A group counts even when
@@ -222,10 +228,20 @@ pub(super) fn streams_limit(
 }
 
 /// A new stream replacing a play may keep it only if both fit.
-pub(super) fn fits_alongside(state: &State, method: Method, limits: Option<(usize, usize)>) -> bool {
-    let Some((streams, videos)) = limits.filter(|_| method.is_stream()) else { return true };
-    let (running, video) = count_conversions(state, |_| true);
-    running <= streams && (!method.converts_video() || video <= videos)
+pub(super) fn fits_alongside(
+    state: &State,
+    session: &Session,
+    replaces: Option<Uuid>,
+    limits: Option<(usize, usize)>,
+) -> bool {
+    let (Some((streams, videos)), Some(c)) = (limits, &session.conversion) else { return true };
+    let (running, video) = count_conversions(state, |s| {
+        // A synchronized retry ends the previous attempt but keeps the
+        // original play. A solo handoff can keep just its named predecessor.
+        let same = s.profile == session.profile && s.device == session.device;
+        !same || (session.synchronized.is_some() != (Some(s.id) == replaces))
+    });
+    running <= streams && (!c.video() || video <= videos)
 }
 
 /// Whether another stream of `method` fits the server's conversions,
@@ -238,6 +254,13 @@ pub(super) fn conversions_limit(
     (streams, videos): (usize, usize),
     started: Option<&Arc<Conversion>>,
 ) -> Result<(), PlayError> {
+    // Joining a live conversion requires no capacity even if the
+    // administrator has since lowered the limits.
+    if started.is_some_and(|c| {
+        state.sessions.values().any(|s| s.conversion.as_ref().is_some_and(|held| Arc::ptr_eq(c, held)))
+    }) {
+        return Ok(());
+    }
     let keep = |s: &Session| !is_replaced(s, who, replaces);
     let (running, video) = count_conversions(state, keep);
     let additional = usize::from(started.is_none());

@@ -18,6 +18,7 @@ use crate::transcoder::TranscoderError;
 
 pub(super) struct Entry {
     scope: Option<(Uuid, u64)>,
+    owner: Who,
     pub conversion: Weak<Conversion>,
 }
 
@@ -27,7 +28,7 @@ pub(super) struct Conversion {
     work: Uuid,
     copy: Uuid,
     files: Vec<(Uuid, i64)>,
-    pub requests: Vec<JobRequest>,
+    pub requests: Arc<Vec<JobRequest>>,
     ready: watch::Receiver<Option<Result<Arc<Vec<JobCreated>>, Failure>>>,
     pub remake: Arc<Remake>,
 }
@@ -54,6 +55,23 @@ impl Playback {
         self.inner.transcoders.current().is_some_and(|now| now.same_as(transcoder))
     }
 
+    // A canceled POST can still own the last slot. Wait for the answer
+    // and cleanup rather than charge a device twice or overbook the slot.
+    pub(super) async fn wait_for_start(&self, who: Who) {
+        let pending: Vec<_> = self
+            .state()
+            .conversions
+            .iter()
+            .filter(|e| e.owner == who)
+            .filter_map(|e| e.conversion.upgrade())
+            .filter(|c| self.current_transcoder(&c.transcoder) && c.ready.borrow().is_none())
+            .map(|c| c.ready.clone())
+            .collect();
+        for mut ready in pending {
+            let _ = ready.wait_for(Option::is_some).await;
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn conversion(
         &self,
@@ -64,9 +82,9 @@ impl Playback {
         copy: &catalog::CopyToPlay,
         method: Method,
         transcoder: Transcoder,
-        requests: Vec<JobRequest>,
+        requests: Arc<Vec<JobRequest>>,
         starting: Option<(usize, i64)>,
-    ) -> Result<Arc<Conversion>, PlayError> {
+    ) -> Result<(Arc<Conversion>, bool), PlayError> {
         let settings = self.settings();
         if method.converts_video() && !settings.convert_video {
             return Err(PlayError::LimitReached { limit: Limit::NoVideoConversion, sessions: Vec::new() });
@@ -77,7 +95,7 @@ impl Playback {
         // An older start may finish locating its input after a restart.
         // It must never invalidate work on the new transcoder.
         if !self.current_transcoder(&transcoder) {
-            return Err(PlayError::Gone);
+            return Err(PlayError::Unavailable(Unplayable::TranscoderDown));
         }
         state.conversions.retain(|e| {
             e.conversion.upgrade().is_some_and(|c| {
@@ -97,7 +115,7 @@ impl Playback {
         // A start offset only primes the encoder. All players get the
         // same VOD timeline and may request any segment on it.
         if scope.is_some()
-            && method.converts_video()
+            && requests.iter().any(|r| r.video.is_some())
             && let Some(c) =
                 state.conversions.iter().filter(|e| e.scope == scope).filter_map(|e| e.conversion.upgrade()).find(|c| {
                     c.work == work
@@ -105,10 +123,15 @@ impl Playback {
                         && c.files == files
                         && c.method == method
                         && !c.remake.failed.load(Ordering::Acquire)
-                        && c.requests == requests
+                        && (c.video() || c.ready.borrow().is_none())
+                        && c.requests.len() == requests.len()
+                        && c.requests.iter().zip(requests.iter()).all(|(a, b)| {
+                            // Status labels can change after a catalog correction.
+                            a == b || (a.label != b.label && *a == JobRequest { label: a.label.clone(), ..b.clone() })
+                        })
                 })
         {
-            return Ok(c);
+            return Ok((c, true));
         }
         if let Some(limits) = limits {
             conversions_limit(&state, who, replaces, method, limits, None)?;
@@ -124,7 +147,7 @@ impl Playback {
             ready,
             remake: Arc::default(),
         });
-        state.conversions.push(Entry { scope, conversion: Arc::downgrade(&conversion) });
+        state.conversions.push(Entry { scope, owner: who, conversion: Arc::downgrade(&conversion) });
         // Finish a POST even if its first caller disappears. Its answer
         // contains the only id with which we can delete the job.
         let worker = conversion.clone();
@@ -133,11 +156,28 @@ impl Playback {
             let result = worker.create(starting).await;
             send.send_replace(Some(result.map(Arc::new)));
         }));
-        Ok(conversion)
+        Ok((conversion, false))
     }
 }
 
 impl Conversion {
+    /// A file that can start a producer. Validate it before changing
+    /// the selection so a bad request cannot evict an active size.
+    pub fn size(&self, index: usize, file: &str) -> Option<u32> {
+        let ready = self.ready.borrow();
+        let job = ready.as_ref()?.as_ref().ok()?.get(index)?;
+        let (k, file) = match file.strip_prefix('v').and_then(|s| s.split_once('-')) {
+            Some((k, file)) => (k.parse::<u32>().ok().filter(|k| *k > 0)?, file),
+            None => (0, file),
+        };
+        let extension = match job.segment_format {
+            transcoder_api::SegmentFormat::Ts => ".ts",
+            transcoder_api::SegmentFormat::Fmp4 if file == "init.mp4" => return Some(k),
+            transcoder_api::SegmentFormat::Fmp4 => ".m4s",
+        };
+        (file.strip_suffix(extension)?.parse::<u32>().ok()? < job.segment_count).then_some(k)
+    }
+
     pub fn lost(&self) -> bool {
         self.remake.lost.load(Ordering::Acquire)
     }
@@ -163,7 +203,10 @@ impl Conversion {
                 // Retire an abandoned start atomically before posting the
                 // remaining parts. A concurrent join keeps it alive.
                 self = match Arc::try_unwrap(self) {
-                    Ok(_) => return Err(Failure::Busy),
+                    Ok(abandoned) => {
+                        abandoned.cleanup().await;
+                        return Err(Failure::Busy);
+                    }
                     Err(still_needed) => still_needed,
                 };
             }
@@ -175,14 +218,19 @@ impl Conversion {
             } else {
                 request
             };
-            let created = self.transcoder.create_job(request).await.map_err(|err| {
-                self.remake.failed.store(true, Ordering::Release);
-                tracing::warn!("the transcoder can't make a stream: {err}");
-                match err {
-                    TranscoderError::Refused { status: 400 | 404 | 500, .. } => Failure::Copy,
-                    _ => Failure::Busy,
+            let created = match self.transcoder.create_job(request).await {
+                Ok(created) => created,
+                Err(err) => {
+                    tracing::warn!(copy = %self.copy, "the transcoder can't make a stream: {err}");
+                    self.remake.failed.store(true, Ordering::Release);
+                    self.cleanup().await;
+                    self.remake.lost.store(true, Ordering::Release);
+                    return Err(match err {
+                        TranscoderError::Refused { status: 400 | 404 | 500, .. } => Failure::Copy,
+                        _ => Failure::Busy,
+                    });
                 }
-            })?;
+            };
             self.remake.jobs.lock().unwrap_or_else(PoisonError::into_inner).push(created.id.clone());
             made[index] = created;
         }
@@ -192,7 +240,16 @@ impl Conversion {
             let parts = self.requests.iter().cloned().zip(&made).map(|(r, c)| Remake::of(r, c)).collect();
             let _ = self.remake.parts.set(parts);
         }
+        if let Ok(abandoned) = Arc::try_unwrap(self) {
+            abandoned.cleanup().await;
+        }
         Ok(made)
+    }
+
+    async fn cleanup(&self) {
+        if let Some((transcoder, jobs)) = self.take_jobs() {
+            end_jobs(&transcoder, &jobs).await;
+        }
     }
 
     pub async fn created(&self) -> Result<Arc<Vec<JobCreated>>, NotStarted> {
@@ -208,6 +265,12 @@ impl Conversion {
     fn take_jobs(&self) -> Option<(Transcoder, Vec<String>)> {
         let jobs = std::mem::take(&mut *self.remake.jobs.lock().unwrap_or_else(PoisonError::into_inner));
         (!jobs.is_empty()).then(|| (self.transcoder.clone(), jobs))
+    }
+
+    pub async fn refused(self: Arc<Self>) {
+        if let Some((transcoder, ids)) = self.release() {
+            let _ = tokio::spawn(async move { end_jobs(&transcoder, &ids).await }).await;
+        }
     }
 
     pub fn release(self: Arc<Self>) -> Option<(Transcoder, Vec<String>)> {

@@ -132,7 +132,12 @@ impl Playback {
             if let Some(access) = access {
                 match self.reaches_else(&access, work, session.copy).await {
                     Ok(None) => {}
-                    Ok(Some(others)) => return Err(NotWithin::Refused(others)),
+                    Ok(Some(others)) => {
+                        if let Some(job) = session.conversion.take() {
+                            job.refused().await;
+                        }
+                        return Err(NotWithin::Refused(others));
+                    }
                     Err(err) => {
                         tracing::warn!(%work, "a session can't be checked against its limits: {err}");
                     }

@@ -131,8 +131,11 @@ impl Playback {
             )
             .and_then(|release| {
                 if let Some(c) = &session.conversion {
-                    if c.lost() || !self.current_transcoder(&c.transcoder) {
-                        return Err(PlayError::Gone);
+                    if !self.current_transcoder(&c.transcoder) {
+                        return Err(PlayError::Unavailable(super::Unplayable::TranscoderDown));
+                    }
+                    if c.lost() || c.remake.failed.load(std::sync::atomic::Ordering::Acquire) {
+                        return Err(PlayError::Unavailable(super::Unplayable::StreamFailed));
                     }
                     if c.video() && !settings.convert_video {
                         return Err(PlayError::LimitReached {
@@ -287,9 +290,8 @@ impl Playback {
                             played.queue_kept = state.queues.take_over(takeover, now, || self.new_id());
                         }
                     }
-                    let keep = request.keep_previous
-                        && (session.synchronized.is_none()
-                            || super::counts::fits_alongside(&state, session.method, conversions));
+                    let keep =
+                        request.keep_previous && super::counts::fits_alongside(&state, &session, replaces, conversions);
                     // Reassign a kept predecessor before ending the try
                     // that holds it, in either map iteration order.
                     let mut replaced = replaced;

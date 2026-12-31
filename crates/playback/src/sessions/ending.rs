@@ -268,7 +268,12 @@ pub(super) fn end(state: &mut State, id: Uuid, now: Duration) -> Option<Ended> {
     }
     let session = state.sessions.get_mut(&id)?;
     state.queues.left(id, now);
-    let jobs = session.conversion.take().and_then(|c| c.release());
+    let jobs = session.conversion.take().and_then(|c| {
+        if std::sync::Arc::strong_count(&c) > 1 {
+            c.leave_size(id);
+        }
+        c.release()
+    });
     Some(Ended { id, profile: session.profile, jobs })
 }
 

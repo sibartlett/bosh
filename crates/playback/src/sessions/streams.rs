@@ -19,6 +19,7 @@ use crate::transcoder::{Transcoder, TranscoderError};
 /// A stream that joins its parts' jobs, as a request for one of its files
 /// finds it.
 struct Joined<'a> {
+    sizes: Option<String>,
     reader: uuid::Uuid,
     transcoder: &'a Transcoder,
     jobs: &'a [String],
@@ -80,17 +81,20 @@ impl Playback {
                 if jobs.is_empty() {
                     return Err(StreamError::Gone);
                 }
-                let joined = Joined { reader, transcoder: &transcoder, jobs: &jobs, remake: &remake };
+                let sizes = self.select_size(reader, file, variants)?;
+                let joined = Joined { sizes, reader, transcoder: &transcoder, jobs: &jobs, remake: &remake };
                 let answer = if let [job] = jobs.as_slice() {
-                    job_file(&transcoder, job, file, reader).await.map(hls)
+                    job_file(&joined, job, file).await.map(hls)
                 } else {
                     self.joined(&joined, variants, file).await
                 };
-                if matches!(answer, Err(StreamError::Gone)) && jobs.len() == 1 {
-                    remake.lost.store(true, Ordering::Release);
-                }
-                if matches!(answer, Err(StreamError::Gone | StreamError::Unavailable(_))) {
+                if matches!(answer, Err(StreamError::Gone)) {
                     remake.failed.store(true, Ordering::Release);
+                    if jobs.len() == 1 {
+                        remake.lost.store(true, Ordering::Release);
+                    } else {
+                        remake.check_lost(&transcoder).await;
+                    }
                 }
                 // A canceled fetch may have waited for another player's
                 // seek. Recheck its own session before sending any bytes.
@@ -154,7 +158,7 @@ impl Playback {
     async fn part_playlist(&self, joined: &Joined<'_>, index: usize, file: &str) -> Result<String, StreamError> {
         let job = joined.jobs.get(index).ok_or(StreamError::NotFound)?;
         let key = (index, file.to_owned());
-        let response = match job_file(joined.transcoder, job, file, joined.reader).await {
+        let response = match job_file(joined, job, file).await {
             Err(StreamError::Gone) => {
                 let kept = joined.remake.playlists.lock().unwrap_or_else(PoisonError::into_inner).get(&key).cloned();
                 match kept {
@@ -175,7 +179,7 @@ impl Playback {
     /// player's playlist names the same files.
     async fn part_file(&self, joined: &Joined<'_>, index: usize, file: &str) -> Result<reqwest::Response, StreamError> {
         let job = joined.jobs.get(index).ok_or(StreamError::NotFound)?;
-        match job_file(joined.transcoder, job, file, joined.reader).await {
+        match job_file(joined, job, file).await {
             Err(StreamError::Gone) => {}
             answer => return answer,
         }
@@ -188,18 +192,33 @@ impl Playback {
         let made = tokio::spawn(request.scope(async move { remake.replace(&transcoder, index, &old).await }))
             .await
             .map_err(|_| StreamError::Gone)??;
-        job_file(joined.transcoder, &made, file, joined.reader).await
+        job_file(joined, &made, file).await
     }
 }
 
 impl Remake {
+    // An external restart can lose every part without changing the URL.
+    // Serialize with replacement so a surviving part still counts.
+    async fn check_lost(&self, transcoder: &Transcoder) {
+        let _exclusive = self.refused.lock().await;
+        let jobs = self.jobs.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        for job in jobs {
+            if !matches!(transcoder.touch_job(&job).await,
+                Err(TranscoderError::Refused { status: 404, code, .. }) if code == "job_not_found")
+            {
+                return;
+            }
+        }
+        self.lost.store(true, Ordering::Release);
+    }
+
     async fn replace(&self, transcoder: &Transcoder, index: usize, old: &str) -> Result<String, StreamError> {
         let Some((request, was)) = self.parts.get().and_then(|parts| parts.get(index)).and_then(Option::as_ref) else {
             return Err(StreamError::Gone);
         };
         // Only one request may remake an expired part at a time.
         let mut refused = self.refused.lock().await;
-        if refused.contains(&index) {
+        if self.lost.load(Ordering::Acquire) || refused.contains(&index) {
             return Err(StreamError::Gone);
         }
         let current =
@@ -213,6 +232,7 @@ impl Remake {
         })?;
         if Made::of(&created) != *was {
             // A different layout cannot satisfy the existing playlists.
+            tracing::warn!(part = index, "a remade part no longer matches its playlist");
             refused.push(index);
         } else if let Some(job) = self.jobs.lock().unwrap_or_else(PoisonError::into_inner).get_mut(index) {
             job.clone_from(&created.id);
@@ -244,19 +264,21 @@ fn hls(response: reqwest::Response) -> StreamAnswer {
 }
 
 /// A file of a job's, from the transcoder.
-async fn job_file(
-    transcoder: &Transcoder,
-    job: &str,
-    file: &str,
-    reader: uuid::Uuid,
-) -> Result<reqwest::Response, StreamError> {
-    match transcoder.job_file(job, file, reader).await {
+async fn job_file(joined: &Joined<'_>, job: &str, file: &str) -> Result<reqwest::Response, StreamError> {
+    match joined.transcoder.job_file(job, file, joined.reader, joined.sizes.as_deref()).await {
         Ok(response) => Ok(response),
         // The transcoder lost the job (a restart): the player asks to play
         // again from where it is.
         Err(TranscoderError::Refused { status: 404, code, .. }) if code == "job_not_found" => Err(StreamError::Gone),
         Err(TranscoderError::Refused { status: 404 | 400, .. }) => Err(StreamError::NotFound),
-        Err(err) => Err(StreamError::Unavailable(err.to_string())),
+        Err(err) => {
+            // A busy slot, a timeout and a seek past the picture are
+            // request errors. Only a failed encoder rules out new joins.
+            if matches!(&err, TranscoderError::Refused { code, .. } if code == "ffmpeg_failed") {
+                joined.remake.failed.store(true, Ordering::Release);
+            }
+            Err(StreamError::Unavailable(err.to_string()))
+        }
     }
 }
 

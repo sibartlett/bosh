@@ -77,6 +77,7 @@ mod playing;
 mod previews;
 mod reading_ahead;
 mod registering;
+mod renditions;
 mod reports;
 mod starting;
 mod streams;
@@ -368,6 +369,7 @@ enum Stream {
 /// The last owner takes the ids, even if a request is still in flight.
 #[derive(Default)]
 struct Remake {
+    sizes: Mutex<renditions::Sizes>,
     jobs: Mutex<Vec<String>>,
     /// A failed delivery prevents new joins. Existing readers can continue.
     failed: std::sync::atomic::AtomicBool,

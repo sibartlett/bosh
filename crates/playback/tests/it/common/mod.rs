@@ -325,7 +325,7 @@ async fn create_job(State(fake): State<Fake>, headers: HeaderMap, Json(request):
     if !fake.allows(&headers) {
         return error(StatusCode::UNAUTHORIZED, "unauthorized");
     }
-    if request.input.contains("broken") {
+    if request.input.contains("broken") || request.input.contains("unencodable") {
         return error(StatusCode::INTERNAL_SERVER_ERROR, "ffmpeg_failed");
     }
     if let Some(gate) = &fake.hold_create {
@@ -380,7 +380,10 @@ async fn job_file(State(fake): State<Fake>, headers: HeaderMap, Path((id, file))
     }
     fake.readers.lock().unwrap().push(headers[transcoder_api::READER_HEADER].to_str().unwrap().to_owned());
     match file.as_str() {
-        "failed.ts" => error(StatusCode::INTERNAL_SERVER_ERROR, "ffmpeg_failed"),
+        "595.ts" => error(StatusCode::GATEWAY_TIMEOUT, "timeout"),
+        "596.ts" => error(StatusCode::SERVICE_UNAVAILABLE, "busy"),
+        "597.ts" => error(StatusCode::INTERNAL_SERVER_ERROR, "no_picture"),
+        "598.ts" => error(StatusCode::INTERNAL_SERVER_ERROR, "ffmpeg_failed"),
         "master.m3u8" => ([("content-type", "application/vnd.apple.mpegurl")], "#EXTM3U\nindex.m3u8\n").into_response(),
         "index.m3u8" => (
             [("content-type", "application/vnd.apple.mpegurl")],

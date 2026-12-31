@@ -265,7 +265,7 @@ async fn a_restarted_transcoder_rejects_the_old_start_and_keeps_the_new_one() {
     s.transcoders.set(Some(Transcoder::connect(url, TOKEN).await.unwrap()));
     let current = p.play_synchronized(sam_on(PHONE), s.request(browser()), b).await.unwrap();
     gate.add_permits(1);
-    assert!(matches!(start.await, Err(PlayError::Gone)));
+    assert!(matches!(start.await, Err(PlayError::Unavailable(_))));
     let retry = p.play_synchronized(sam_on(TV), s.request(browser()), a).await.unwrap();
     assert_eq!(new.jobs.lock().unwrap().len(), 1);
     for player in [&current, &retry] {
@@ -282,11 +282,170 @@ async fn a_failed_fetch_allows_a_fresh_job_without_cutting_off_a_peer() {
     let [a, b] = [TV, PHONE].map(|d| p.reserve_player(GROUP, sam_on(d), s.work, 0));
     let first = p.play_synchronized(sam_on(TV), s.request(browser()), a).await.unwrap();
     let second = p.play_synchronized(sam_on(PHONE), s.request(browser()), b).await.unwrap();
-    assert!(matches!(p.stream(&first.key, "failed.ts").await, Err(StreamError::Unavailable(_))));
+    assert!(matches!(p.stream(&first.key, "598.ts").await, Err(StreamError::Unavailable(_))));
     let retry = p.play_synchronized(sam_on(TV), s.request(browser()), a).await.unwrap();
     assert_eq!(fake.jobs.lock().unwrap().len(), 2);
     assert_eq!(s.body(&second, "7.ts").await.unwrap(), "segment 7.ts");
     assert_eq!(s.body(&retry, "9.ts").await.unwrap(), "segment 9.ts");
     p.end_all().await;
     assert!(fake.running.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn readers_at_different_sizes_pay_per_producer_and_rejoin_at_capacity() {
+    let fake = Fake::new(TOKEN);
+    let s = setup(Some(fake.clone())).await;
+    let p = &s.playback;
+    capacity(p, 2).await;
+    let play = async |device| {
+        let who = sam_on(device);
+        let ticket = p.reserve_player(GROUP, who, s.work, 0);
+        start_player(p, who, &s.request(browser()), ticket).await
+    };
+    let a = play(TV).await;
+    let b = play(PHONE).await;
+    s.body(&a, "0.ts").await.unwrap();
+    s.body(&b, "v1-0.ts").await.unwrap();
+    assert_eq!(p.conversions_now(), (2, 2));
+    assert!(p.frees_a_conversion(b.session, Limit::VideoConversions));
+    capacity(p, 1).await;
+    let c = play(LAPTOP).await;
+    assert_eq!(s.body(&c, "v1-1.ts").await.unwrap(), "segment v1-1.ts");
+    p.discard(SAM, b.session).await;
+    assert_eq!(p.conversions_now(), (2, 2));
+    p.discard(SAM, c.session).await;
+    assert_eq!(p.conversions_now(), (1, 1));
+    assert_eq!(s.body(&a, "1.ts").await.unwrap(), "segment 1.ts");
+    assert_eq!(fake.jobs.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_reader_error_does_not_poison_a_working_conversion() {
+    let fake = Fake { max_jobs: 1, ..Fake::new(TOKEN) };
+    let s = setup(Some(fake.clone())).await;
+    let p = &s.playback;
+    for device in RECEIVERS {
+        let who = sam_on(device);
+        let ticket = p.reserve_player(GROUP, who, s.work, 0);
+        let a = start_player(p, who, &s.request(browser()), ticket).await;
+        assert_eq!(s.body(&a, "1.ts").await.unwrap(), "segment 1.ts");
+        for file in ["595.ts", "596.ts", "597.ts"] {
+            assert!(matches!(p.stream(&a.key, file).await, Err(StreamError::Unavailable(_))));
+        }
+    }
+    assert_eq!(fake.jobs.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn missing_fmp4_parts_only_release_capacity_after_all_are_gone() {
+    let fake = Fake { max_jobs: 1, ..Fake::new(TOKEN) };
+    let s = two_parts(&fake).await;
+    let p = &s.playback;
+    let mut profile = browser();
+    profile.hls.as_mut().unwrap().segments = vec![Segments::Fmp4];
+    let play = async |device| {
+        let who = sam_on(device);
+        let ticket = p.reserve_player(GROUP, who, s.work, 0);
+        start_player(p, who, &s.request(profile.clone()), ticket).await
+    };
+    let a = play(TV).await;
+    let b = play(PHONE).await;
+    fake.running.lock().unwrap().retain(|id| id != "job1");
+    assert!(matches!(p.stream(&a.key, "p1-0.m4s").await, Err(StreamError::Gone)));
+    assert_eq!(p.conversions_now(), (1, 1));
+    assert_eq!(s.body(&b, "p2-0.m4s").await.unwrap(), "segment 0.m4s");
+    fake.running.lock().unwrap().clear();
+    assert!(matches!(p.stream(&b.key, "p2-1.m4s").await, Err(StreamError::Gone)));
+    assert_eq!(p.conversions_now(), (0, 0));
+    let c = play(LAPTOP).await;
+    assert_eq!(s.body(&c, "p2-0.m4s").await.unwrap(), "segment 0.m4s");
+}
+
+#[tokio::test]
+async fn matching_copy_requests_share_only_when_the_transcoder_encodes_video() {
+    for encode in [true, false] {
+        let fake = Fake { max_jobs: if encode { 1 } else { 2 }, ..Fake::new(TOKEN) };
+        *fake.copies_converted.lock().unwrap() = encode;
+        let s = setup(Some(fake.clone())).await;
+        let p = &s.playback;
+        let play = async |device| {
+            let who = sam_on(device);
+            let ticket = p.reserve_player(GROUP, who, s.work, 0);
+            let mut profile = plays_it_all();
+            profile.containers.clear();
+            let player = start_player(p, who, &s.request(profile), ticket).await;
+            assert_eq!(player.method, Method::Remux);
+            s.body(&player, "0.ts").await.unwrap();
+        };
+        tokio::join!(play(TV), play(PHONE));
+        assert_eq!(p.conversions_now(), if encode { (1, 1) } else { (2, 0) });
+        assert_eq!(fake.jobs.lock().unwrap().len(), if encode { 1 } else { 2 });
+    }
+}
+
+#[tokio::test]
+async fn an_unexpected_encode_can_fall_back_to_a_direct_copy() {
+    let fake = Fake::new(TOKEN);
+    *fake.copies_converted.lock().unwrap() = true;
+    let s = setup(Some(fake.clone())).await;
+    let older = s.older_mp4().await;
+    s.playback.change_settings(|settings| settings.convert_video = false).await.unwrap();
+    let mut profile = plays_it_all();
+    profile.containers = vec!["mp4".into()];
+    let played = s.play(sam_on(TV), profile).await.unwrap();
+    assert_eq!((played.method, played.copy), (Method::Direct, older));
+    assert!(fake.running.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_canceled_start_at_capacity_can_be_replaced_by_its_device() {
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    let fake = Fake { hold_create: Some(gate.clone()), max_jobs: 1, ..Fake::new(TOKEN) };
+    let s = setup(Some(fake.clone())).await;
+    let p = &s.playback;
+    let mut old = Box::pin(s.play(sam_on(TV), browser()));
+    tokio::select! {
+        _ = &mut old => panic!("creation is blocked"),
+        _ = async {while p.conversions_now()==(0,0){tokio::task::yield_now().await;}} => {}
+    }
+    drop(old);
+    let mut next = Box::pin(s.play(sam_on(TV), one_size()));
+    assert!(tokio::time::timeout(Duration::from_millis(50), &mut next).await.is_err());
+    gate.add_permits(2);
+    let new = next.await.unwrap();
+    assert_eq!(s.body(&new, "0.ts").await.unwrap(), "segment 0.ts");
+    assert_eq!(fake.running.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_failed_shared_start_releases_the_slot_before_both_try_another_copy() {
+    let fake = Fake { max_jobs: 1, ..Fake::new(TOKEN) };
+    let s = setup_files(Some(fake.clone()), &["Heat (1995) - unencodable.mkv"], &[]).await;
+    let older = s.older_mp4().await;
+    let p = &s.playback;
+    let play = async |device| {
+        let who = sam_on(device);
+        let ticket = p.reserve_player(GROUP, who, s.work, 0);
+        let player = start_player(p, who, &s.request(browser()), ticket).await;
+        assert_eq!(player.copy, older);
+        assert_eq!(s.body(&player, "0.ts").await.unwrap(), "segment 0.ts");
+    };
+    tokio::join!(play(TV), play(PHONE));
+    assert_eq!(fake.jobs.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_retry_at_capacity_preserves_the_original_until_the_switch_is_confirmed() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let p = &s.playback;
+    capacity(p, 2).await;
+    let who = sam_on(TV);
+    let original = s.play(who, browser()).await.unwrap();
+    let ticket = p.reserve_player(GROUP, who, s.work, 0);
+    let first = p.play_synchronized(who, s.request(one_size()), ticket).await.unwrap();
+    let retry = p.play_synchronized(who, s.request(browser()), ticket).await.unwrap();
+    assert!(p.stream(&first.key, "0.ts").await.is_err());
+    assert_eq!(s.body(&original, "2.ts").await.unwrap(), "segment 2.ts");
+    assert_eq!(s.body(&retry, "0.ts").await.unwrap(), "segment 0.ts");
+    assert_eq!(p.conversions_now(), (2, 2));
 }
