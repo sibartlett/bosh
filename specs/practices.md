@@ -353,7 +353,9 @@ Checked by hand, in two tiers:
   Nextest runs the binaries listed by the build step without rebuilding
   them. Windows keeps builds and temporary files on a Dev
   Drive, which the virus scanner doesn't hold up; when one can't be set up,
-  the job warns and goes on in an ordinary folder. On Linux the tests'
+  the job warns and goes on in an ordinary folder. Its tests run on two
+  runners for each architecture, as it compiles all of Bosh's crates each
+  time: `api`, `jellyfin` and `bosh` on one, the server's other crates on the other. On Linux the tests'
   temporary files are kept in memory.
 - CI and `bun scripts/check.mjs` give the tests a new temporary
   folder for each run (`BOSH_TEST_DB_DIR`, a full path). A test that needs an
@@ -364,7 +366,7 @@ Checked by hand, in two tiers:
 - Clippy, the sign-in provider tests and the Linux and macOS server
   tests use mr boxington (`mbx`) to cache Cargo's `target/` and registry.
   Windows server tests use Cargo and `rust-cache` to reuse dependencies
-  separately for each architecture. Only pushes to `main` save these
+  separately for each architecture and half of the crates. Only pushes to `main` save these
   caches. Pull requests and manual runs can restore them.
   A cache that can't be fetched is a warning, and the job builds without it.
   `mbx` itself is fetched first, with a warning for each try that fails, and
