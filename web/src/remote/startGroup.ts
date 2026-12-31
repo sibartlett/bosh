@@ -136,7 +136,9 @@ async function launch(
       throw error;
     }
     const { id } = created;
-    owner.bind(id);
+    // A later Watch may reuse the selection. It must never inherit a
+    // live session still waiting for confirmation when the user left.
+    if (!play.channel) owner.bind(id);
     const stop = () => control(client, id, { action: "stop" }).catch(() => {});
     // A 201 only means preparation. A replacing member can be absent
     // until handoff, and a paused slot can be listed before it is ready.
@@ -190,7 +192,10 @@ async function launch(
         if (!owner.latest()) return;
         if (!staged?.(id)) {
           if (queued && lost) break;
-          if (queued && ((paused && !beforeSend) || members.every((target) => hasJoined(live, target)))) return live;
+          if (queued && ((paused && !beforeSend) || members.every((target) => hasJoined(live, target)))) {
+            if (play.channel) owner.bind(id);
+            return live;
+          }
         }
       } else if (found) break;
       await new Promise((resolve) => setTimeout(resolve, 500));

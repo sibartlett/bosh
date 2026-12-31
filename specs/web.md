@@ -2111,12 +2111,15 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   either end. The small player names the group. Stop ends playback on
   every member. Keep the player open until the server sends Stop.
   Leaving during startup cancels that request even if the session
-  arrives later. Announce shared controls after the server accepts them
+  arrives later. A second Watch can reuse a confirmed group. An older
+  channel's late plan must not take over the new address.
+  Announce shared controls after the server accepts them
   and show a refusal in the player. A refused selection
   never sends separate plays. An explicit Watch here stays local.
   If the stream ends or a browser can no longer play it, that browser
   shows that the channel stopped and offers **The guide**. It never
-  tunes the channel on its own. Channel keys do nothing on this card.
+  tunes the channel on its own. Channel keys do nothing on this card
+  and G opens the full guide.
   Keep channels out of a movie's Join menu.
 - **Casting a channel** ([casting.md](casting.md#live-tv)): Watch goes
   where Play goes, with a ▾ for just this time (or plays here, and says so

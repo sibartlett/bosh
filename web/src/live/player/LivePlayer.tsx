@@ -158,6 +158,7 @@ export default function LivePlayer(props: {
   // ---- The session: asked for, and stopped on purpose as it goes ----
   useEffect(() => {
     if (stopped) {
+      setPanel(null);
       setCard({ kind: "ended", ended: { reason: "gone" } });
       return;
     }
@@ -750,7 +751,7 @@ export default function LivePlayer(props: {
       arrowleft: () => goBehind(behindNow() + STEP_MS),
       arrowright: () => isBehind && goBehind(behindNow() - STEP_MS),
       e: toLive,
-      g: () => (panel === "guide" ? closeGuide() : setPanel("guide")),
+      g: () => (stopped ? props.onGuide() : panel === "guide" ? closeGuide() : setPanel("guide")),
       r: () => canRecord && !panel && setRecording((open) => !open),
       m: toggleMute,
       f: toggleFullScreen,

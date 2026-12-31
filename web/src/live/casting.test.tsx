@@ -30,6 +30,7 @@ import {
 import { editFocused } from "../ui/testing";
 import { DROPPED_WITHIN_MS, forgetCastStops, noteCastStopped } from "./cast";
 import { playHls } from "./player/stream";
+import { groupDevices, sessionStart, livePlan, preparingGroup, playingGroup } from "./testing";
 import { LIST_WITHIN_MS } from "../player/layer";
 
 vi.mock("./player/synchronized", () => ({
@@ -2753,14 +2754,6 @@ test("where a channel plays, a device's name written right to left has its own d
   expect(leftToRight(document.querySelector(".p-mini-bar")!)).toEqual([]);
 });
 
-const groupDevices = {
-  "GET /api/v1/playback/groups": () => ({
-    status: 200,
-    body: { groups: [], devices: ["a", "b"].map((id) => ({ id, name: id, available: true, synchronized: true })) },
-  }),
-};
-const sessionStart = "POST /api/v1/playback/synchronized-sessions";
-
 test("choosing a group while watching sends one channel request and keeps the picture on refusal", async () => {
   vi.mocked(playHls).mockClear();
   const sockets = remoteSockets();
@@ -2786,14 +2779,7 @@ test.each([true, false])(
   "Watch sends one group request, shared controls respect the live point (at live: %s)",
   async (atLive) => {
     const sockets = remoteSockets();
-    const session = {
-      id: "together",
-      work: "ch101",
-      position_ms: 11500,
-      mode: "play",
-      members: ["a", "b"].map((target) => ({ target, status: "in_sync", confirmed: true })),
-      live: { name: "Seven", start_ms: 0, edge_ms: atLive ? 12000 : 25000 },
-    };
+    const session = playingGroup(atLive);
     let started = false;
     const sent = signedIn({
       ...groupDevices,
@@ -2858,50 +2844,17 @@ test("a refused group Watch offers a way back to the guide without starting here
   expect(sent.some((r) => r.route.endsWith("/watch") || r.route === "POST /api/v1/cast/channel")).toBe(false);
 });
 
-test.each(["full", "mini", "expanded", "guide"])(
+test.each(["full", "mini", "expanded", "guide", "band"])(
   "a %s group receiver stays in its session until stopped or unavailable",
   async (size) => {
     const sockets = remoteSockets();
     const sent = signedIn({
       ...watches(101),
-      [sessionStart + "/group"]: () => ({ status: 409, body: { code: "conflict", message: "Change refused." } }),
-      "GET /api/v1/playback/synchronized-sessions": () => ({
-        status: 200,
-        body: [
-          {
-            id: "group",
-            work: "ch101",
-            saved_group: { name: "Match day" },
-            members: ["a", "b"].map((target) => ({ target, status: "waiting" })),
-            live: { name: "Seven", start_ms: 0, edge_ms: 5000 },
-            mode: "prepare",
-          },
-        ],
-      }),
-      "GET /api/v1/time": () => ({ status: 200, body: { at_ms: Math.round(performance.now()) + 1000 } }),
+      ...preparingGroup,
     });
     start("/live");
     const socket = await connected(sockets, []);
-    const plan = {
-      session: "group",
-      ticket: "private",
-      revision: 1,
-      mode: "prepare",
-      at_ms: 1000,
-      position_ms: 5000,
-      rate_per_mille: 1000,
-      status: "waiting",
-      live: {
-        channel: "ch101",
-        name: "Seven",
-        playback: "session",
-        stream: "/live/streams/sample/",
-        origin_ms: 0,
-        first: 0,
-        start_ms: 0,
-        edge_ms: 5000,
-      },
-    };
+    const plan = livePlan;
     act(() => socket.say({ type: "sync", plan }));
     await waitFor(() => expect(at.current).toBe("/live/watch/ch101"));
     const stop = await screen.findByRole("button", { name: "Stop Seven on Match day" });
@@ -2916,7 +2869,10 @@ test.each(["full", "mini", "expanded", "guide"])(
     await userEvent.click(down);
     await screen.findByText("Change refused.");
     expect(sent.filter((r) => r.route === sessionStart + "/group").at(-1)?.body).toEqual({ action: "previous" });
-    if (size !== "full") {
+    if (size === "band") {
+      await userEvent.keyboard("g");
+      await screen.findByRole("heading", { name: "Guide" });
+    } else if (size !== "full") {
       await userEvent.keyboard("{Escape}");
       await waitFor(() => expect(at.current).toBe("/live"));
       if (size === "expanded" || size === "guide") {
@@ -2938,7 +2894,8 @@ test.each(["full", "mini", "expanded", "guide"])(
     expect(at.current).toBe("/live/watch/ch101");
     const back = screen.getByRole("button", { name: "The guide" });
     expect(document.activeElement).toBe(back);
-    await userEvent.click(back);
+    if (size === "band") await userEvent.keyboard("g");
+    else await userEvent.click(back);
     await waitFor(() => expect(at.current).toBe("/live"));
     expect(sent.some((r) => r.route.endsWith("/watch"))).toBe(false);
   },
@@ -2985,4 +2942,53 @@ test.each([false, true])("leaving a cold tune retires only that session with a s
   await tuning.answer({ status: 201, body: { id: "late", members: [] } });
   await waitFor(() => expect(sent.find((r) => r.route === sessionStart + "/late")?.body).toEqual({ action: "stop" }));
   expect(at.current).toBe(again ? "/live/watch/ch102" : "/live");
+});
+
+test.each(["plan", "list"])("Back and a second Watch survive the first start’s late %s", async (late) => {
+  const sockets = remoteSockets();
+  const first = starting();
+  const next = starting();
+  let attempts = 0;
+  const created = { status: 201, body: { id: "late", members: [] } };
+  const sent = signedIn({
+    ...groupDevices,
+    ...watches(101),
+    [sessionStart]: async () => (++attempts === 1 ? (late === "plan" ? first.handler() : created) : next.handler()),
+    [sessionStart + "/late"]: () => ({ status: 204 }),
+    "GET /api/v1/playback/synchronized-sessions": () =>
+      late === "list" && attempts === 1 ? first.handler() : Promise.resolve({ status: 200, body: [] }),
+    "GET /api/v1/time": () => ({ status: 200, body: { at_ms: Math.round(performance.now()) + 1000 } }),
+  });
+  start("/live");
+  const socket = await connected(sockets, [kitchen, mac]);
+  act(() => chooseGroup({ once: true, members: ["a", "b"] }));
+  await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven on 2 devices" }));
+  await waitFor(() => expect(attempts).toBe(1));
+  if (late === "list")
+    await waitFor(() =>
+      expect(
+        sent
+          .slice(sent.findIndex((r) => r.route === sessionStart))
+          .some((r) => r.route === "GET /api/v1/playback/synchronized-sessions"),
+      ).toBe(true),
+    );
+  act(() => at.navigate("/live"));
+  await userEvent.click(await screen.findByRole("link", { name: "Watch 102 Nine on 2 devices" }));
+  await waitFor(() => expect(attempts).toBe(2));
+  if (late === "plan") {
+    act(() => socket.say({ type: "sync", plan: { ...livePlan, session: "late" } }));
+    await first.answer(created);
+  } else await first.answer({ status: 200, body: [] });
+  await waitFor(() => expect(sent.find((r) => r.route === sessionStart + "/late")?.body).toEqual({ action: "stop" }));
+  if (late === "plan")
+    act(() =>
+      socket.say({
+        type: "sync",
+        plan: { ...livePlan, session: "late", revision: 2, ticket: null, live: null, mode: "stop" },
+      }),
+    );
+  await next.answer({ status: 409, body: { code: "no_connection_free", message: "No connection is free." } });
+  await screen.findByText("No connection is free.");
+  expect(at.current).toBe("/live/watch/ch102");
+  expect(sent.some((r) => r.route.endsWith("/watch"))).toBe(false);
 });
