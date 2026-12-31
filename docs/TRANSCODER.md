@@ -1069,7 +1069,7 @@ Apple's players take HEVC, HDR and Dolby Vision this way, and not in MPEG-TS.
   Vision remux, with the configuration record the stream has once edited)
   are written to `init.mp4` in the job's folder. Players fetch it once and
   decode every segment with it, so every later process must write the same,
-  byte for byte but for two things:
+  byte for byte but for three things:
   - The bitrates FFmpeg notes down for copied tracks, which it guesses from
     the packets it has read. No player decodes by them.
   - How long the picture is decoded before it is shown (its edit list), which
@@ -1081,12 +1081,13 @@ Apple's players take HEVC, HDR and Dolby Vision this way, and not in MPEG-TS.
 
   A process that writes another init fails, and `init.mp4` stays as it was;
   failing twice at the same segment returns the error. Processes started
+  - How long the tracks' media headers (`mdhd`) are. FFmpeg writes a longer one
+    past 2³¹ of a track's units: 3½ minutes in at 10,000,000 a second. Its
+    timescale and language must be the same.
   anywhere with the same encoder and settings write the same init.
   `-movie_timescale 1000` is part of that: FFmpeg 9 otherwise counts the
   film's length in a unit so fine that processes late in a film write longer
-  boxes than those before. A copied track's own unit still can: at
-  10,000,000 a second, a process that starts more than 3½ minutes in writes
-  another init than one before that, and fails.
+  boxes than those before.
 - **An end that wasn't known.** Where a track ends is known before the job is
   made ([Where a film ends](#where-a-film-ends)), but for addresses and files
   whose packets say something else. Then a process finds out:
