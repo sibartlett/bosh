@@ -1299,7 +1299,12 @@ impl Unread {
     /// The read error that cut short an FFmpeg run, where its `log` says one
     /// did ([`read_error`]).
     pub fn in_log(log: &str) -> Option<Self> {
-        read_error(log).map(|error| Self(format!("the file couldn't be read to its end: {error}")))
+        read_error(log).map(|error| Self::to_its_end(&error))
+    }
+
+    /// `error` cut short a read of the file.
+    pub fn to_its_end(error: &dyn std::fmt::Display) -> Self {
+        Self(format!("the file couldn't be read to its end: {error}"))
     }
 
     /// What cut short an FFmpeg run over a whole file, as its `log` says:

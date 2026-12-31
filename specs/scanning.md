@@ -1276,7 +1276,8 @@ its first episode.
 - **What's made**: for each video file, a thumbnail every 2 to 10
   seconds (the length divided by 360, kept to that range, in whole
   seconds: about 360 for an hour or less, more often for a short one, and
-  one every 10 seconds past an hour, 720 for two hours), 320 pixels
+  one every 10 seconds past an hour, 720 for two hours), to the video's
+  end, 320 pixels
   wide with the height from the picture's shape (rounded to even, the
   pixels' aspect applied), 10 by 10 to a JPEG sheet at FFmpeg's quality 7,
   HDR and Dolby Vision tone-mapped as playback's picture is. The
@@ -1288,6 +1289,14 @@ its first episode.
   with the set's interval, size, count and the transcoder's
   `trickplay_version`. A newer version makes them again, in quiet hours,
   what's likely to be watched first ([the order](#the-order)).
+- **What's read**: of an MKV or WebM file, only the keyframes shown, found
+  through its index (the Cues). Of any other file, and of an MKV one whose
+  index or video doesn't allow it, the whole
+  ([TRANSCODER.md](../docs/TRANSCODER.md#media) says when). Measured on
+  2026-12-31 on two 1080p MKV films of two hours, 1.1 GB each, already in
+  the system's memory, decoded in software: 0.5 s instead of 11 s for
+  H.264, and 0.5 s instead of 8 s for HEVC. A disk or share was not
+  measured.
 - **One width** for every client: 320 is what Jellyfin's apps and the web
   player show, and a second width would double the space for little.
 - **Space**: about 5.5 to 6.5 KB a thumbnail, so a full sheet is about

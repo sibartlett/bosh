@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // From Pley's apps/transcoder/src/background.rs (https://github.com/pley-media-server/pley, commit
-// 3eb451cce; the automatic preset's rework from commit b1699ddf1, #301), Copyright (c) 2026 the Pley
-// authors.
+// 3eb451cce; the automatic preset's rework from commit b1699ddf1, #301; a run fed its input from
+// commit 81378f263, #630), Copyright (c) 2026 the Pley authors.
 //! Background work keeps out of the way of playbacks and transcodes.
 //!
 //! Seek previews, audio fingerprints, the key frames of credits, keyframe
@@ -36,9 +36,9 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt};
-use tokio::process::{Child, Command};
-use tokio::sync::watch;
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWriteExt};
+use tokio::process::{Child, ChildStdin, Command};
+use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
 use crate::error::{ApiError, ApiResult};
@@ -179,7 +179,6 @@ impl Background {
     }
 
     /// Whether background work must wait now.
-    #[cfg(test)]
     pub fn held(&self) -> bool {
         self.held_until().is_some()
     }
@@ -279,16 +278,47 @@ impl Background {
     /// `timeout`.
     pub async fn run_reading(
         &self,
+        cmd: Command,
+        timeout: Duration,
+        line: impl FnMut(&str),
+    ) -> ApiResult<(ExitStatus, String)> {
+        self.run_with(cmd, timeout, None, line).await
+    }
+
+    /// [`Background::run_reading`] with `input` written to the process's
+    /// standard input as it comes, which is closed once `input` ends. A paused
+    /// process holds its input up, and the sender with it once the channel is
+    /// full.
+    pub async fn run_fed(
+        &self,
+        cmd: Command,
+        timeout: Duration,
+        input: mpsc::Receiver<Vec<u8>>,
+        line: impl FnMut(&str),
+    ) -> ApiResult<(ExitStatus, String)> {
+        self.run_with(cmd, timeout, Some(input), line).await
+    }
+
+    async fn run_with(
+        &self,
         mut cmd: Command,
         timeout: Duration,
+        input: Option<mpsc::Receiver<Vec<u8>>>,
         mut line: impl FnMut(&str),
     ) -> ApiResult<(ExitStatus, String)> {
         self.wait().await;
-        cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        // Whoever reads its input waits while background work must.
+        let fed = input.is_some();
+        let stdin = if fed { Stdio::piped() } else { Stdio::null() };
+        cmd.stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped());
+        // Dropped after the process: a run let go of midway is killed before
+        // its input ends, which it would take for the end of the film.
+        let mut stdin;
         let mut child = cmd.spawn().map_err(|e| ApiError::Internal(anyhow::anyhow!("failed to start ffmpeg: {e}")))?;
         let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
             return Err(ApiError::Internal(anyhow::anyhow!("ffmpeg pipes unavailable")));
         };
+        stdin = child.stdin.take();
         let lines = async move {
             // A line longer than that isn't progress: it's passed over.
             let mut lines = tokio::io::BufReader::new(stdout).lines();
@@ -298,8 +328,20 @@ impl Background {
                 }
             }
         };
-        let (status, (), stderr) =
-            tokio::join!(self.supervise(&mut child, timeout), lines, read_end(stderr, LOG_AT_MOST));
+        // The input may be waited for long after the process has ended.
+        let (running, ended) = tokio::sync::oneshot::channel::<()>();
+        let supervised = async {
+            let status = self.supervise_with(&mut child, timeout, fed).await;
+            drop(running);
+            status
+        };
+        let feed = async {
+            tokio::select! {
+                () = feed(&mut stdin, input) => {}
+                _ = ended => {}
+            }
+        };
+        let (status, (), stderr, ()) = tokio::join!(supervised, lines, read_end(stderr, LOG_AT_MOST), feed);
         Ok((status?, String::from_utf8_lossy(&stderr?).trim().to_owned()))
     }
 
@@ -307,7 +349,13 @@ impl Background {
     /// starts, a transcode runs or a player's subtitles are read; it is
     /// stopped once it has run for `timeout`, paused time not counted.
     pub async fn supervise(&self, child: &mut Child, timeout: Duration) -> ApiResult<ExitStatus> {
-        match self.ended(child, timeout, &Waiting::default()).await {
+        self.supervise_with(child, timeout, false).await
+    }
+
+    /// [`Background::supervise`] of a process that may be `fed` by one that
+    /// waits while background work must.
+    async fn supervise_with(&self, child: &mut Child, timeout: Duration, fed: bool) -> ApiResult<ExitStatus> {
+        match self.ended_with(child, timeout, &Waiting::default(), fed).await {
             Ok(Some(status)) => Ok(status),
             Ok(None) => {
                 let _ = child.start_kill();
@@ -327,6 +375,19 @@ impl Background {
         timeout: Duration,
         waiting: &Waiting,
     ) -> std::io::Result<Option<ExitStatus>> {
+        self.ended_with(child, timeout, waiting, false).await
+    }
+
+    /// [`Background::ended`], where a process that is `fed` stands still for
+    /// lack of input while background work must wait: that time doesn't count
+    /// either, even where the process itself can't be paused (macOS).
+    async fn ended_with(
+        &self,
+        child: &mut Child,
+        timeout: Duration,
+        waiting: &Waiting,
+        fed: bool,
+    ) -> std::io::Result<Option<ExitStatus>> {
         let mut changed = self.changed.subscribe();
         changed.mark_unchanged();
         let mut waits = waiting.changes();
@@ -339,6 +400,7 @@ impl Background {
                 let what = if paused.on { "paused: playback comes first" } else { "resumed" };
                 tracing::debug!("background process {} {what}", child.id().unwrap_or_default());
             }
+            let stands = paused.on || fed && until.is_some();
             let since = Instant::now();
             tokio::select! {
                 status = child.wait() => {
@@ -349,9 +411,9 @@ impl Background {
                 _ = changed.changed() => {}
                 Ok(()) = waits.changed() => {}
                 () = tokio::time::sleep_until(until.unwrap_or(since)), if until.is_some() => {}
-                () = tokio::time::sleep(left), if !paused.on => return Ok(None),
+                () = tokio::time::sleep(left), if !stands => return Ok(None),
             }
-            if !paused.on {
+            if !stands {
                 left = left.saturating_sub(since.elapsed());
             }
         }
@@ -436,6 +498,18 @@ impl Drop for Paused<'_> {
         // process (`kill_on_drop`): no resuming needed.
         self.set(false);
     }
+}
+
+/// Writes what comes from `input` to `stdin` until either ends (the
+/// process exited), then closes it.
+async fn feed(stdin: &mut Option<ChildStdin>, input: Option<mpsc::Receiver<Vec<u8>>>) {
+    let Some(mut input) = input else { return };
+    while let (Some(pipe), Some(piece)) = (stdin.as_mut(), input.recv().await) {
+        if pipe.write_all(&piece).await.is_err() {
+            break;
+        }
+    }
+    *stdin = None;
 }
 
 async fn read_all(mut pipe: impl AsyncRead + Unpin) -> Vec<u8> {
@@ -598,6 +672,74 @@ mod tests {
         let started = Instant::now();
         bg.wait().await;
         assert_eq!(started.elapsed().as_secs(), MAX_HOLD.as_secs());
+    }
+
+    /// A run is over when its process is, or its time: whoever reads its
+    /// input may be held up for long (a share that no longer answers).
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_run_doesnt_outlast_its_process_for_more_input() {
+        let bg = Background::new();
+        for (seconds, limit) in [("0", Duration::from_secs(60)), ("60", Duration::from_millis(100))] {
+            let mut sleep = Command::new("sleep");
+            sleep.arg(seconds).kill_on_drop(true);
+            let (_reader, input) = mpsc::channel(1);
+            let run = bg.run_fed(sleep, limit, input, |_| {});
+            let ran = tokio::time::timeout(Duration::from_secs(30), run).await.expect("over");
+            assert_eq!(ran.is_ok(), seconds == "0", "{ran:?}");
+        }
+    }
+
+    /// The time a run's input waits for a playback or a transcode doesn't
+    /// count against its limit, even where the run can't be paused (macOS).
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_run_isnt_out_of_time_while_its_input_waits() {
+        let bg = Background::new();
+        let (reader, input) = mpsc::channel(1);
+        let mut cat = Command::new("cat");
+        cat.kill_on_drop(true);
+        let run = tokio::spawn({
+            let bg = bg.clone();
+            async move {
+                let mut lines = Vec::new();
+                bg.run_fed(cat, Duration::from_secs(2), input, |line| lines.push(line.to_owned())).await.map(|_| lines)
+            }
+        });
+        reader.send(b"before\n".to_vec()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        bg.hold(Duration::from_secs(4));
+        bg.wait().await;
+        assert!(reader.send(b"after\n".to_vec()).await.is_ok(), "the run is over");
+        drop(reader);
+        assert_eq!(run.await.unwrap().expect("it had time left"), ["before", "after"]);
+    }
+
+    /// A run let go of midway is killed before its input ends: FFmpeg would
+    /// take that for the end of the film, and fill the sheets after it.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_run_let_go_of_never_sees_its_input_end() {
+        let bg = Background::new();
+        let dir = tempfile::tempdir().unwrap();
+        let (started, ended) = (dir.path().join("started"), dir.path().join("ended"));
+        for _ in 0..20 {
+            let mut shell = Command::new("sh");
+            let script = format!("read line; : > '{}'; cat > /dev/null; : > '{}'", started.display(), ended.display());
+            shell.args(["-c", &script]).kill_on_drop(true);
+            let (reader, input) = mpsc::channel(1);
+            reader.send(b"a line\n".to_vec()).await.unwrap();
+            let run = tokio::spawn({
+                let bg = bg.clone();
+                async move { bg.run_fed(shell, Duration::from_secs(60), input, |_| {}).await }
+            });
+            crate::testing::eventually(|| started.is_file()).await;
+            run.abort();
+            assert!(run.await.unwrap_err().is_cancelled());
+            std::fs::remove_file(&started).unwrap();
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(!ended.exists());
     }
 
     /// A process that prints numbers as fast as its pipe takes them, for long.

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // From Pley's apps/transcoder/src/matroska.rs (https://github.com/pley-media-server/pley, commit
-// 58a033afd), Copyright (c) 2026 the Pley authors.
+// 58a033afd; seek previews from commit 81378f263, #630), Copyright (c) 2026 the Pley authors.
 //! Matroska/WebM files read through their index, the Cues element, never
 //! cluster by cluster:
 //!
@@ -11,19 +11,22 @@
 //!   blocks are read, a few hundred kilobytes (tens of megabytes for a
 //!   Blu-ray's pictures), where extracting the tracks with FFmpeg reads the
 //!   whole file (minutes for a big film on a network share). Pictures come
-//!   from around where the player is first.
+//!   from around where the player is first;
+//! - the video's keyframes shown in seek previews: a few hundred blocks, a
+//!   few hundred megabytes at most, where FFmpeg reads the whole file.
 //!
 //! Only the segment's metadata elements are read otherwise (seek head, info,
 //! tracks, cues, tags), so this takes milliseconds to a second.
 
 use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use transcoder_api::{MediaInfo, StreamKind};
 
+use crate::mks;
 use crate::prefetch::ContainerIndex;
 use crate::source::Source;
 use crate::webvtt::TextCodec;
@@ -68,6 +71,9 @@ const SIMPLE_BLOCK: u32 = 0xA3;
 const BLOCK_GROUP: u32 = 0xA0;
 const BLOCK: u32 = 0xA1;
 const BLOCK_DURATION: u32 = 0x9B;
+const REFERENCE_BLOCK: u32 = 0xFB;
+/// The flag of a SimpleBlock that is a keyframe.
+const KEYFRAME: u8 = 0x80;
 const TAGS: u32 = 0x1254_C367;
 const TAG: u32 = 0x7373;
 const TARGETS: u32 = 0x63C0;
@@ -488,7 +494,7 @@ impl Budget {
             }
         }
         self.bytes.store(0, Ordering::Relaxed);
-        Err("the subtitles take more memory than a read through the cues may".into())
+        Err("the blocks take more memory than a read through the cues may".into())
     }
 
     /// Gives back memory no longer held.
@@ -550,6 +556,8 @@ pub struct TextBlock {
 /// A track's entry in the Tracks element, its data where the element is.
 #[derive(Debug, Default)]
 struct Track<'a> {
+    /// The entry's data, as it is in the file.
+    entry: &'a [u8],
     number: u64,
     uid: u64,
     kind: u64,
@@ -699,7 +707,7 @@ fn picture_codec(codec_id: &[u8]) -> Option<&'static str> {
 
 impl<'a> Track<'a> {
     fn parse(entry: &'a [u8]) -> Self {
-        let mut track = Track::default();
+        let mut track = Track { entry, ..Default::default() };
         for (id, value) in children(entry) {
             match id {
                 TRACK_NUMBER => track.number = uint(value).unwrap_or(0),
@@ -765,7 +773,7 @@ impl<'a> Track<'a> {
 /// Cues say, it uses something not supported here, or it needs more than the
 /// budget.
 pub fn text_tracks(path: &Path, media: &MediaInfo, wanted: &[i64], budget: &Budget) -> Result<TextTracks, String> {
-    let kind = Kind { codec: text_codec, name: "text", webm: |c| c == TextCodec::Webvtt, block_read: TEXT_BLOCK_READ };
+    let kind = Kind { codec: text_codec, name: "text", webm: |c| c == TextCodec::Webvtt, blocks: TEXT_BLOCKS };
     let mut whole = None;
     subtitle_tracks(path, media, wanted, budget, kind, Order::WHOLE, &|_| {}, |tracks| {
         whole = Some(tracks);
@@ -796,7 +804,7 @@ pub fn picture_tracks(
     step_aside: StepAside,
     got: impl FnMut(PictureTracks) -> Result<(), String>,
 ) -> Result<(), String> {
-    let kind = Kind { codec: picture_codec, name: "pictures", webm: |_| false, block_read: PICTURE_BLOCK_READ };
+    let kind = Kind { codec: picture_codec, name: "pictures", webm: |_| false, blocks: PICTURE_BLOCKS };
     subtitle_tracks(path, media, wanted, budget, kind, Order { from_ms, until_ms }, step_aside, got)
 }
 
@@ -815,38 +823,41 @@ impl Order {
 
 /// The subtitle tracks a read through the Cues takes: their codec (`None`
 /// for a track of another kind), the kind's name, whether a codec's blocks
-/// are laid out as WebM's WebVTT, and how much to read around a block.
+/// are laid out as WebM's WebVTT, and the sizes of its blocks.
 struct Kind<C> {
     codec: fn(&[u8]) -> Option<C>,
     name: &'static str,
     webm: fn(C) -> bool,
-    block_read: usize,
+    blocks: BlockSizes,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn subtitle_tracks<C: Copy>(
-    path: &Path,
-    media: &MediaInfo,
-    wanted: &[i64],
-    budget: &Budget,
-    kind: Kind<C>,
-    order: Order,
-    step_aside: StepAside,
-    mut got: impl FnMut(SubtitleTracks<C>) -> Result<(), String>,
-) -> Result<(), String> {
-    let mut file = BufReader::with_capacity(64 * 1024, budget.open(path).map_err(|e| e.to_string())?);
-    // mkvmerge and FFmpeg list the Cues in the seek head, or put them before
-    // the clusters: another file's aren't looked for cluster by cluster,
-    // which would take as long as reading it.
-    let layout = layout(&mut file, false, Some(budget))?;
-    let info = budgeted_payload(&mut file, layout.info, INFO, budget)?;
-    let tick_ns = info.as_deref().map_or(1_000_000, timestamp_scale);
-    let writing_app =
-        info.as_deref().and_then(|info| children(info).find(|(id, _)| *id == WRITING_APP)).map(|(_, app)| app);
+/// A Matroska file opened for a read through its Cues: where its elements
+/// are, and its info and tracks, their memory taken out of the read's budget.
+struct Opened<'b> {
+    file: BufReader<Noting<'b, Source>>,
+    layout: Layout,
+    info: Option<Vec<u8>>,
+    tracks: Vec<u8>,
+}
 
-    let tracks = budgeted_payload(&mut file, layout.tracks, TRACKS, budget)?.ok_or("no tracks")?;
+impl<'b> Opened<'b> {
+    fn new(path: &Path, budget: &'b Budget) -> Result<Self, String> {
+        let mut file = BufReader::with_capacity(64 * 1024, budget.open(path).map_err(|e| e.to_string())?);
+        // mkvmerge and FFmpeg list the Cues in the seek head, or put them
+        // before the clusters: another file's aren't looked for cluster by
+        // cluster, which would take as long as reading it.
+        let layout = layout(&mut file, false, Some(budget))?;
+        let info = budgeted_payload(&mut file, layout.info, INFO, budget)?;
+        let tracks = budgeted_payload(&mut file, layout.tracks, TRACKS, budget)?.ok_or("no tracks")?;
+        Ok(Self { file, layout, info, tracks })
+    }
+}
+
+/// The entries of `tracks` FFmpeg makes streams of, by their stream index,
+/// checked to line up with `media`'s streams.
+fn streams<'a>(tracks: &'a [u8], media: &MediaInfo) -> Result<Vec<Track<'a>>, String> {
     // FFmpeg numbers the streams in the order of the tracks it keeps.
-    let streams: Vec<Track> = children(&tracks)
+    let streams: Vec<Track> = children(tracks)
         .filter(|(id, _)| *id == TRACK_ENTRY)
         .map(|(_, entry)| Track::parse(entry))
         .filter(Track::has_stream)
@@ -866,6 +877,25 @@ fn subtitle_tracks<C: Copy>(
             return Err(format!("stream {} doesn't line up with the file's tracks", stream.index));
         }
     }
+    Ok(streams)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn subtitle_tracks<C: Copy>(
+    path: &Path,
+    media: &MediaInfo,
+    wanted: &[i64],
+    budget: &Budget,
+    kind: Kind<C>,
+    order: Order,
+    step_aside: StepAside,
+    mut got: impl FnMut(SubtitleTracks<C>) -> Result<(), String>,
+) -> Result<(), String> {
+    let Opened { mut file, layout, info, tracks } = Opened::new(path, budget)?;
+    let tick_ns = info.as_deref().map_or(1_000_000, timestamp_scale);
+    let writing_app =
+        info.as_deref().and_then(|info| children(info).find(|(id, _)| *id == WRITING_APP)).map(|(_, app)| app);
+    let streams = streams(&tracks, media)?;
 
     let mut text = Vec::new();
     for &index in wanted {
@@ -951,7 +981,7 @@ fn subtitle_tracks<C: Copy>(
     for (n, stretch) in stretches.into_iter().enumerate() {
         budget.check()?;
         let aside: StepAside = if n == 0 { &at_once } else { step_aside };
-        let read = read_blocks(path, &clusters, stretch.clone(), kind.block_read, &mut guess, budget, aside)?;
+        let read = read_blocks(path, &clusters, stretch.clone(), kind.blocks, &mut guess, budget, aside)?;
         let mut blocks: Vec<Vec<TextBlock>> = text.iter().map(|_| Vec::new()).collect();
         let cues = clusters[stretch.clone()].iter().flat_map(|(_, entries)| entries.iter());
         for (ReadBlock { cue_track, cluster_time, block, .. }, cue) in in_file_order(read.by_reader).zip(cues) {
@@ -1114,7 +1144,7 @@ impl From<&str> for ReadError {
 }
 
 /// The blocks the entries of the clusters `stretch` of `clusters` (sorted
-/// by position) point at, `block_read` bytes read around each, their memory
+/// by position) point at, read as `blocks` says, their memory
 /// taken out of `budget`, each once `step_aside` lets its reader go on.
 /// `guess` says whether cluster heads may be skipped: once a stretch finds
 /// this file's are needed, it is unset for the next ones.
@@ -1122,15 +1152,15 @@ fn read_blocks(
     path: &Path,
     clusters: &[Cluster],
     stretch: Range<usize>,
-    block_read: usize,
+    blocks: BlockSizes,
     guess: &mut bool,
     budget: &Budget,
     step_aside: StepAside,
 ) -> Result<ReadBlocks, String> {
-    match read_blocks_with(path, clusters, stretch.clone(), block_read, *guess, budget, step_aside) {
+    match read_blocks_with(path, clusters, stretch.clone(), blocks, *guess, budget, step_aside) {
         Err(ReadError::Guessed) => {
             *guess = false;
-            read_blocks_with(path, clusters, stretch, block_read, false, budget, step_aside)
+            read_blocks_with(path, clusters, stretch, blocks, false, budget, step_aside)
         }
         other => other,
     }
@@ -1153,7 +1183,7 @@ fn read_blocks_with(
     path: &Path,
     clusters: &[Cluster],
     stretch: Range<usize>,
-    block_read: usize,
+    blocks: BlockSizes,
     guess: bool,
     budget: &Budget,
     step_aside: StepAside,
@@ -1162,8 +1192,7 @@ fn read_blocks_with(
     // connection to where the media is, which may allow an account few.
     let readers = if crate::source::is_remote(path) { 1 } else { READERS }.min(stretch.len());
     let (failed, kept) = (AtomicBool::new(false), AtomicU64::new(0));
-    let shared =
-        Readers { path, clusters, stretch, block_read, guess, budget, step_aside, failed: &failed, kept: &kept };
+    let shared = Readers { path, clusters, stretch, blocks, guess, budget, step_aside, failed: &failed, kept: &kept };
     let results: Vec<Result<ReaderBlocks, ReadError>> = std::thread::scope(|scope| {
         let shared = &shared;
         let workers: Vec<_> = (0..readers)
@@ -1234,7 +1263,7 @@ struct Readers<'a> {
     /// Every cluster of the read, and those of this stretch.
     clusters: &'a [Cluster<'a>],
     stretch: Range<usize>,
-    block_read: usize,
+    blocks: BlockSizes,
     guess: bool,
     budget: &'a Budget,
     step_aside: StepAside<'a>,
@@ -1251,7 +1280,7 @@ impl Readers<'_> {
     /// file's blocks are.
     fn read(&self, first: usize, step: usize) -> Result<ReaderBlocks, ReadError> {
         let file = self.budget.open(self.path).map_err(|e| ReadError::Failed(e.to_string()))?;
-        let mut reader = Window::new(file, self.block_read);
+        let mut reader = Window::new(file, self.blocks);
         let mine = || self.stretch.clone().skip(first).step_by(step);
         // A block for each entry, or none at all: room for them all at once.
         let mut out = Vec::with_capacity(mine().map(|n| self.clusters[n].1.len()).sum());
@@ -1481,6 +1510,8 @@ fn trim_nul(s: &[u8]) -> &[u8] {
 struct RawBlock {
     track: u64,
     timecode: i16,
+    /// A SimpleBlock's flags; a BlockGroup's too, where a Block has none for a
+    /// keyframe ([`KEYFRAME`]): it references no other.
     flags: u8,
     duration: Option<u64>,
     data: Vec<u8>,
@@ -1494,12 +1525,18 @@ struct RawBlock {
 /// block, which a head read after a guess that failed leaves be.
 struct Window<R> {
     inner: R,
-    /// How much to read around a block.
-    block_read: usize,
+    blocks: BlockSizes,
     /// Where each read kept starts, and its bytes: a head's, then a block's.
     kept: [(u64, Vec<u8>); 2],
     reads: usize,
     bytes_read: u64,
+}
+
+/// How much to read around a block, and the largest block read.
+#[derive(Clone, Copy)]
+struct BlockSizes {
+    read: usize,
+    max: u64,
 }
 
 /// How much to read for a cluster's head, and around a block: a line of text
@@ -1507,12 +1544,12 @@ struct Window<R> {
 /// On a disk a read costs a seek more than its bytes, so a picture takes one
 /// read; over a slow link to a share the bytes count, so text reads less.
 const HEAD_READ: usize = 64;
-const TEXT_BLOCK_READ: usize = 16 * 1024;
-const PICTURE_BLOCK_READ: usize = 64 * 1024;
+const TEXT_BLOCKS: BlockSizes = BlockSizes { read: 16 * 1024, max: MAX_BLOCK };
+const PICTURE_BLOCKS: BlockSizes = BlockSizes { read: 64 * 1024, max: MAX_BLOCK };
 
 impl<R: Read + Seek> Window<R> {
-    fn new(inner: R, block_read: usize) -> Self {
-        Self { inner, block_read, kept: Default::default(), reads: 0, bytes_read: 0 }
+    fn new(inner: R, blocks: BlockSizes) -> Self {
+        Self { inner, blocks, kept: Default::default(), reads: 0, bytes_read: 0 }
     }
 
     /// `len` bytes at `pos` (fewer at the end of the file), reading at least
@@ -1581,7 +1618,7 @@ impl<R: Read + Seek> Window<R> {
     /// block longer than a read).
     fn guess_block(&mut self, cluster: u64, entry: &CueEntry) -> Option<(u64, RawBlock)> {
         let earliest = cluster.checked_add(5)?.checked_add(entry.relative?)?;
-        let bytes = self.get(earliest, 7 + self.block_read, self.block_read)?.to_vec();
+        let bytes = self.get(earliest, 7 + self.blocks.read, self.blocks.read)?.to_vec();
         let block_at = |bytes: &[u8]| match entry.duration {
             Some(duration) => block_group_at(bytes, entry.track, duration),
             None => simple_block_at(bytes, entry.track),
@@ -1599,20 +1636,20 @@ impl<R: Read + Seek> Window<R> {
         found.filter(|(_, block)| cluster_time(entry.time, block.timecode).is_some())
     }
 
-    /// The block element at `pos`, if it's no bigger than a subtitle can be.
+    /// The block element at `pos`, if it's no bigger than the largest read.
     fn block(&mut self, pos: u64) -> Result<RawBlock, ReadError> {
         const NO_BLOCK: &str = "a cue points at no block";
-        let head = self.get(pos, 12, self.block_read).ok_or(NO_BLOCK)?.to_vec();
+        let head = self.get(pos, 12, self.blocks.read).ok_or(NO_BLOCK)?.to_vec();
         let mut cursor = std::io::Cursor::new(head.as_slice());
         let (id, size) = element_header(&mut cursor).ok_or(NO_BLOCK)?;
         if size == UNKNOWN_SIZE {
             return Err(NO_BLOCK.into());
         }
-        if size > MAX_BLOCK {
-            return Err("a block is too big for a subtitle".into());
+        if size > self.blocks.max {
+            return Err("a block is too big to read".into());
         }
         let len = cursor.position() + size;
-        let payload = self.get(pos + cursor.position(), size as usize, self.block_read).ok_or(NO_BLOCK)?;
+        let payload = self.get(pos + cursor.position(), size as usize, self.blocks.read).ok_or(NO_BLOCK)?;
         if payload.len() as u64 != size {
             return Err(NO_BLOCK.into());
         }
@@ -1620,7 +1657,11 @@ impl<R: Read + Seek> Window<R> {
             SIMPLE_BLOCK => parse_block(payload, None, len),
             BLOCK_GROUP => children(payload).find(|(id, _)| *id == BLOCK).and_then(|(_, block)| {
                 let duration = children(payload).find(|(id, _)| *id == BLOCK_DURATION).and_then(|(_, d)| uint(d));
-                parse_block(block, Some(duration.unwrap_or(0)), len)
+                let mut block = parse_block(block, Some(duration.unwrap_or(0)), len)?;
+                if !children(payload).any(|(id, _)| id == REFERENCE_BLOCK) {
+                    block.flags |= KEYFRAME;
+                }
+                Some(block)
             }),
             _ => None,
         };
@@ -1649,7 +1690,7 @@ fn block_group_at(bytes: &[u8], track: u64, duration: u64) -> Option<RawBlock> {
             BLOCK_DURATION if length.is_none() => length = Some(uint(value)?),
             // What else a BlockGroup may hold: references, additions,
             // padding, codec state, void, a checksum.
-            0xFB | 0xFA | 0x75A1 | 0x75A2 | 0xA4 | 0xEC | 0xBF => {}
+            REFERENCE_BLOCK | 0xFA | 0x75A1 | 0x75A2 | 0xA4 | 0xEC | 0xBF => {}
             _ => return None,
         }
     }
@@ -1704,6 +1745,271 @@ fn parse_block(payload: &[u8], duration: Option<u64>, len: u64) -> Option<RawBlo
         data: payload[at + 3..].to_vec(),
         len,
     })
+}
+
+// ------------------------------------------------------------------ seek previews
+
+/// The largest keyframe read for seek previews: a 4K film's take a few
+/// megabytes. Each reader holds one twice while it reads it.
+const MAX_KEYFRAME: u64 = 8 << 20;
+const KEYFRAME_BLOCKS: BlockSizes = BlockSizes { read: 64 * 1024, max: MAX_KEYFRAME };
+/// Cues that list no keyframe for this long (ms) are taken to miss some:
+/// encoders put them closer.
+const CUES_APART: i64 = 30_000;
+
+/// The keyframes of a video stream that seek previews show, one for each
+/// slot of `interval_ms` from the start: the last before the slot's middle
+/// and the next's, as FFmpeg's `fps` filter takes it over the whole file.
+/// Read through the Cues and handed to FFmpeg as a Matroska stream of their
+/// own ([`PreviewFrames::send`]).
+pub struct PreviewFrames {
+    path: PathBuf,
+    segment: u64,
+    /// The stream's head: the EBML header, the segment's start, info that
+    /// has it count in milliseconds, and the stream's track entry as it is in
+    /// the file (codec data, colors, Dolby Vision's configuration).
+    head: Vec<u8>,
+    /// The keyframes, in the order of time and of the file, and the time
+    /// (ms) of the first slot each is shown in, from the first slot's.
+    picks: Vec<(i64, CueEntry)>,
+    /// The last slot's time, from the first's.
+    last_ms: i64,
+    /// What an H.264 or HEVC keyframe may need to decode alone.
+    alone: Option<Alone>,
+}
+
+impl PreviewFrames {
+    /// The keyframes of `media`'s video for its previews from slot
+    /// `first` on, of `slots` in all, `interval_ms` apart, read within
+    /// `budget`; an error says why FFmpeg has to read the whole file instead.
+    /// It isn't Matroska, its Cues aren't found in its seek heads or before
+    /// its clusters, or don't say where the blocks are in their clusters, or
+    /// list fewer keyframes than half the slots (a muxer that lists one every
+    /// so often) or none for [`CUES_APART`]: previews would repeat. Or its
+    /// blocks have the times they are decoded at, as those of AVI's codecs
+    /// (VC-1's among them): FFmpeg would show each keyframe at the next one's
+    /// time.
+    pub fn new(
+        path: &Path,
+        media: &MediaInfo,
+        interval_ms: i64,
+        first: u32,
+        slots: u32,
+        budget: &Budget,
+    ) -> Result<Self, String> {
+        let Opened { mut file, layout, info, tracks } = Opened::new(path, budget)?;
+        let tick_ns = info.as_deref().map_or(1_000_000, timestamp_scale);
+        let streams = streams(&tracks, media)?;
+        let video = media.video().ok_or("no video")?;
+        let track = usize::try_from(video.index).ok().and_then(|i| streams.get(i)).ok_or("no such stream")?;
+        if track.scaled {
+            return Err("the video has a timing of its own".into());
+        }
+        if track.codec_id == b"V_MS/VFW/FOURCC" {
+            return Err("the video says when to decode its pictures, not when to show them".into());
+        }
+        let alone = Alone::of(&video.codec, track)?;
+        let cues = budgeted_payload(&mut file, layout.cues, CUES, budget)?.ok_or("no cues")?;
+        if !checksum_holds(&cues) {
+            return Err("the cues are damaged".into());
+        }
+        let mut entries = cue_entries(&cues, &[track.number], budget)?;
+        budget.refund(cues.len() as u64);
+        drop(cues);
+        entries.sort_by_key(|e| e.time);
+        entries.dedup_by_key(|e| e.time);
+        let mut before = media.start_ms.unwrap_or(0);
+        // A file that starts late may count its length from 0 (FFmpeg's do).
+        let end = media.duration_ms.unwrap_or(0);
+        for ms in entries.iter().map(|e| ticks_to_ms(e.time, tick_ns)).chain([end]) {
+            if ms.saturating_sub(before) > CUES_APART {
+                return Err(format!("the cues list no keyframe from {before} to {ms} ms"));
+            }
+            before = ms;
+        }
+
+        let mut picks: Vec<(i64, CueEntry)> = Vec::new();
+        for slot in 0..i64::from(slots) {
+            let ms = slot * interval_ms;
+            let ticks = ticks_from(ms + interval_ms / 2, media, tick_ns);
+            // Before the first keyframe, the first.
+            let at = entries.partition_point(|e| e.time < ticks).saturating_sub(1);
+            let Some(entry) = entries.get(at) else { break };
+            if picks.last().is_none_or(|(_, last)| last.time != entry.time) {
+                picks.push((ms, *entry));
+            }
+        }
+        if picks.len() * 2 < slots as usize {
+            return Err(format!("the cues list {} keyframes for {slots} previews", picks.len()));
+        }
+        if picks.iter().any(|(_, e)| e.relative.is_none()) {
+            return Err("the cues don't say where blocks are in their clusters".into());
+        }
+        if !picks.is_sorted_by_key(|(_, e)| (e.cluster, e.relative)) {
+            return Err("the cues of the keyframes aren't in the order of the file".into());
+        }
+        // From the first slot on, which may show a keyframe slots before it do.
+        let first_ms = i64::from(first) * interval_ms;
+        picks.drain(..picks.partition_point(|(ms, _)| *ms <= first_ms).saturating_sub(1));
+        for (ms, _) in &mut picks {
+            *ms = (*ms - first_ms).max(0);
+        }
+        let last_ms = i64::from(slots.saturating_sub(first + 1)) * interval_ms;
+
+        let mut head = mks::element(EBML, &mks::ebml_header());
+        // Of unknown size: it is written as it is read.
+        head.extend(mks::id_bytes(SEGMENT));
+        head.extend([0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF]);
+        // The file's own ticks may not fall on the slots' times.
+        head.extend(mks::element(INFO, &mks::uint_element(TIMESTAMP_SCALE, 1_000_000)));
+        head.extend(mks::element(TRACKS, &mks::element(TRACK_ENTRY, track.entry)));
+        // Encoded data (compressed, its headers stripped) is sent as it is.
+        Ok(Self { path: path.to_owned(), segment: layout.segment, head, picks, last_ms, alone })
+    }
+
+    /// Reads the keyframes within `budget`, and hands `send` the stream of
+    /// them a piece at a time: its head, then a cluster for each keyframe,
+    /// timed at its first slot, the last one sent again at the last slot:
+    /// FFmpeg then fills the slots between, and a stream cut short, by
+    /// whatever ends this process too, is never taken for a whole one. `send`
+    /// says whether the stream is still wanted, and the time it takes (FFmpeg
+    /// paused) is given to the budget. The readers wait for `step_aside`
+    /// before each block. An error says why FFmpeg has to read the whole file,
+    /// as [`Self::new`]'s does. Blocking.
+    pub fn send(
+        &self,
+        budget: &Budget,
+        step_aside: StepAside,
+        mut send: impl FnMut(Vec<u8>) -> bool,
+    ) -> Result<(), String> {
+        let mut sent = |piece: Vec<u8>| {
+            let started = Instant::now();
+            let wanted = send(piece);
+            budget.extend(started.elapsed());
+            wanted
+        };
+        if !sent(self.head.clone()) {
+            return Ok(());
+        }
+        let entries: Vec<CueEntry> = self.picks.iter().map(|(_, entry)| *entry).collect();
+        let clusters = clusters_of(self.segment, &entries)?;
+        let mut picks = self.picks.iter();
+        // A few at a time, held until FFmpeg takes them: one a reader.
+        for start in (0..clusters.len()).step_by(READERS) {
+            let stretch = start..(start + READERS).min(clusters.len());
+            let read = read_blocks(&self.path, &clusters, stretch, KEYFRAME_BLOCKS, &mut false, budget, step_aside)?;
+            for ReadBlock { cue_track, cluster_time, mut block, .. } in in_file_order(read.by_reader) {
+                let (ms, entry) = picks.next().ok_or("more blocks than keyframes")?;
+                let time = cluster_time.checked_add_signed(i64::from(block.timecode));
+                if block.track != cue_track || time != Some(entry.time) {
+                    return Err("a cue points at another block".into());
+                }
+                if block.flags & KEYFRAME == 0 {
+                    return Err("a cue points at a picture that isn't a keyframe".into());
+                }
+                if self.alone.is_some_and(|alone| !alone.make(&mut block.data)) {
+                    return Err("FFmpeg may lose keyframes of its open GOPs".into());
+                }
+                let last = picks.len() == 0 && *ms < self.last_ms;
+                let again = last.then(|| keyframe_cluster(self.last_ms, &block));
+                let wanted = sent(keyframe_cluster(*ms, &block)) && again.is_none_or(&mut sent);
+                budget.refund(block.data.len() as u64);
+                if !wanted {
+                    return Ok(());
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The NAL unit types of HEVC's keyframes: those of an open GOP (CRA), and
+/// those a decoder starts afresh at (BLA), whose pictures shown before them
+/// are left out.
+const HEVC_CRA: u8 = 21;
+const HEVC_BLA_N_LP: u8 = 18;
+
+/// Has an H.264 or HEVC track's keyframes decode without the pictures before
+/// them. Sent only keyframes, FFmpeg's decoders place an open GOP's by the
+/// pictures left out, and drop or swap some.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Alone {
+    hevc: bool,
+    /// Bytes of each NAL unit's length.
+    length_size: usize,
+}
+
+impl Alone {
+    /// For `track`, whose codec ffprobe names `codec`: none for a codec whose
+    /// keyframes all decode alone, and an error where they can't be told.
+    fn of(codec: &str, track: &Track) -> Result<Option<Self>, String> {
+        let (hevc, codec_id, length_at) = match codec {
+            "h264" => (false, b"V_MPEG4/ISO/AVC".as_slice(), 4),
+            "hevc" => (true, b"V_MPEGH/ISO/HEVC".as_slice(), 21),
+            _ => return Ok(None),
+        };
+        let header = track.codec_private;
+        // Two zeros start Annex B, whose NAL units have no lengths.
+        let lengths = track.codec_id == codec_id && track.encodings.is_empty() && !header.starts_with(&[0, 0]);
+        match header.get(length_at).filter(|_| lengths) {
+            Some(byte) => Ok(Some(Self { hevc, length_size: usize::from(byte & 3) + 1 })),
+            None => Err("its keyframes can't be told from those of open GOPs".into()),
+        }
+    }
+
+    /// Whether `picture`, a keyframe's block, decodes alone, changed for that
+    /// where it can be. H.264's IDR pictures do, but not an open GOP's: making
+    /// one of those an IDR picture would take writing its slices again. HEVC's
+    /// do once a CRA picture is named a BLA one, whose slices are laid out the
+    /// same: H.265 has streams joined so.
+    fn make(self, picture: &mut [u8]) -> bool {
+        let mut rest = picture;
+        let mut keyframe = false;
+        while let Some((length, units)) = std::mem::take(&mut rest).split_at_mut_checked(self.length_size) {
+            let length = length.iter().fold(0_usize, |sum, byte| sum << 8 | usize::from(*byte));
+            let Some((unit, next)) = units.split_at_mut_checked(length) else { return false };
+            rest = next;
+            if !self.hevc {
+                match unit.first().map(|head| head & 0x1F) {
+                    // The first slice says: an IDR picture's second field may
+                    // be of another kind.
+                    Some(kind @ 1..=5) => return kind == 5,
+                    _ => continue,
+                }
+            }
+            let Some(kind) = crate::dovi::nal_type(unit) else { continue };
+            let [head, _, slice, ..] = unit else { continue };
+            match kind {
+                kind @ 16..=HEVC_CRA => {
+                    keyframe = true;
+                    if kind == HEVC_CRA {
+                        *head = (*head & 0x81) | (HEVC_BLA_N_LP << 1);
+                    }
+                    // Its first slice may have the pictures not shown yet
+                    // dropped: the keyframe before it.
+                    if *slice & 0x80 != 0 {
+                        *slice &= !0x40;
+                    }
+                }
+                0..32 => return false,
+                _ => {}
+            }
+        }
+        keyframe
+    }
+}
+
+/// A cluster at `ms` holding `block` alone, as a keyframe at the cluster's
+/// time.
+fn keyframe_cluster(ms: i64, block: &RawBlock) -> Vec<u8> {
+    let time = mks::uint_element(CLUSTER_TIMESTAMP, ms.unsigned_abs());
+    let track = mks::size(block.track);
+    // Its lacing kept, as its data has it.
+    let head = [track.as_slice(), &[0, 0, KEYFRAME | (block.flags & 0x06)]].concat();
+    let simple = [mks::id_bytes(SIMPLE_BLOCK), mks::size((head.len() + block.data.len()) as u64), head].concat();
+    let size = mks::size((time.len() + simple.len() + block.data.len()) as u64);
+    // Megabytes, copied once.
+    [&mks::id_bytes(CLUSTER), &size, &time, &simple, &block.data].map(Vec::as_slice).concat()
 }
 
 // ------------------------------------------------------------------ EBML
@@ -1788,6 +2094,15 @@ fn budgeted_payload<R: Read + Seek>(
         }
         _ => Ok(None),
     }
+}
+
+/// Whether the CRC-32 an element's `payload` may start with is that of the
+/// rest.
+fn checksum_holds(payload: &[u8]) -> bool {
+    let Some((&[0xBF, 0x84, a, b, c, d], rest)) = payload.split_first_chunk() else { return true };
+    let mut crc = flate2::Crc::new();
+    crc.update(rest);
+    crc.sum() == u32::from_le_bytes([a, b, c, d])
 }
 
 /// Iterate `(id, payload)` over the direct children in `data`.
@@ -1930,7 +2245,13 @@ pub(crate) mod tests {
         short.short_clusters = true;
         nowhere.cues_listed = Listed::Nowhere;
         unplaced.no_relative = true;
-        let files = [movie(), pictures_every_second(3), second, short, nowhere, unplaced];
+        // A keyframe a second, for seek previews.
+        let mut tracks = movie().tracks;
+        tracks[0].private = header(false);
+        let clusters = (0..8).map(|n| (n * 1_000, vec![(1, 0, None, unit(&[0x65, 9, 9]))])).collect();
+        let mut keyframes = TestFile::new(tracks, clusters);
+        keyframes.extra_cues = (0..8).map(|cluster| (1, cluster, 0, 0)).collect();
+        let files = [movie(), pictures_every_second(3), second, short, nowhere, unplaced, keyframes];
         let mut seeds: Vec<Vec<u8>> = files.iter().map(TestFile::bytes).collect();
         seeds.push(with_attachments(&[("a.ttf", "font/ttf", b"font"), ("b.jpg", "image/jpeg", b"picture")]));
         let input = move |rng: &mut Rng| {
@@ -1939,6 +2260,8 @@ pub(crate) mod tests {
         };
         let limit = |file: &Bytes| (16 << 20) + 64 * file.0.len();
         let dir = tempfile::tempdir().unwrap();
+        let sent = std::sync::Arc::new(AtomicBool::new(false));
+        let some = sent.clone();
         fuzz::check("Matroska files", 500, input, limit, move |file| {
             let path = dir.path().join("film.mkv");
             std::fs::write(&path, &file.0).unwrap();
@@ -1953,8 +2276,21 @@ pub(crate) mod tests {
             let budget = || Budget::new(16 << 20, Duration::from_secs(5));
             let _ = text_tracks(&path, &movie_media(), &[2, 4], &budget());
             let _ = picture_tracks(&path, &movie_media(), &[3], &budget(), (0, i64::MAX), &|_| {}, |_| Ok(()));
+            // As one whose keyframes all decode alone, and one that says.
+            for codec in ["av1", "h264"] {
+                let mut media = movie_media();
+                media.streams[0].codec = codec.into();
+                let budget = budget();
+                if let Ok(frames) = PreviewFrames::new(&path, &media, 1_000, 1, 8, &budget) {
+                    some.fetch_or(frames.send(&budget, &|_| {}, |_| true).is_ok(), Ordering::Relaxed);
+                }
+            }
+            for (hevc, length_size) in [(false, 1), (false, 4), (true, 2), (true, 3)] {
+                Alone { hevc, length_size }.make(&mut file.0.clone());
+            }
             elements(&file.0, 0);
         });
+        assert!(sent.load(Ordering::Relaxed), "no keyframes were ever sent");
 
         /// Every element's payload, three deep, through what reads one.
         fn elements(data: &[u8], depth: usize) {
@@ -2108,6 +2444,7 @@ pub(crate) mod tests {
     // ------------------------------------------------------------ text tracks
 
     /// A track of the synthetic file.
+    #[derive(Clone)]
     pub(crate) struct TestTrack {
         pub(crate) number: u64,
         pub(crate) kind: u64,
@@ -2195,6 +2532,8 @@ pub(crate) mod tests {
         block_flags: u8,
         tags: Vec<u8>,
         writing_app: &'static str,
+        /// Its TimestampScale: the nanoseconds of one of its ticks.
+        tick_ns: u64,
     }
 
     impl TestFile {
@@ -2213,13 +2552,14 @@ pub(crate) mod tests {
                 block_flags: 0x80,
                 tags: Vec::new(),
                 writing_app: "mkvmerge v90",
+                tick_ns: 1_000_000,
             }
         }
 
         fn bytes(&self) -> Vec<u8> {
             let info = el(
                 &[0x15, 0x49, 0xA9, 0x66],
-                &[uint_el(&[0x2A, 0xD7, 0xB1], 1_000_000), el(&[0x57, 0x41], self.writing_app.as_bytes())].concat(),
+                &[uint_el(&[0x2A, 0xD7, 0xB1], self.tick_ns), el(&[0x57, 0x41], self.writing_app.as_bytes())].concat(),
             );
             let tracks =
                 el(&[0x16, 0x54, 0xAE, 0x6B], &self.tracks.iter().flat_map(TestTrack::entry).collect::<Vec<_>>());
@@ -2951,7 +3291,7 @@ pub(crate) mod tests {
             vec![TestTrack::new(1, 1, "V_MPEG4/ISO/AVC"), TestTrack::new(2, 17, "S_TEXT/UTF8")],
             vec![(0, vec![(2, 0, None, vec![b'a'; MAX_BLOCK as usize])])],
         );
-        assert_eq!(read(&file).unwrap_err(), "a block is too big for a subtitle");
+        assert_eq!(read(&file).unwrap_err(), "a block is too big to read");
     }
 
     /// 400 clusters of video of three sizes (heads 5 to 7 bytes long), each
@@ -3105,5 +3445,311 @@ pub(crate) mod tests {
         assert_eq!(webm_cue_text(b"\r\n\r\nline\r\nline 2\r\n"), Some(b"line\r\nline 2".as_slice()));
         assert_eq!(webm_cue_text(b"only text"), None);
         assert_eq!(webm_cue_text(&text_block(TextCodec::Webvtt, b"text".to_vec())), Some(b"text".as_slice()));
+    }
+
+    // ------------------------------------------------------------ seek previews
+
+    /// A NAL unit after its length in 4 bytes.
+    fn unit(bytes: &[u8]) -> Vec<u8> {
+        [&(bytes.len() as u32).to_be_bytes(), bytes].concat()
+    }
+
+    /// The configuration of H.264 (`avcC`) or HEVC (`hvcC`) with 4-byte
+    /// lengths.
+    fn header(hevc: bool) -> Vec<u8> {
+        let mut header = vec![0; if hevc { 23 } else { 7 }];
+        header[0] = 1;
+        header[if hevc { 21 } else { 4 }] = 0xFF;
+        header
+    }
+
+    /// A film of `ms`, its video in `codec`.
+    fn film(codec: &str, ms: i64) -> MediaInfo {
+        MediaInfo { duration_ms: Some(ms), streams: vec![stream(0, StreamKind::Video, codec)], ..Default::default() }
+    }
+
+    /// What `frames` sends: the stream's head, then its clusters.
+    fn pieces(frames: &PreviewFrames) -> Result<Vec<Vec<u8>>, String> {
+        let mut pieces = Vec::new();
+        frames.send(&plenty(), &|_| {}, |piece| {
+            pieces.push(piece);
+            true
+        })?;
+        Ok(pieces)
+    }
+
+    #[test]
+    fn keyframes_are_made_to_decode_alone() {
+        let h264 = Alone { hevc: false, length_size: 4 };
+        let hevc = Alone { hevc: true, length_size: 4 };
+        let make = |alone: Alone, picture: &[u8]| {
+            let mut made = picture.to_vec();
+            alone.make(&mut made).then_some(made)
+        };
+        // An access unit delimiter, a parameter set and SEI come before.
+        let of_h264 = |slice: u8| [unit(&[0x09, 0xF0]), unit(&[0x67, 1]), unit(&[0x06, 6]), unit(&[slice, 9])].concat();
+        assert_eq!(make(h264, &of_h264(0x65)), Some(of_h264(0x65)), "an IDR picture");
+        assert_eq!(make(h264, &of_h264(0x41)), None, "a recovery point's");
+        // Of an IDR picture's two fields, the second may be of another kind.
+        let fields = [of_h264(0x65), of_h264(0x41)].concat();
+        assert_eq!(make(h264, &fields), Some(fields.clone()));
+
+        // Every slice of the picture is named anew, its layer and what else
+        // comes with it (Dolby Vision's) left as they are.
+        let of_hevc = |kind: u8, first: u8| {
+            let slices = [unit(&[kind << 1, 1, first, 7]), unit(&[kind << 1 | 1, 9, 0x40, 7])].concat();
+            [unit(&[32 << 1, 1, 7]), unit(&[39 << 1, 1, 7]), slices, unit(&[62 << 1, 1, 7])].concat()
+        };
+        for kind in [16, 17, 18, 19, 20] {
+            assert_eq!(make(hevc, &of_hevc(kind, 0x80)), Some(of_hevc(kind, 0x80)), "{kind}: BLA or IDR");
+        }
+        assert_eq!(make(hevc, &of_hevc(21, 0x80)), Some(of_hevc(18, 0x80)), "CRA to BLA");
+        assert_eq!(make(hevc, &of_hevc(21, 0xC0)), Some(of_hevc(18, 0x80)), "the picture before it is kept");
+        assert_eq!(make(hevc, &of_hevc(1, 0x80)), None, "no keyframe");
+
+        // What can't be read isn't taken for one.
+        for broken in [&[][..], &[0, 0], &[0, 0, 0, 9, 0x65], &[0, 0, 0, 0], &[0xFF; 9], &of_h264(0x65)[..14]] {
+            assert!(make(h264, broken).is_none() && make(hevc, broken).is_none(), "{broken:?}");
+        }
+        assert!(make(Alone { hevc: false, length_size: 1 }, &[2, 0x09, 0xF0, 2, 0x65, 9]).is_some());
+    }
+
+    /// An H.264 film with open GOPs is left to a pass over the whole file, as
+    /// is one whose keyframes can't be told; HEVC's are sent as ones that
+    /// decode alone.
+    #[test]
+    fn open_gops_are_sent_only_where_they_decode_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        for (codec, codec_id, hevc, idr, open) in
+            [("h264", "V_MPEG4/ISO/AVC", false, 0x65, 0x41), ("hevc", "V_MPEGH/ISO/HEVC", true, 19 << 1, 21 << 1)]
+        {
+            let mut track = TestTrack::new(1, 1, codec_id);
+            track.private = header(hevc);
+            let media = film(codec, 6_000);
+            let send = |track: &TestTrack, last: u8| {
+                let kinds = [idr, idr, last].into_iter().zip(0..);
+                let clusters =
+                    kinds.map(|(kind, n)| (n * 2_000, vec![(1, 0, None, unit(&[kind, 1, 0x80, 7]))])).collect();
+                let mut file = TestFile::new(vec![track.clone()], clusters);
+                file.extra_cues = (0..3).map(|cluster| (1, cluster, 0, 0)).collect();
+                let path = file.write(dir.path());
+                let frames = PreviewFrames::new(&path, &media, 2_000, 0, 3, &plenty())?;
+                pieces(&frames)
+            };
+            assert_eq!(send(&track, idr).unwrap().len(), 4, "{codec}: the head and 3 keyframes");
+            let sent = send(&track, open);
+            if hevc {
+                assert!(sent.unwrap()[3].ends_with(&[18 << 1, 1, 0x80, 7]), "a BLA picture");
+            } else {
+                assert!(sent.unwrap_err().contains("open GOPs"));
+            }
+            // Where they can't be told, nothing is read.
+            let mut annex_b = track.clone();
+            annex_b.private[0] = 0;
+            let mut encoded_track = track.clone();
+            encoded_track.extra = encoded(1, 3, b"");
+            let mut bare = track.clone();
+            bare.private.clear();
+            let mut other = track.clone();
+            other.codec = "V_QUICKTIME";
+            for untold in [annex_b, encoded_track, bare, other] {
+                assert!(send(&untold, idr).unwrap_err().contains("can't be told"), "{codec}");
+            }
+        }
+        // Other codecs' keyframes all decode alone.
+        let track = TestTrack::new(1, 1, "V_AV1");
+        assert_eq!(Alone::of("av1", &Track::parse(&track.entry()[..])).unwrap(), None);
+    }
+
+    /// A set gone on with is sent the keyframes from its first slot on, that
+    /// slot's with it though slots before show it too, and the last one again
+    /// at the last slot.
+    #[test]
+    fn a_set_gone_on_with_is_sent_the_rest() {
+        let dir = tempfile::tempdir().unwrap();
+        // Keyframes at 0, 3, 6 and 9 s, and a preview every 2 s until 14 s.
+        let clusters = (0..4).map(|n| (n * 3_000, vec![(1, 0, None, vec![n as u8 + 1])])).collect();
+        let mut file = TestFile::new(vec![TestTrack::new(1, 1, "V_AV1")], clusters);
+        file.extra_cues = (0..4).map(|cluster| (1, cluster, 0, 0)).collect();
+        let media = film("av1", 14_000);
+        let path = file.write(dir.path());
+        let sent = |first: u32| {
+            let frames = PreviewFrames::new(&path, &media, 2_000, first, 7, &plenty()).unwrap();
+            pieces(&frames).unwrap().split_off(1)
+        };
+        let cluster = |ms: u64, picture: u8| {
+            let block = mks::element(SIMPLE_BLOCK, &[0x81, 0, 0, KEYFRAME, picture]);
+            mks::element(CLUSTER, &[mks::uint_element(CLUSTER_TIMESTAMP, ms), block].concat())
+        };
+        // Their middles are at 1, 3, 5, 7, 9, 11 and 13 s.
+        let whole = [(0, 1), (4_000, 2), (6_000, 3), (10_000, 4), (12_000, 4)];
+        assert_eq!(sent(0), whole.map(|(ms, picture)| cluster(ms, picture)));
+        assert_eq!(sent(4), [(0, 3), (2_000, 4), (4_000, 4)].map(|(ms, picture)| cluster(ms, picture)));
+        assert_eq!(sent(6), [cluster(0, 4)], "once, at the last slot");
+    }
+
+    /// Cues that miss keyframes, or list other pictures, and blocks with the
+    /// times they are decoded at would show the wrong ones.
+    #[test]
+    fn cues_that_would_mislead_previews_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let read = |track: TestTrack, times: &[u64], duration: Option<u64>, block_flags: u8| {
+            let start = if times[0] < 100_000 { 0 } else { 100_000 };
+            let clusters = times.iter().map(|&time| (time, vec![(1, 0, duration, vec![7])])).collect();
+            let mut file = TestFile::new(vec![track], clusters);
+            file.block_flags = block_flags;
+            file.extra_cues = (0..times.len()).map(|cluster| (1, cluster, 0, 0)).collect();
+            let media = MediaInfo { start_ms: Some(start), ..film("vc1", start + 60_000) };
+            let frames = PreviewFrames::new(&file.write(dir.path()), &media, 10_000, 0, 6, &plenty())?;
+            frames.send(&plenty(), &|_| {}, |_| true)
+        };
+        let video = |codec| TestTrack::new(1, 1, codec);
+        let whole = [0, 15_000, 30_000, 45_000];
+        assert_eq!(read(video("V_AV1"), &whole, None, 0x80), Ok(()));
+        assert_eq!(read(video("V_AV1"), &whole, Some(40), 0), Ok(()), "BlockGroups that reference no other");
+        assert_eq!(read(video("V_AV1"), &whole.map(|ms| ms + 100_000), None, 0x80), Ok(()), "a film that starts late");
+        assert!(read(video("V_AV1"), &whole, None, 0).unwrap_err().contains("isn't a keyframe"));
+        assert!(read(video("V_MS/VFW/FOURCC"), &whole, None, 0x80).unwrap_err().contains("when to decode"));
+        let holes: [&[u64]; 3] =
+            [&[31_000, 40_000, 50_000], &[0, 10_000, 41_000, 50_000], &[0, 10_000, 20_000, 29_000]];
+        for times in holes {
+            assert!(read(video("V_AV1"), times, None, 0x80).unwrap_err().contains("no keyframe from"), "{times:?}");
+        }
+    }
+
+    #[test]
+    fn a_checksum_tells_damage() {
+        // The CRC-32 of "123456789", as every description of it gives it.
+        let mut payload = [&[0xBF, 0x84], &0xCBF4_3926_u32.to_le_bytes()[..], b"123456789"].concat();
+        assert!(checksum_holds(&payload));
+        payload[9] ^= 1;
+        assert!(!checksum_holds(&payload));
+        assert!(checksum_holds(b"123456789") && checksum_holds(&[0xBF]), "without one");
+    }
+
+    /// Whatever a file counts its time in, each keyframe is sent at the very
+    /// time of its first slot: a bit earlier would be the slot before.
+    #[test]
+    fn preview_frames_are_timed_in_milliseconds() {
+        let dir = tempfile::tempdir().unwrap();
+        for tick_ns in [1_000_000, 1_001_000, 999_999, 750_000, 41_667] {
+            // Keyframes at 0, 3 and 6 s: the first slot, the second (its
+            // middle is there: not yet) and so on.
+            let ticks = |ms: u64| ms * 1_000_000 / tick_ns;
+            let clusters = [0, 3_000, 6_000].map(|ms| (ticks(ms), vec![(1, 0, None, vec![7])])).into();
+            let mut file = TestFile::new(vec![TestTrack::new(1, 1, "V_AV1")], clusters);
+            file.tick_ns = tick_ns;
+            file.extra_cues = (0..3).map(|cluster| (1, cluster, 0, 0)).collect();
+            let media = film("av1", 8_000);
+            let frames = PreviewFrames::new(&file.write(dir.path()), &media, 2_500, 0, 4, &plenty()).unwrap();
+            let sent = pieces(&frames).unwrap();
+            let has = |piece: &[u8], element: Vec<u8>| piece.windows(element.len()).any(|bytes| bytes == element);
+            assert!(has(&sent[0], mks::uint_element(TIMESTAMP_SCALE, 1_000_000)), "{tick_ns}");
+            // The last keyframe again, at the last slot.
+            let times = [0, 2_500, 5_000, 7_500];
+            assert_eq!(sent.len(), 1 + times.len(), "{tick_ns}");
+            for (cluster, ms) in sent[1..].iter().zip(times) {
+                assert!(has(cluster, mks::uint_element(CLUSTER_TIMESTAMP, ms)), "{tick_ns}: {ms}");
+            }
+        }
+    }
+
+    /// What `program` writes out for `args`, which it must run through.
+    fn output_of(program: &str, args: &[&str]) -> Vec<u8> {
+        let out = std::process::Command::new(program).args(args).output().unwrap();
+        assert!(out.status.success(), "{program}: {}", String::from_utf8_lossy(&out.stderr));
+        out.stdout
+    }
+
+    /// The seek previews of a local Matroska file read through its Cues are
+    /// its keyframes as FFmpeg sees them: those its `fps` filter shows over
+    /// the whole file, each once, decoded in order at their previews' times,
+    /// and the same pictures as decoded from the file (some of them):
+    /// `BOSH_TEST_MKV=<file> cargo test -p transcoder preview_frames_are_the_files_keyframes -- --ignored --nocapture`
+    #[tokio::test]
+    #[ignore]
+    async fn preview_frames_are_the_files_keyframes() {
+        let path = PathBuf::from(std::env::var("BOSH_TEST_MKV").expect("set BOSH_TEST_MKV"));
+        let file = path.to_str().unwrap();
+        let (_, _, _, media) = crate::extract::tests::tools(&path).await;
+        let video = media.video().expect("it has video");
+        let duration = media.duration_ms.expect("its length is known");
+        let interval = crate::trickplay::default_interval_ms(duration);
+        let slots = ((duration + interval - 1) / interval) as u32;
+        let budget = Budget::new(u64::MAX, Duration::from_secs(3600));
+        let frames = PreviewFrames::new(&path, &media, interval, 0, slots, &budget).expect("the cues serve");
+        let start = media.start_ms.unwrap_or(0);
+        let tick_ns = Opened::new(&path, &budget).unwrap().info.map_or(1_000_000, |info| timestamp_scale(&info));
+        let picked: Vec<i64> = frames.picks.iter().map(|(_, e)| ticks_to_ms(e.time, tick_ns) - start).collect();
+
+        // The keyframes FFmpeg reads in the file, and those its fps filter
+        // shows of them over the whole file.
+        let keyframes: Vec<i64> = crate::testing::ffprobe_keyframes(&path).into_iter().map(|ms| ms - start).collect();
+        let mut shown: Vec<i64> = Vec::new();
+        for slot in 0..i64::from(slots) {
+            let at = keyframes.partition_point(|&k| k < slot * interval + interval / 2).saturating_sub(1);
+            if shown.last() != Some(&keyframes[at]) {
+                shown.push(keyframes[at]);
+            }
+        }
+        let wrong: Vec<_> = picked.iter().zip(&shown).filter(|(ours, theirs)| ours != theirs).take(5).collect();
+        println!(
+            "{} keyframes in the file, {} shown in {slots} previews, {} read through the cues; first that differ: {wrong:?}",
+            keyframes.len(),
+            shown.len(),
+            picked.len()
+        );
+
+        // The stream FFmpeg is given decodes to one picture a keyframe, in
+        // order, each at its preview's time.
+        let dir = tempfile::tempdir().unwrap();
+        let ours = dir.path().join("keyframes.mkv");
+        let mut out = std::io::BufWriter::new(std::fs::File::create(&ours).unwrap());
+        let sent = frames.send(&budget, &|_| {}, |piece| std::io::Write::write_all(&mut out, &piece).is_ok());
+        sent.expect("the keyframes are read");
+        out.into_inner().unwrap();
+        let ours = ours.to_str().unwrap();
+        let decoded = output_of("ffprobe", &["-v", "error", "-show_entries", "frame=pts_time", "-of", "csv=p=0", ours]);
+        let seconds = String::from_utf8_lossy(&decoded);
+        let seconds = seconds.lines().filter_map(|line| line.split(',').next()?.parse::<f64>().ok());
+        let decoded: Vec<i64> = seconds.map(|s| (s * 1000.0).round() as i64).collect();
+        let mut expected: Vec<i64> = frames.picks.iter().map(|(ms, _)| *ms).collect();
+        // The last one comes again at the last slot.
+        if expected.last().is_some_and(|&ms| ms < frames.last_ms) {
+            expected.push(frames.last_ms);
+        }
+        let late = decoded.windows(2).filter(|pair| pair[1] <= pair[0]).count();
+        println!(
+            "{} pictures decoded from the stream, {} expected, {late} out of order",
+            decoded.len(),
+            expected.len()
+        );
+
+        // Some of them, decoded from the file at their keyframe's time.
+        const PICTURE: &str = "scale=64:36:flags=area,format=gray";
+        const SIZE: usize = 64 * 36;
+        // One a frame decoded, none repeated to make a constant rate.
+        let decode = ["-v", "error", "-i", ours, "-vf", PICTURE, "-fps_mode", "passthrough"];
+        let pictures = output_of("ffmpeg", &[&decode[..], &["-f", "rawvideo", "-"]].concat());
+        let samples = 24.min(picked.len());
+        let map = format!("0:{}", video.index);
+        let mut differences = Vec::new();
+        for n in 0..samples {
+            let i = n * picked.len() / samples;
+            let at = format!("{:.3}", picked[i] as f64 / 1000.0);
+            // An exact seek: not keyframes only, which FFmpeg's decoder may
+            // put out of order.
+            let seek = ["-v", "error", "-ss", &at, "-i", file, "-map", &map, "-frames:v", "1"];
+            let theirs = output_of("ffmpeg", &[&seek[..], &["-vf", PICTURE, "-f", "rawvideo", "-"]].concat());
+            let Some(mine) = pictures.get(i * SIZE..(i + 1) * SIZE) else { break };
+            let differ = mine.iter().zip(&theirs).map(|(a, b)| a.abs_diff(*b) as f64).sum::<f64>() / SIZE as f64;
+            differences.push((picked[i], (differ * 100.0).round() / 100.0));
+        }
+        let worst = differences.iter().map(|(_, d)| *d).fold(0.0, f64::max);
+        println!("{samples} pictures decoded from the file too, (ms, difference of 255): {differences:?}");
+
+        assert_eq!(picked, shown, "the keyframes read");
+        assert_eq!(decoded, expected, "the pictures decoded from the stream");
+        assert!(worst < 1.0, "pictures differ from the file's by {worst:.2}");
     }
 }

@@ -321,10 +321,12 @@ transcoder does at once, and files on the others go on:
 | Fingerprints and the key frames of credits, together | 1 |
 
 - The first three each hold a thread until the drive answers, never one that
-  answers requests: 26 at most for each drive by default. A subtitle track or
-  the pictures at a seek hold 17, reading ahead 5, and the other reads one
-  each: about 320 in all for a drive that hangs, were every turn taken. An
-  FFmpeg that hangs is stopped at its time limit.
+  answers requests: 26 at most for each drive by default. A subtitle track,
+  the pictures at a seek or a set of seek previews hold 17, reading ahead 5,
+  and the other reads one each: about 370 in all for a drive that hangs, were
+  every turn taken. An FFmpeg that hangs is stopped at its time limit, and a
+  set of seek previews gives its turn back at its own, though the threads that
+  read its keyframes stay until the drive answers.
 - From subtitle tracks to FFmpeg's quick runs, all drives together have twice
   what one has: one drive alone loses nothing, and one that hangs leaves the
   others as much. Two that hang can hold all of a row. Subtitle files, fonts
@@ -414,9 +416,29 @@ count, sheets, cut_short, version}`. Thumbnail `k` shows the video at `k × inte
 each sheet holds `columns × rows` of them, left to right, top to bottom.
 `GET /v1/trickplay/{id}/{n}.jpg` returns sheet `n` (`0` to `sheets - 1`).
 
-- Only keyframes are decoded, but the whole file is read: a set takes as
-  long as its disk or share takes to give it. HDR and Dolby Vision are tone
-  mapped with libplacebo when available.
+- Only keyframes are decoded, and each thumbnail is the last one before the
+  middle of its time and the next one's. The film's last keyframe fills the
+  thumbnails after it. HDR and Dolby Vision are tone mapped with libplacebo
+  when available.
+- A Matroska or WebM file's keyframes are read through its Cues: only those
+  shown, a few hundred reads instead of the whole file. FFmpeg gets them on
+  its standard input as a Matroska stream of their own. This gives way to a
+  read of the whole file, which takes as long as its disk or share takes to
+  give it, where:
+  - the Cues aren't in the seek head or before the clusters, are damaged,
+    don't say where the blocks are in their clusters, list no keyframe for
+    30 s, or list fewer than one for every two thumbnails;
+  - a block they point at isn't the keyframe they say, or is over 8 MB;
+  - the video is an AVI codec's (`V_MS/VFW/FOURCC`), whose blocks say when
+    they are decoded, not shown;
+  - it is H.264 with open GOPs, whose keyframes FFmpeg may lose when it gets
+    no other picture. HEVC's are sent marked as starting a stream (CRA
+    pictures as BLA ones), so that it keeps them;
+  - FFmpeg fails on the keyframes alone, or a read error comes before the
+    first sheet a second time.
+- Over the whole file, FFmpeg can't tell the film's last keyframe from the one
+  before a read error, so it fills only the next 10.5 s or so. A film whose
+  keyframes are further apart can still end in black thumbnails.
 - Where the VAAPI pipeline passed its start-up test for the video's codec
   (Linux, Intel's and AMD's GPUs), SDR keyframes are decoded and scaled on
   the GPU, and only the thumbnails come down to memory (`scale_vaapi`,
@@ -424,7 +446,8 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
   set the GPU fails to make is made again in software, once, and isn't the
   file's failure; where software makes it, or the GPU took too long, that
   codec's sets are made in software until a restart.
-  The log's line for each set says which it took.
+  The log's line for each set says which it took, and whether the set was
+  made `through the cues`; the debug log says why one wasn't.
 - Up to `trickplay_runs` sets are made at once (`--max-previews`), half of
   them, rounded up (both of two), for files on one drive
   ([Drives that don't answer](#drives-that-dont-answer)); further requests
@@ -438,13 +461,13 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
 - A set whose run stopped part way (the server ended the request: a
   playback starting, the end of quiet hours, a title opened) is gone on
   with by the next request for it: its sheets are kept but the last the run
-  added, which may have been cut short, and FFmpeg reads from where that one
-  starts (`-ss` before the input), numbering sheets on from it; its
-  thumbnails are timed from there (`fps`'s `start_time=0`), not from the
-  first keyframe after. With no whole sheet, after the GPU failed it or its
-  time ran out (a share that hangs rather than failing), or when going on
-  adds nothing (no keyframe after where it went on from), the set starts
-  again. Sheets software made, after the GPU failed the set say, are gone on
+  added, which may have been cut short, and the set is read from the
+  keyframe shown where that one starts, through the Cues or not (`-ss` before
+  the input), numbering sheets on from it; its thumbnails are timed from there
+  (`fps`'s `start_time=0`). With no whole sheet, after the GPU failed it or
+  its time ran out (a share that hangs rather than failing), or when going on
+  adds nothing, or where the file is taken for shorter than its sheets reach,
+  the set starts again. Sheets software made, after the GPU failed the set say, are gone on
   with in software, after a restart too.
 - Under a CPU limit below the processors FFmpeg counts (a container's
   `--cpus`), each set's FFmpeg takes that many threads, rounded up;
@@ -461,11 +484,13 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
   a cloud mount that errors) is cut short, though FFmpeg exits as if it were
   whole, once it has a picture: its log tells (FFmpeg 6.1 and later).
   - The first two times, the answer is `unread`, and the next request
-    goes on from its whole sheets, as after a run that was stopped.
+    goes on from its whole sheets, as after a run that was stopped. After a
+    read of the whole file, the sheet before the last is made again too: the
+    last keyframe's copies may have filled it.
   - The third time, the set is kept as far as it goes, with a warning in the
     log and `cut_short` set, so that a bad sector isn't read again at every
     pass. Its last sheet, black past the read error, is left out unless it's
-    the only one. `count` stays the whole file's, more than `sheets` hold: a
+    the only one. The one before may repeat a picture for its last 10 s or so. `count` stays the whole file's, more than `sheets` hold: a
     time with no sheet has no thumbnail, rather than the last one's. With no
     sheet at all, the answer stays `unread`.
   - For 10 minutes, a file that couldn't be read answers `unread` without
@@ -478,7 +503,7 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
     the first time.
 - Sheets are JPEGs at FFmpeg's quality 7. `version` says how a set was
   made: it goes up whenever sets are made otherwise (1: quality 7 rather
-  than 5), and a server makes the previews it keeps again when they are
+  than 5; 2: the last thumbnails filled, which could be black), and a server makes the previews it keeps again when they are
   older than the transcoder's `trickplay_version`.
 - A set is cached per file version for a day, or until every sheet has been
   fetched: fetch them all in one go and keep them.
@@ -2680,7 +2705,8 @@ scan's probes read from the same disks and shares as playbacks. While a
 playback starts, none of them starts (probes wait), and FFmpeg and FFprobe
 runs under way are suspended, then resumed (on Windows and Linux; elsewhere
 they only wait to start). A paused run's time limit counts only the time it
-ran.
+ran. Seek previews read through a file's Cues wait between reads, on every
+system.
 
 A playback is starting:
 
