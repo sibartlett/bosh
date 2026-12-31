@@ -28,6 +28,13 @@ impl Guest {
 }
 
 impl Player {
+    pub(super) fn resume_delay(&self) -> i64 {
+        self.guest
+            .as_ref()
+            .filter(|g| g.admitted && g.sparse.loaded && self.confirmed)
+            .map_or(0, |g| i64::from(g.caller.resume_ms))
+    }
+
     pub(in crate::synchronized) fn guest(&self) -> bool {
         self.guest.is_some()
     }

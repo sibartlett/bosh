@@ -846,8 +846,14 @@ impl Group {
                 }
             }
             self.mode = SyncMode::Play;
-            self.at =
-                now + self.players.iter().filter(|p| p.ready && !p.unstarted()).map(|p| p.delay).max().unwrap_or(500);
+            self.at = now
+                + self
+                    .players
+                    .iter()
+                    .filter(|p| p.ready && !p.unstarted())
+                    .map(|p| p.delay + p.resume_delay())
+                    .max()
+                    .unwrap_or(500);
             for p in &mut self.players {
                 if !p.ready {
                     if let Some(g) = &mut p.guest
@@ -859,7 +865,7 @@ impl Group {
                     p.notify();
                     continue;
                 }
-                p.instruct(SyncMode::Play, self.position, self.at, now);
+                p.instruct(SyncMode::Play, self.position, self.at - p.resume_delay(), now);
                 p.recovering = false;
             }
         }

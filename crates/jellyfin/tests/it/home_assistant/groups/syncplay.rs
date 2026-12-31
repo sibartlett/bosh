@@ -140,7 +140,13 @@ async fn home_assistant_and_two_independent_joiners_share_the_clock() {
     let (sign_in, account, profile): (Uuid, Uuid, Uuid) =
         sqlx::query_as("SELECT id,account_id,profile_id FROM sessions LIMIT 1").fetch_one(s.db.read()).await.unwrap();
     let (changed, _rx) = tokio::sync::watch::channel(());
-    let c = Connection { who: targets::Who { account, profile }, sign_in, device: Uuid::from_u128(555), changed };
+    let c = Connection {
+        who: targets::Who { account, profile },
+        sign_in,
+        device: Uuid::from_u128(555),
+        resume_ms: 0,
+        changed,
+    };
     let api = s.api.joining();
     let offer = api.list(&c).await.unwrap().remove(0);
     assert_eq!(offer.id.simple().to_string(), r.offer);
@@ -385,6 +391,27 @@ async fn sparse_progress_confirms_but_a_quarter_second_in_transit_never_seeks() 
 }
 
 #[tokio::test]
+async fn late_untimed_progress_can_trigger_a_seek_but_cannot_advance_release() {
+    let mut r = Room::new().await;
+    let queue = r.join().await;
+    let play = r.load().await;
+    r.post("Ready", r.sample(&queue, 66_000, false), 204).await;
+    command(&mut r.socket, "Unpause").await;
+    r.post("Ping", json!({"Ping":20}), 204).await;
+    r.s.clock.advance(Duration::from_secs(1));
+    for position in [75_000, 85_000] {
+        r.s.clock.advance(Duration::from_secs(10));
+        r.report(&play, "/Progress", position).await;
+    }
+    let seek = command(&mut r.socket, "Seek").await;
+    assert_eq!(seek["PositionTicks"], 882_000_000);
+    r.post("Ready", r.sample(&queue, 88_200, false), 204).await;
+    let release = command(&mut r.socket, "Unpause").await;
+    r.s.clock.advance(Duration::from_millis(2200));
+    assert_eq!(release["When"], r.sample(&queue, 0, false)["When"]);
+}
+
+#[tokio::test]
 async fn racing_next_advances_once_and_a_retired_offer_cannot_be_reused() {
     let mut r = Room::new().await;
     let (queue, play) = r.start().await;
@@ -441,6 +468,37 @@ impl Room {
             tab.barrier().await;
         }
     }
+}
+
+#[tokio::test]
+async fn chrome_web_gets_a_decoder_lead_after_a_hold_but_not_on_first_load() {
+    let mut r = Room::new().await;
+    // Keep the device id the fixture sends on every subsequent request.
+    let auth = HOME_ASSISTANT
+        .replace("Home Assistant", "Jellyfin Web")
+        .replace("'Home'", "Chrome")
+        .replace("2026.11.4", "12.4.0");
+    let request = Request::post("/Users/AuthenticateByName")
+        .header("authorization", auth)
+        .header("content-type", "application/json")
+        .body(Body::from(json!({"Username":"sam","Pw":PASSWORD}).to_string()))
+        .unwrap();
+    let response = r.s.router.clone().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), 200);
+    r.token = json(response).await["AccessToken"].as_str().unwrap().to_owned();
+    r.socket = socket(&r.s, &r.token).await;
+    let (queue, _) = r.start().await;
+    r.s.clock.advance(Duration::from_millis(100));
+    r.post("Buffering", r.sample(&queue, 66_400, false), 204).await;
+    command(&mut r.socket, "Seek").await;
+    r.ready_peers().await;
+    r.post("Ready", r.sample(&queue, 66_400, false), 204).await;
+    let release = command(&mut r.socket, "Unpause").await;
+    let anchor = r.a.plan("play").await;
+    let now = context::ms(r.s.clock.elapsed());
+    assert_eq!(anchor["at_ms"], now + 535);
+    r.s.clock.advance(Duration::from_millis(500));
+    assert_eq!(release["When"], r.sample(&queue, 0, false)["When"]);
 }
 
 #[tokio::test]
