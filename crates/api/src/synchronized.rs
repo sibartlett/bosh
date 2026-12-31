@@ -296,7 +296,10 @@ async fn begin(
             if require_all && body.members.len() != saved.members.len() {
                 return Err(invalid());
             }
-            if !selection.iter().all(|(id, p)| saved.members.iter().any(|m| m.apple_tv == p.tv && m.id == *id)) {
+            if !selection
+                .iter()
+                .all(|(id, p)| saved.members.iter().any(|m| m.apple_tv == p.tv.is_some() && m.id == *id))
+            {
                 return Err(invalid());
             }
             Some(SavedGroupSnapshot { id: saved.id, name: saved.name })

@@ -3,7 +3,9 @@
 //! the remote target and the lifetime of the receiver connection.
 
 mod correction;
+mod timing;
 pub use correction::Correction;
+pub(crate) use timing::{Timing, Timings};
 
 use super::*;
 use crate::airplay::player::synchronized::{Sample, Transport};
@@ -80,7 +82,11 @@ impl Casting {
 
     /// Call only after checking group_tvs and the account. No connection
     /// is opened until the whole selection is committed and has a plan.
-    pub fn synchronized_player(&self, caster: Caster, target: Uuid) -> Option<(SyncLink, mpsc::Receiver<Event>)> {
+    pub fn synchronized_player(
+        &self,
+        caster: Caster,
+        target: Uuid,
+    ) -> Option<(SyncLink, mpsc::Receiver<Event>, Correction)> {
         let device = self.receiver(caster, target)?;
         let key = device.key();
         let previous = self
@@ -92,15 +98,17 @@ impl Casting {
         let who = Who { profile: caster.profile, device: previous.unwrap_or_else(|| self.inner.context.new_id()) };
         let (plans, receive) = watch::channel(None);
         let (events, read) = mpsc::channel(16);
-        let player = Receiver { casting: self.clone(), target, device, caster, who, events };
+        let timing = self.state().timings.for_player(caster, target);
+        let player = Receiver { timing: timing.clone(), casting: self.clone(), target, device, caster, who, events };
         tokio::spawn(player.run(receive, None));
-        Some((SyncLink { device: who.device, plans }, read))
+        Some((SyncLink { device: who.device, plans }, read, Correction::new(timing)))
     }
 }
 
 type Plans = watch::Receiver<Option<SyncPlan>>;
 
 struct Receiver {
+    timing: Timing,
     casting: Casting,
     target: Uuid,
     device: Found,
@@ -489,6 +497,7 @@ impl Registration<'_> {
     ) -> Result<(), CastError> {
         let mut closing = Closing(Some(Transport::new(session, media)));
         let tv = closing.0.as_mut().ok_or(CastError::Superseded)?;
+        tv.use_timing(self.receiver.timing.clone());
         let timeout = |_| CastError::Failed("groups.cannotJoin");
         tokio::time::timeout(Duration::from_secs(10), tv.load()).await.map_err(timeout)?.map_err(timing_error)?;
         loop {

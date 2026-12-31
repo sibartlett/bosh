@@ -452,7 +452,9 @@ async fn a_browser_catching_up_does_not_hold_the_tv_waiting_for_its_replacement(
 #[tokio::test]
 #[ignore = "timing experiment on the manual clock"]
 async fn measure_room_spread() {
-    for mixed in [false, true] {
+    // Keep the original one-second browser as a control. A third pass
+    // uses the new browser's faster reports but no learned release lead.
+    for (mixed, burst) in [(false, false), (true, false), (true, true)] {
         let (s, screens, tv, den) = rooms().await;
         screens.update("tv", |s| s.delays = [260, 67, 270, 83, 75]);
         screens.update("den", |s| s.delays = [120, 42, 90, 0, 0]);
@@ -514,7 +516,10 @@ async fn measure_room_spread() {
                         } else {
                             web_position += web_rate * 100;
                         }
-                        if tick % 10 == 0 {
+                        let elapsed = now - web.plan["at_ms"].as_i64().unwrap();
+                        let extra =
+                            burst && (elapsed == 300 || elapsed == 500 || (web_rate != 1000 && elapsed % 200 == 100));
+                        if tick % 10 == 0 || extra {
                             web.read_at_rate("playing", now, web_position / 1000, web_rate).await;
                             let next = web.plan["rate_per_mille"].as_i64().unwrap();
                             rates += i32::from(next != web_rate);
@@ -538,7 +543,7 @@ async fn measure_room_spread() {
                 let first = gaps[0].0;
                 gaps.sort_by_key(|(_, gap)| *gap);
                 println!(
-                    "mixed={mixed} session={run} {action} first={first} recovery={recovery:?} samples={} outside={} median={} p95={} max={} web_changes={rates}",
+                    "mixed={mixed} burst={burst} session={run} {action} first={first} recovery={recovery:?} samples={} outside={} median={} p95={} max={} web_changes={rates}",
                     gaps.len(),
                     gaps.iter().filter(|(_, g)| *g > 20).count(),
                     gaps[gaps.len() / 2].1,

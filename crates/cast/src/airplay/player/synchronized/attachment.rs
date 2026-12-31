@@ -108,6 +108,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         if probe.plans.changed().await.is_err() {
             return Ok(true);
         }
+        self.use_timing(probe.timing.clone());
         let mut normal_only = false;
         loop {
             let Some(mut plan) = probe.plans.borrow_and_update().clone() else { return Ok(true) };

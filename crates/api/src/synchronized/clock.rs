@@ -67,6 +67,11 @@ pub(super) struct Player {
     aligned: bool,
     aligned_since: Option<i64>,
     direction: i64,
+    /// At normal speed, the measured offset from the group clock also
+    /// gives the position difference projected to any common instant.
+    offset: Option<i64>,
+    aim: i64,
+    switch_cost: i64,
     playing: bool,
     last_progress: Option<(i64, PlayState)>,
 }
@@ -102,7 +107,7 @@ impl Player {
             away: None,
             who,
             link: choice.link,
-            tv: choice.tv.then(Default::default),
+            tv: choice.tv,
             ticket,
             plan,
             ready: false,
@@ -121,6 +126,9 @@ impl Player {
             aligned: false,
             aligned_since: None,
             direction: 0,
+            offset: None,
+            aim: 0,
+            switch_cost: 0,
             playing: false,
             last_progress: None,
         }
@@ -154,7 +162,7 @@ impl Player {
         self.aligned_since = None;
         self.last = None;
         self.aligned = false;
-        self.direction = 0;
+        self.reset_correction();
         self.playing = false;
         self.last_progress = None;
         self.ready = mode == SyncMode::Play;
@@ -191,7 +199,7 @@ impl Player {
             self.last = None;
             self.last_progress = None;
             self.aligned = false;
-            self.direction = 0;
+            self.reset_correction();
             self.plan.rate_per_mille = NORMAL;
             self.recovering = self.plan.mode == SyncMode::Play;
             if media.is_some() && self.recovering && self.guest.as_ref().is_some_and(|g| g.sparse.loaded) {
@@ -272,29 +280,57 @@ impl Player {
         self.last.is_some_and(|at| now - at <= FRESH)
     }
 
-    fn correct(&mut self, reading: &SyncReading, expected: i64, projected: i64, now: i64) {
+    fn reset_correction(&mut self) {
+        self.direction = 0;
+        self.offset = None;
+        self.aim = 0;
+        if let Some(tv) = &mut self.tv {
+            tv.reset();
+        }
+    }
+
+    fn cost(&self, at: i64) -> i64 {
+        self.tv.as_ref().map_or(self.switch_cost, |tv| tv.cost(at))
+    }
+
+    fn correct(&mut self, reading: &SyncReading, expected: i64, projected: i64, now: i64, aim: Option<i64>) {
         let gap = reading.position_ms - expected;
-        let normal = reading.rate_per_mille == Some(NORMAL) && self.plan.rate_per_mille == NORMAL;
+        let current = self.plan.rate_per_mille;
+        let normal = reading.rate_per_mille == Some(NORMAL) && current == NORMAL;
         let magnitude = gap.abs();
         self.aligned = normal && magnitude <= 10;
         self.recovering = magnitude >= 2000;
+        self.offset = normal.then_some(gap);
         if self.recovering {
             self.instruct(SyncMode::Play, projected, now + self.delay, now);
-        } else if let Some(tv) = &mut self.tv {
-            self.plan.rate_per_mille = tv.rate(reading.at_ms, gap, self.plan.rate_per_mille);
-        } else if magnitude <= 10 {
-            self.plan.rate_per_mille = NORMAL;
+            return;
+        }
+        if current == NORMAL {
+            let Some(goal) = aim.filter(|_| normal && magnitude > 10) else {
+                self.reset_correction();
+                self.offset = normal.then_some(gap);
+                return;
+            };
+            self.aim = goal;
+        }
+        let error = gap - self.aim;
+        if let Some(tv) = &mut self.tv {
+            self.plan.rate_per_mille = tv.rate(reading.at_ms, gap, current, self.aim);
+        } else if current != NORMAL {
+            // Keep one speed until the estimated crossing. A new speed
+            // can itself interrupt playback for an audio buffer.
+            if error.abs() <= 5 || error.signum() != self.direction {
+                self.plan.rate_per_mille = NORMAL;
+                self.direction = 0;
+            }
+        } else if magnitude <= 100 && reading.at_ms - self.plan.at_ms < 250 {
             self.direction = 0;
         } else {
-            // A large error gets an immediate adjustment. For small gaps
-            // require two readings on the same side to avoid chasing noise.
-            if magnitude > 100 || self.direction == gap.signum() {
-                let change = i32::try_from((gap / 2).clamp(-50, 50)).unwrap_or_default();
+            if magnitude > 20 || self.direction == error.signum() {
+                let change = i32::try_from(error.clamp(-50, 50)).unwrap_or_default();
                 self.plan.rate_per_mille = NORMAL - change;
-            } else {
-                self.plan.rate_per_mille = NORMAL;
             }
-            self.direction = gap.signum();
+            self.direction = error.signum();
         }
     }
 }
@@ -512,6 +548,44 @@ impl Group {
         }
     }
 
+    /// Compare the extremes, excluding stale positions, players still
+    /// loading and apps whose progress isn't timed. A nearby group can
+    /// meet the spread goal by moving just its cheaper outlier. Always
+    /// bring large errors back to the anchor, including a common offset.
+    fn aim(&self, index: usize, gap: i64, now: i64, cost: i64) -> Option<i64> {
+        if !(11..=100).contains(&gap.unsigned_abs()) {
+            return Some(0);
+        }
+        let mut low = i64::MAX;
+        let mut high = i64::MIN;
+        let mut cheaper = false;
+        for (i, p) in self.players.iter().enumerate() {
+            if i == index || !p.playing || !p.fresh(now) || p.replacing.is_some() || p.plan.rate_per_mille != NORMAL {
+                continue;
+            }
+            let Some(offset) = p.offset else { continue };
+            if offset.abs() > 100 {
+                continue;
+            }
+            low = low.min(offset);
+            high = high.max(offset);
+            if offset.abs() > 10 && offset.signum() != gap.signum() {
+                cheaper |= (p.cost(now), i) < (cost, index);
+            }
+        }
+        let spread = high.max(gap) - low.min(gap);
+        // If one switch would lose more than the error and the room
+        // already meets its target, leave this player alone. Otherwise
+        // prefer the cheaper of two opposing corrections. Break ties
+        // consistently so two costly players never wait for each other.
+        if gap.abs() <= 20 && (if spread <= 20 { cost > gap.abs() } else { cheaper }) {
+            return None;
+        }
+        // Aim between the remaining extremes, keeping half the 10 ms
+        // clock tolerance for sampling and scheduling uncertainty.
+        Some(if spread <= 10 { 0 } else { ((low + high) / 2).clamp(-5, 5) })
+    }
+
     pub fn read(
         &mut self,
         playback: &Playback,
@@ -573,8 +647,19 @@ impl Group {
         }
         if !p.fresh(now) {
             p.aligned_since = None;
-            p.direction = 0;
+            if p.plan.rate_per_mille == NORMAL {
+                p.reset_correction();
+            }
         }
+        let aim = if r.state == SyncState::Playing && p.plan.rate_per_mille == NORMAL {
+            p.switch_cost = i64::from(r.delay_ms.filter(|ms| *ms <= 100).unwrap_or(0));
+            let cost = p.cost(now);
+            self.aim(index, r.position_ms - expected, now, cost)
+        } else {
+            Some(0)
+        };
+        let p = &mut self.players[index];
+        p.offset = None;
         p.last = Some(r.at_ms);
         p.heard = now;
         p.aligned = false;
@@ -632,7 +717,7 @@ impl Group {
                     p.ready = true;
                 }
             }
-            SyncState::Playing => p.correct(r, expected, projected, now),
+            SyncState::Playing => p.correct(r, expected, projected, now, aim),
             SyncState::Buffering => {
                 p.clear_paused_join();
                 p.ready = false;
@@ -793,9 +878,7 @@ impl Group {
             .collect();
         for p in &mut self.players {
             if !p.fresh(now) {
-                if let Some(tv) = &mut p.tv {
-                    tv.reset();
-                }
+                p.reset_correction();
                 p.plan.rate_per_mille = NORMAL;
             }
             // The group is in sync when every player is. An unmeasured

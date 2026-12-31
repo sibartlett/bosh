@@ -70,11 +70,15 @@ impl Player {
     }
 
     async fn read_at_rate(&mut self, state: &str, at: i64, position: i64, rate: i64) {
+        self.sample(state, at, position, rate, 700).await;
+    }
+
+    async fn sample(&mut self, state: &str, at: i64, position: i64, rate: i64, delay: u32) {
         say(
             &mut self.socket,
             json!({"type":"sync","reading":{
                 "ticket":self.plan["ticket"],"session":self.plan["session"],"revision":self.plan["revision"],"playback":self.playback,
-                "state":state,"at_ms":at,"position_ms":position,"delay_ms":700,"rate_per_mille":rate
+                "state":state,"at_ms":at,"position_ms":position,"delay_ms":delay,"rate_per_mille":rate
             }}),
         )
         .await;
@@ -134,6 +138,31 @@ async fn ready(a: &mut Player, b: &mut Player, at: i64) {
     b.until("mode", json!("play")).await;
     assert_eq!(a.plan["at_ms"], at + 800);
     assert_eq!(b.plan["at_ms"], at + 800);
+}
+
+#[tokio::test]
+async fn only_the_cheaper_player_moves_to_close_a_small_spread() {
+    let s = setup().await;
+    let (mut a, mut b, _) = pair(&s, "sam").await;
+    ready(&mut a, &mut b, 0).await;
+    s.clock.advance(Duration::from_millis(1000));
+    for at in [1200, 1400, 1600] {
+        s.clock.advance(Duration::from_millis(200));
+        let expected = 89200 + at;
+        a.sample("playing", at, expected - 15, 1000, 65).await;
+        b.sample("playing", at, expected + 15, 1000, 0).await;
+    }
+    b.until("rate_per_mille", json!(980)).await;
+    assert_eq!(a.plan["rate_per_mille"], 1000);
+    // Meet the slower player 5 ms behind the anchor, never reset the clock.
+    s.clock.advance(Duration::from_millis(1000));
+    b.sample("playing", 2600, 91795, 980, 0).await;
+    b.until("rate_per_mille", json!(1000)).await;
+    assert_eq!(b.plan["at_ms"], 800);
+    // A stale peer cannot draw a new correction off the clock.
+    s.clock.advance(Duration::from_millis(2200));
+    b.sample("playing", 4800, 94036, 1000, 0).await;
+    b.until("rate_per_mille", json!(964)).await;
 }
 
 #[tokio::test]

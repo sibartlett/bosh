@@ -7,7 +7,7 @@ use targets::TargetError;
 
 pub(super) struct Choice {
     pub link: SyncLink,
-    pub tv: bool,
+    pub tv: Option<cast::synchronized::Correction>,
 }
 
 fn unsupported(target: Uuid) -> ApiError {
@@ -20,7 +20,7 @@ pub(super) async fn choices(state: &AppState, viewer: Viewer, ids: &[Uuid]) -> R
     let mut selected = Vec::new();
     for &target in ids {
         if let Some(link) = state.targets.synchronization(&who, target) {
-            selected.push((target, Choice { link, tv: false }));
+            selected.push((target, Choice { link, tv: None }));
             continue;
         }
         let casting = state.casting.get().ok_or_else(|| unsupported(target))?;
@@ -31,9 +31,10 @@ pub(super) async fn choices(state: &AppState, viewer: Viewer, ids: &[Uuid]) -> R
             return Err(unsupported(target));
         }
         let caster = cast::Caster { account: viewer.account, profile: viewer.profile };
-        let (link, events) = casting.synchronized_player(caster, target).ok_or_else(|| unsupported(target))?;
+        let (link, events, correction) =
+            casting.synchronized_player(caster, target).ok_or_else(|| unsupported(target))?;
         receive(state, viewer, target, events);
-        selected.push((target, Choice { link, tv: true }));
+        selected.push((target, Choice { link, tv: Some(correction) }));
     }
     Ok(selected)
 }
@@ -41,7 +42,7 @@ pub(super) async fn choices(state: &AppState, viewer: Viewer, ids: &[Uuid]) -> R
 impl Choice {
     pub fn check(&self, state: &AppState, viewer: Viewer, target: Uuid) -> Result<(), ApiError> {
         let who = targets::Who { account: viewer.account, profile: viewer.profile };
-        let current = if self.tv {
+        let current = if self.tv.is_some() {
             state
                 .targets
                 .find(&who, target)
