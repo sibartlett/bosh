@@ -68,6 +68,7 @@ pub(super) struct Player {
     aligned_since: Option<i64>,
     direction: i64,
     browser_attempts: u8,
+    interrupted: bool,
     adjusted_at: i64,
     /// At normal speed, the measured offset from the group clock also
     /// gives the position difference projected to any common instant.
@@ -129,6 +130,7 @@ impl Player {
             aligned_since: None,
             direction: 0,
             browser_attempts: 0,
+            interrupted: false,
             adjusted_at: 0,
             offset: None,
             aim: 0,
@@ -168,6 +170,7 @@ impl Player {
         self.aligned = false;
         self.reset_correction();
         self.browser_attempts = 0;
+        self.interrupted = false;
         self.playing = false;
         self.last_progress = None;
         self.ready = mode == SyncMode::Play;
@@ -206,6 +209,7 @@ impl Player {
             self.aligned = false;
             self.reset_correction();
             self.browser_attempts = 0;
+            self.interrupted = false;
             self.plan.rate_per_mille = NORMAL;
             self.recovering = self.plan.mode == SyncMode::Play;
             if media.is_some() && self.recovering && self.guest.as_ref().is_some_and(|g| g.sparse.loaded) {
@@ -296,10 +300,8 @@ impl Player {
     }
 
     fn stale(&mut self) {
-        // Silence interrupted this attempt. We don't know whether it
-        // would have worked, so allow another when fresh readings resume.
         if self.plan.rate_per_mille != NORMAL && self.tv.is_none() {
-            self.browser_attempts = self.browser_attempts.saturating_sub(1);
+            self.interrupted = true;
         }
         self.reset_correction();
         self.plan.rate_per_mille = NORMAL;
@@ -681,6 +683,11 @@ impl Group {
         }
         if !p.fresh(now) {
             p.stale();
+        }
+        // An old sample can expire even during a steady flow of delayed
+        // reports. Only give the attempt back after a gap in arrivals.
+        if std::mem::take(&mut p.interrupted) && now - p.heard > FRESH {
+            p.browser_attempts = p.browser_attempts.saturating_sub(1);
         }
         let aim = if r.state == SyncState::Playing && p.plan.rate_per_mille == NORMAL {
             p.switch_cost = i64::from(r.delay_ms.filter(|ms| *ms <= 100).unwrap_or(0));

@@ -1712,10 +1712,11 @@ it or **Edit** to rename it, change its devices or delete it.
   readings over 10 ms on the same side. Change speed by at most 5%.
   Return to normal within 5 ms of the aim or on crossing it, after a
   second if the browser ignores the rate, and always by 45 seconds.
-  A gap in reports over two seconds interrupts the attempt without
-  counting it. After two attempts wait for three seconds in sync, a
-  new plan or another stream before changing speed again. At two
-  seconds or more of drift, seek. Never move the other players' clock.
+  An expired reading ends a correction. Drop that attempt from the
+  count only if reports stopped arriving for over two seconds.
+  After two attempts wait for three seconds in sync, a new plan or
+  another stream before changing speed again. At two seconds or more
+  of drift, seek. Never move the other players' clock.
 - **Ends** when its last player leaves, or after 15 minutes paused with
   no one playing. A player whose session ends leaves the group.
 - **API**: Manage saved groups under `/api/v1/playback/groups`. Start a

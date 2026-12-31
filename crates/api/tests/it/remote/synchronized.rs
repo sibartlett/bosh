@@ -82,6 +82,10 @@ impl Player {
             }}),
         )
         .await;
+        self.barrier().await;
+    }
+
+    async fn barrier(&mut self) {
         // A command on this same socket is a barrier for the reading.
         say(&mut self.socket, json!({"type":"command","target":Uuid::nil(),"id":73,"command":{"type":"stop"}})).await;
         loop {
@@ -204,7 +208,7 @@ async fn an_unsettled_browser_confirms_play_without_starting_a_correction_or_cou
     let s = setup().await;
     let (mut a, mut b, _) = pair(&s, "sam").await;
     ready(&mut a, &mut b, 0).await;
-    for (at, gap) in [(1000, 0), (2000, 150), (3000, 0), (4000, 0)] {
+    for (at, gap) in [(1000, 150), (2000, 0), (3000, 0), (4000, 0), (5000, 0)] {
         s.clock.advance(Duration::from_secs(1));
         say(
             &mut b.socket,
@@ -214,15 +218,32 @@ async fn an_unsettled_browser_confirms_play_without_starting_a_correction_or_cou
             }}),
         )
         .await;
+        b.barrier().await;
         if at == 1000 {
             b.until("status", json!("catching_up")).await;
             assert_eq!(sessions(&s, "sam").await[0]["members"][1]["confirmed"], true);
         }
+        assert_eq!(b.plan["status"], "catching_up");
+        assert_eq!(b.plan["rate_per_mille"], 1000);
     }
-    s.clock.advance(Duration::from_secs(1));
-    b.read("playing", 5000, 94200).await;
-    assert_eq!(b.plan["status"], "catching_up");
+}
+
+#[tokio::test]
+async fn continuously_delayed_reports_cannot_renew_an_ignored_rate_forever() {
+    let s = setup().await;
+    let (mut a, mut b, _) = pair(&s, "sam").await;
+    ready(&mut a, &mut b, 0).await;
+    s.clock.advance(Duration::from_millis(3000));
+    b.read("playing", 1100, 90150).await;
+    b.until("rate_per_mille", json!(1050)).await;
+    // Each sample arrives 1.9 seconds late. The previous one is
+    // stale on arrival, but the reports never stopped.
+    for at in (1300..=3100).step_by(200) {
+        s.clock.advance(Duration::from_millis(200));
+        b.read("playing", at, 89200 + at - 150).await;
+    }
     assert_eq!(b.plan["rate_per_mille"], 1000);
+    assert_eq!(b.plan["status"], "catching_up");
 }
 
 #[tokio::test]
