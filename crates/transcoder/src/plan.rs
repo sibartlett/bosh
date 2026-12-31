@@ -1225,15 +1225,19 @@ fn picture_until(ms: i64) -> String {
 }
 
 /// How a copied keyframe that stays is shown again in a segment (ms): once a
-/// second or a little more often, and twice right before its end. MPEG-TS
-/// says when a frame is shown, not how long: a player has a segment's last
-/// two only once it has the next segment, and one that waits at a seek into
-/// what they fill (Chrome's own) never asks for that.
+/// second or a little more often, and in MPEG-TS twice right before its end.
+/// MPEG-TS doesn't say how long a frame is shown: a player has a segment's
+/// last two only once it has the next segment, and one that waits at a seek
+/// into what they fill (Chrome's own) never asks for that. fMP4 says, and has
+/// none so close to the film's end: Chrome's own player stops at an error
+/// when it seeks back from there (docs/TRANSCODER.md, "Where a film ends").
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Stills {
     segment_ms: f64,
     /// Of those that come evenly.
     even: i64,
+    /// Of those right before its end.
+    at_end: i64,
 }
 
 /// How far before a segment's end those at its end are, and apart (ms).
@@ -1243,25 +1247,28 @@ const STILL_LAST_MS: i64 = 60;
 const STILL_JITTER_MS: i64 = 20;
 
 impl Stills {
-    fn of(segment_ms: f64) -> Self {
-        Self { segment_ms, even: (segment_ms / 1000.0).ceil().max(1.0) as i64 }
+    fn of(segment_ms: f64, format: SegmentFormat) -> Self {
+        let at_end = if format == SegmentFormat::Ts { 2 } else { 0 };
+        Self { segment_ms, even: (segment_ms / 1000.0).ceil().max(1.0) as i64, at_end }
     }
 
     fn a_segment(self) -> i64 {
-        self.even + 2
+        self.even + self.at_end
     }
 
     /// The bitstream filter that gives each its times, decoded `delay_ms`
     /// before it is shown.
     fn times(self, delay_ms: i64) -> String {
-        let Self { segment_ms, even } = self;
+        let Self { segment_ms, even, at_end } = self;
         let (all, whole) = (self.a_segment(), segment_ms / 1000.0);
         let (every, last) = (whole / even as f64, secs(STILL_LAST_MS));
         // Which it is in its segment, and when that one starts.
         let set = format!("st(0\\,mod(N\\,{all}))*0+floor(N/{all})*{whole}");
         let at = format!("if(lt(ld(0)\\,{even})\\,ld(0)*{every}\\,{whole}-({all}-ld(0))*{last})");
-        let lasts =
-            format!("if(lt(ld(0)\\,{})\\,{every}\\,if(lt(ld(0)\\,{even})\\,{every}-2*{last}\\,{last}))", even - 1);
+        let lasts = format!(
+            "if(lt(ld(0)\\,{})\\,{every}\\,if(lt(ld(0)\\,{even})\\,{every}-{at_end}*{last}\\,{last}))",
+            even - 1
+        );
         format!(
             "setts=pts=({set}+{at})/TB:dts=({set}+{at}-{})/TB:duration=(st(0\\,mod(N\\,{all}))*0+{lasts})/TB",
             secs(delay_ms)
@@ -2088,7 +2095,7 @@ impl Plan {
         let from = self.held_from?;
         let segments = self.segment_count() - from;
         let held_ms = self.duration_ms - self.boundaries[from as usize];
-        Some((Stills::of(held_ms as f64 / f64::from(segments)), segments))
+        Some((Stills::of(held_ms as f64 / f64::from(segments), self.segment_format), segments))
     }
 
     /// The list that shows the keyframe in the file `still` beside it for as
@@ -3155,6 +3162,13 @@ impl Plan {
             if from_ms > 0 {
                 // From the keyframe on: that frame may last longer.
                 a.push_all(["-noaccurate_seek", "-ss", &secs(from_ms)]);
+            }
+            if self.seeks_by_picture {
+                // Read from anywhere, not a keyframe: up to the next one a
+                // GPU's decoder fails at each frame, which may be most of
+                // those read, and FFmpeg would give up. Only the last has to
+                // be there.
+                a.push_all(["-max_error_rate", "1"]);
             }
             unturn(&mut a);
             a.push_all(input_options(ctx.input).iter().copied());
@@ -4834,6 +4848,11 @@ mod tests {
         assert!(held.contains("-noaccurate_seek -ss 28.000 "), "{held}");
         assert!(held.contains("tpad=stop=-1:stop_mode=clone,trim=start=2.100,setpts=PTS-STARTPTS,"), "{held}");
         assert!(held.contains(" -max_interleave_delta 0 -t "), "it ends: {held}");
+        assert!(!held.contains("-max_error_rate"), "read from a keyframe on, it tells: {held}");
+        let recorded = Plan { seeks_by_picture: true, ..plan.clone() };
+        let held = args_string(&recorded.past_an_end(&film, 9).unwrap(), 9, 11);
+        assert!(held.contains("-max_error_rate 1 "), "whatever comes before a keyframe: {held}");
+        assert!(!args_string(&recorded, 7, 8).contains("-max_error_rate"), "of the film itself, it tells");
         // It is made as the frames before it were, for the same init: decoded
         // on the GPU too, by options of its input's and not the sound's.
         let gpu = ffmpeg_with(vec![nvenc()], vec![]);
@@ -4859,14 +4878,17 @@ mod tests {
         let (last, before) = (plan.segment_count(), plan.clone());
         assert_eq!(plan.boundaries[from as usize..], [30_000, 33_666, 37_333, 41_000], "all alike");
         (plan.still, plan.decode_delay_ms) = (Some("/jobs/1/stills".into()), 80);
-        let held = args_string(&plan.past_an_end(&film, from).unwrap(), from, last);
-        // Four a segment and two at its end, as many as there are segments,
-        // read as they are shown.
-        let list = plan.stills_list().unwrap();
-        assert_eq!(list.matches("file still\nduration 0.611111\n").count(), 18, "{list}");
-        assert!(held.contains(" -f concat -auto_convert 0 -i file:/jobs/1/stills "), "{held}");
-        assert!(held.contains(",noise=drop=gte(n\\,18) "), "{held}");
-        assert!(held.contains("-map 1:0 -c:v copy -bsf:v setts="), "{held}");
+        // Four a segment and in MPEG-TS two at its end, as many as there are
+        // segments, read as they are shown.
+        for (format, each, all) in [(SegmentFormat::Ts, "0.611111", 18), (SegmentFormat::Fmp4, "0.916667", 12)] {
+            plan.segment_format = format;
+            let held = args_string(&plan.past_an_end(&film, from).unwrap(), from, last);
+            let list = plan.stills_list().unwrap();
+            assert_eq!(list.matches(&format!("file still\nduration {each}\n")).count(), all, "{list}");
+            assert!(held.contains(" -f concat -auto_convert 0 -i file:/jobs/1/stills "), "{held}");
+            assert!(held.contains(&format!(",noise=drop=gte(n\\,{all}) ")), "{held}");
+            assert!(held.contains("-map 1:0 -c:v copy -bsf:v setts="), "{held}");
+        }
         // One that couldn't be kept: the last segment with a picture goes on.
         let without = before.without_held_picture();
         assert_eq!((without.held_from, without.segment_count(), without.duration_ms), (None, from, 41_000));
@@ -4879,13 +4901,16 @@ mod tests {
 
     #[test]
     fn stills_fill_a_segment_up_to_its_end() {
-        let stills = Stills::of(4_000.0);
+        let stills = Stills::of(4_000.0, SegmentFormat::Ts);
         assert_eq!(stills.a_segment(), 6);
         let times = stills.times(80);
         let at = "st(0\\,mod(N\\,6))*0+floor(N/6)*4+if(lt(ld(0)\\,4)\\,ld(0)*1\\,4-(6-ld(0))*0.060)";
         assert!(times.starts_with(&format!("setts=pts=({at})/TB:dts=({at}-0.080)/TB:duration=(")), "{times}");
-        assert_eq!(Stills::of(900.0).even, 1);
-        assert_eq!(Stills::of(4_001.0).even, 5);
+        // None right before the end in fMP4, where each says how long it lasts.
+        let stills = Stills::of(4_000.0, SegmentFormat::Fmp4);
+        assert_eq!((stills.even, stills.a_segment()), (4, 4));
+        assert_eq!(Stills::of(900.0, SegmentFormat::Ts).even, 1);
+        assert_eq!(Stills::of(4_001.0, SegmentFormat::Ts).even, 5);
     }
 
     #[test]

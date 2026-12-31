@@ -260,7 +260,7 @@ a flag:
 | `hdr_transcode` | a 10-bit HEVC encoder works: transcodes can keep HDR |
 | `trickplay_version` | the version of the seek previews it makes (`TrickplayInfo.version`) |
 | `trickplay_runs` | how many seek-preview sets it makes at once |
-| `probe_version` | the version of what `POST /v1/probe` reads: it goes up whenever probes read more of a file that servers use (1: the first; 3: where each track ends; not for `hdr10_metadata` and `hdr10_peak`, which the jobs whose tone mapper is told them read, once a file until a restart), and a server probes again what an older version probed |
+| `probe_version` | the version of what `POST /v1/probe` reads: it goes up whenever probes read more of a file that servers use (1: the first; 3: where each track ends; 4: the same where a file says how long a track lasts instead; not for `hdr10_metadata` and `hdr10_peak`, which the jobs whose tone mapper is told them read, once a file until a restart), and a server probes again what an older version probed |
 
 ### Media
 
@@ -930,7 +930,9 @@ without end.
 
 - **Where they end** is read by the probe from the file's last packets
   (`MediaStream.ends_ms`), or looked for in the file where a track has none
-  there, for 20 s at most, or 5 s while a playback waits. A track that only
+  there, for 20 s at most, or 5 s while a playback waits. What the file says of
+  such a track is checked against its packets there, if there is time: for one
+  that starts late, mkvmerge writes how long it lasts, not when it ends. A track that only
   pauses for long isn't taken to end there. A job whose `media`
   wasn't looked at for it (`ends_read`), from a probe before version 3, asks the
   file's own probe first. It isn't read for addresses
@@ -943,14 +945,23 @@ without end.
   while the sound goes on. A segment ends right where the picture does, and
   processes from there on read the sound alone. A converted picture repeats
   its last frame (`tpad`), decoded, tone mapped and encoded as those before
-  it. A copied one repeats its last keyframe, which is copied into the job's
-  folder with the job (as a `concat` list, so that it is read as it is shown,
-  and `setts`): once a second, and twice right before each segment's end, as
-  MPEG-TS doesn't say how long a frame is shown. It is decoded no longer before
-  it is shown than the film's frames are out of order, so that none is decoded
-  before the film's last. Chrome's own player stops at
-  so few frames in MPEG-TS, so the server asks for fMP4 there wherever the
-  player takes it.
+  it. MPEG-TS is read for that frame from between two keyframes, where a GPU's
+  decoder may fail at most of what it reads, so FFmpeg doesn't give up on
+  errors there (`-max_error_rate 1`). A copied one repeats its last keyframe,
+  which is copied into the job's folder with the job (as a `concat` list, so
+  that it is read as it is shown, and `setts`):
+  - It is shown again once a second. In MPEG-TS, which doesn't say how long a
+    frame is shown, it is also twice right before each segment's end.
+  - It is decoded no longer before it is shown than the film's frames are out
+    of order, and not before the film's last frame has been, by the times of
+    the film's last packets: frames can last longer around the keyframe than
+    at the end.
+  - Chrome's own player stops at so few frames in MPEG-TS, so the server asks
+    for fMP4 there wherever the player takes it. After a seek that player can
+    show a film a few frames late, as much as the sound starts before the
+    picture there. Seeking back, it clears only what starts before the
+    playlist's end, and stops with a parse error if a keyframe is left. So
+    fMP4 has none right before the end.
 - **The sound ends first**: silence follows, of the source's rate and channels
   (`anullsrc`, and `apad` in the segment where it ends). Copied sound can't go
   on as silence. If it ends more than 10 s before the picture, all of it is
@@ -1067,9 +1078,12 @@ Apple's players take HEVC, HDR and Dolby Vision this way, and not in MPEG-TS.
   Vision remux, with the configuration record the stream has once edited)
   are written to `init.mp4` in the job's folder. Players fetch it once and
   decode every segment with it, so every later process must write the same,
-  byte for byte but for two things:
+  byte for byte but for three things:
   - The bitrates FFmpeg notes down for copied tracks, which it guesses from
     the packets it has read. No player decodes by them.
+  - How long the tracks' media headers (`mdhd`) are. FFmpeg writes a longer one
+    past 2³¹ of a track's units: 3½ minutes in at 10,000,000 a second. Its
+    timescale and language must be the same.
   - How long the picture is decoded before it is shown (its edit list), which
     FFmpeg takes from the first keyframe a process reads. In a copied MP4 or
     MOV file it can differ from one keyframe to the next. The fragments of a
@@ -1082,9 +1096,7 @@ Apple's players take HEVC, HDR and Dolby Vision this way, and not in MPEG-TS.
   anywhere with the same encoder and settings write the same init.
   `-movie_timescale 1000` is part of that: FFmpeg 9 otherwise counts the
   film's length in a unit so fine that processes late in a film write longer
-  boxes than those before. A copied track's own unit still can: at
-  10,000,000 a second, a process that starts more than 3½ minutes in writes
-  another init than one before that, and fails.
+  boxes than those before.
 - **An end that wasn't known.** Where a track ends is known before the job is
   made ([Where a film ends](#where-a-film-ends)), but for addresses and files
   whose packets say something else. Then a process finds out:

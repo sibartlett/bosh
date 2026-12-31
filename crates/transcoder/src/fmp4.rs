@@ -896,13 +896,48 @@ fn rebuild(
 /// byte for byte, but for
 /// - the bitrates (`btrt` and in `esds`), which no player decodes by, and
 ///   FFmpeg guesses of copied streams from what it read first;
+/// - how long its tracks' media headers (`mdhd`) are, which FFmpeg writes
+///   longer for a process that starts past 2³¹ of a track's units: only the
+///   timescale and the language in them count;
 /// - how long before it is shown the picture is decoded (its edit list),
 ///   which FFmpeg takes from a process's first keyframe. A copied film's
 ///   keyframes don't all say the same, so its fragments are moved to what
 ///   the kept init says ([`Init::follow`]).
 pub fn interchangeable(a: &[u8], b: &[u8]) -> bool {
-    let plain = |init: &[u8]| without_bitrates(&without_video_shift(init).unwrap_or_else(|_| init.to_vec()));
-    a == b || (a.len() == b.len() && plain(a) == plain(b))
+    let plain = |init: &[u8]| {
+        let init = with_short_media_headers(init, &MEDIA_HEADERS).unwrap_or_else(|_| init.to_vec());
+        without_bitrates(&without_video_shift(&init).unwrap_or(init))
+    };
+    a == b || plain(a) == plain(b)
+}
+
+/// Where an init's tracks have their media headers.
+const MEDIA_HEADERS: [[u8; 4]; 3] = [*b"moov", *b"trak", *b"mdia"];
+
+/// `boxes` with only the timescale and the language in the media headers
+/// (`mdhd`) that `path` leads to.
+fn with_short_media_headers(boxes: &[u8], path: &[[u8; 4]]) -> Result<Vec<u8>> {
+    let mut out = Vec::with_capacity(boxes.len());
+    for b in children(boxes)? {
+        let payload = match path.split_first() {
+            Some((kind, rest)) if b.kind == *kind => with_short_media_headers(b.payload, rest)?,
+            None if b.kind == *b"mdhd" => {
+                // Its version, when it was made and changed, the timescale,
+                // how long it lasts, and the language.
+                let language = if b.payload.first() == Some(&1) { 32 } else { 20 };
+                let language = b.payload.get(language..).ok_or("media header too short")?;
+                [&timescale(b.payload)?.to_be_bytes(), language].concat()
+            }
+            _ => {
+                out.extend_from_slice(b.whole);
+                continue;
+            }
+        };
+        let at = open_box(&mut out, &b.kind);
+        out.extend(payload);
+        close_box(&mut out, at);
+    }
+    Ok(out)
 }
 
 /// `init` with the media time its picture's edit list starts at as zero,
@@ -1582,6 +1617,23 @@ mod tests {
         (0..init(1, 0x11).len()).for_each(|end| drop(without_bitrates(&init(1, 0x11)[..end])));
     }
 
+    /// Past 2³¹ of a track's units FFmpeg writes a longer media header: the
+    /// same init, where its timescale and language are.
+    #[test]
+    fn inits_are_compared_without_how_long_their_media_headers_are() {
+        let long = |timescale, language| full(b"mdhd", 1 << 24, &u32s(&[0, 0, 0, 0, timescale, 0, 7, language]));
+        let init = |video: Vec<u8>, sound: Vec<u8>| handmade_av_init_with(&[], &[video, sound]);
+        let kept = init(mdhd(90_000), mdhd(48_000));
+        for same in [init(long(90_000, 0), mdhd(48_000)), init(mdhd(90_000), long(48_000, 0))] {
+            assert!(Init::from_bytes(&same).is_ok() && same.len() == kept.len() + 12);
+            assert!(interchangeable(&kept, &same) && interchangeable(&same, &kept));
+        }
+        for (timescale, language) in [(90_001, 0), (90_000, 1)] {
+            assert!(!interchangeable(&kept, &init(long(timescale, language), mdhd(48_000))), "{timescale} {language}");
+        }
+        assert!(!interchangeable(&kept, &init(mdhd(90_000), long(48_001, 0))), "the sound's timescale");
+    }
+
     /// Streams of an init and fragments, changed: read box by box, taken
     /// apart, trimmed, edited and written again, or refused, never a panic;
     /// what is written reads back.
@@ -1610,6 +1662,7 @@ mod tests {
             let Ok(init) = Init::parse(&ftyp.bytes, &moov.bytes) else { return };
             assert!(interchangeable(&init.bytes, &init.bytes));
             let _ = without_video_shift(&init.bytes);
+            let _ = with_short_media_headers(&init.bytes, &MEDIA_HEADERS);
             for config in [Some(p7), None] {
                 if let (Ok(bytes), Some(video)) = (set_dovi(&init.bytes, config), init.video) {
                     let again = Init::from_bytes(&bytes).expect("the init written reads");
@@ -1651,13 +1704,16 @@ mod tests {
         values.iter().flat_map(|v| v.to_be_bytes()).collect()
     }
 
+    fn mdhd(timescale: u32) -> Vec<u8> {
+        full(b"mdhd", 0, &u32s(&[0, 0, timescale, 0, 0]))
+    }
+
     fn handmade_init() -> Init {
         let entry = top(b"mp4a", &[0; 28]);
         let stsd = full(b"stsd", 0, &[&u32s(&[1])[..], &entry].concat());
         let minf = top(b"minf", &top(b"stbl", &stsd));
         let hdlr = full(b"hdlr", 0, &[&u32s(&[0])[..], b"soun", &[0; 13]].concat());
-        let mdhd = full(b"mdhd", 0, &u32s(&[0, 0, 48000, 0, 0]));
-        let mdia = top(b"mdia", &[mdhd, hdlr, minf].concat());
+        let mdia = top(b"mdia", &[mdhd(48_000), hdlr, minf].concat());
         let tkhd = full(b"tkhd", 7, &u32s(&[0, 0, 1, 0, 0]));
         let trak = top(b"trak", &[tkhd, mdia].concat());
         let mvhd = full(b"mvhd", 0, &u32s(&[0, 0, 1000, 0]));
@@ -1706,13 +1762,12 @@ mod tests {
 
     // ---- Dolby Vision, by hand
 
-    /// A track: `entry` is the whole sample entry, `trex` its defaults.
-    fn handmade_trak(id: u32, handler: &[u8; 4], timescale: u32, entry: &[u8]) -> Vec<u8> {
+    /// A track: `mdhd` is its whole media header, `entry` its sample entry.
+    fn handmade_trak(id: u32, handler: &[u8; 4], mdhd: &[u8], entry: &[u8]) -> Vec<u8> {
         let stsd = full(b"stsd", 0, &[&u32s(&[1])[..], entry].concat());
         let minf = top(b"minf", &top(b"stbl", &stsd));
         let hdlr = full(b"hdlr", 0, &[&u32s(&[0])[..], handler, &[0; 13]].concat());
-        let mdhd = full(b"mdhd", 0, &u32s(&[0, 0, timescale, 0, 0]));
-        let mdia = top(b"mdia", &[mdhd, hdlr, minf].concat());
+        let mdia = top(b"mdia", &[mdhd, &hdlr, &minf].concat());
         let tkhd = full(b"tkhd", 7, &u32s(&[0, 0, id, 0, 0]));
         top(b"trak", &[tkhd, mdia].concat())
     }
@@ -1720,6 +1775,11 @@ mod tests {
     /// HEVC (track 1, NAL unit lengths of 4 bytes) with `dovi` boxes after
     /// its `hvcC` and a `pasp`, and audio (track 2) of 10-byte samples.
     fn handmade_av_init(dovi: &[Vec<u8>]) -> Vec<u8> {
+        handmade_av_init_with(dovi, &[mdhd(90_000), mdhd(48_000)])
+    }
+
+    /// The same with these media headers.
+    fn handmade_av_init_with(dovi: &[Vec<u8>], mdhd: &[Vec<u8>; 2]) -> Vec<u8> {
         let mut hvcc = vec![1; 23];
         hvcc[21] = 0xF3;
         let mut boxes = top(b"hvcC", &hvcc);
@@ -1729,7 +1789,7 @@ mod tests {
         let audio = top(b"mp4a", &[0; 28]);
         let mvhd = full(b"mvhd", 0, &u32s(&[0, 0, 1000, 0]));
         let trex = [full(b"trex", 0, &u32s(&[1, 1, 3750, 0, 0])), full(b"trex", 0, &u32s(&[2, 1, 1024, 10, 0]))];
-        let traks = [handmade_trak(1, b"vide", 90000, &video), handmade_trak(2, b"soun", 48000, &audio)];
+        let traks = [handmade_trak(1, b"vide", &mdhd[0], &video), handmade_trak(2, b"soun", &mdhd[1], &audio)];
         let moov = top(b"moov", &[mvhd, traks.concat(), top(b"mvex", &trex.concat())].concat());
         [top(b"ftyp", b"isom\0\0\x02\0isomiso6"), moov].concat()
     }
@@ -1766,7 +1826,7 @@ mod tests {
         // A sample entry whose only box says it runs to the entry's end.
         let video = top(b"hvc1", &[&[0; 78][..], &[0, 0, 0, 0], b"pasp", &u32s(&[1, 1])].concat());
         let mvhd = full(b"mvhd", 0, &u32s(&[0, 0, 1000, 0]));
-        let moov = top(b"moov", &[mvhd, handmade_trak(1, b"vide", 90000, &video)].concat());
+        let moov = top(b"moov", &[mvhd, handmade_trak(1, b"vide", &mdhd(90_000), &video)].concat());
         let init = [top(b"ftyp", b"isom\0\0\x02\0isomiso6"), moov].concat();
         let inserted = set_dovi(&init, Some(p81)).unwrap();
         assert!(sizes_add_up(&inserted));

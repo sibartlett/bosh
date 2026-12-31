@@ -794,7 +794,11 @@ the administrator turns it off.
   the exact same name. A name alone never links that person to a
   provider record or imports a photo.
 - A credit TMDB lists without its person's id is left out; the rest of the
-  title's details are kept.
+  title's details are kept. TMDB's other lists are read the same way: a film
+  or show without its id is left out of a search or a box set, and a list
+  given as `null` is empty. Not so a show's seasons and episodes: where one
+  can't be read, or the list is `null`, the refresh fails, since episodes
+  TMDB doesn't list can go.
 - People are matched by their provider's id, so the same person credited
   in two works is one person. Their photo is fetched into the blob store
   after works' pictures, with the same tries; their biography, dates and
