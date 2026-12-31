@@ -317,9 +317,13 @@ A cast is a playback session like any other
 A [live group](playback.md#live-tv-groups) uses the synchronized player
 on eligible Apple TVs and Bosh browsers. The TV receives an
 `insertPlayQueueItem` with a private HLS `Content-Location` and
-`Start-Position` relative to the load's origin. Each replacement uses
-a new URL and origin. Read `playbackInfo` position and rate, require
-`readyToPlay` and ignore duration as evidence of readiness or completion.
+`Start-Position` relative to the load's origin. At the origin, request
+the first millisecond. Zero can make a TV start at its own live point.
+Each replacement uses a new URL and origin. Read `playbackInfo` position
+and rate, require `readyToPlay` and ignore duration as evidence of
+readiness or completion. A TV can report an empty live buffer while
+playing. Accept motion only after two consecutive intervals agree
+with the requested speed. A stationary playhead still signals a stall.
 The in-memory receiver verifies the binary commands with this timing
 model. Whether physical receivers honor these positions on rolling
 playlists remains a [hand check](hand-checks.md). A TV without usable

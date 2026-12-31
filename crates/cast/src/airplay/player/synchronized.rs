@@ -174,13 +174,19 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         }
     }
 
+    fn item_position(&self, position: i64) -> i64 {
+        // AirPlay can interpret a zero start as the default live edge.
+        // Ask for the first millisecond of the window instead.
+        (position - self.origin).max(i64::from(self.window.is_some()))
+    }
+
     pub async fn load(&mut self) -> io::Result<()> {
         // Check fractional command support with an empty queue. Never
         // play a bit of the person's movie as a calibration signal.
         self.session.command(rate(0.995)).await?;
         self.session.command(rate(0.)).await?;
         let url = self.item_url();
-        self.session.command(insert(&self.item, &url, Some((self.position - self.origin).max(0)))).await?;
+        self.session.command(insert(&self.item, &url, Some(self.item_position(self.position)))).await?;
         for command in properties(&self.item) {
             self.session.command(command).await?;
         }
@@ -212,7 +218,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
 
     async fn seek(&mut self, position: i64, kind: Start) -> io::Result<()> {
         let url = self.item_url();
-        let next = self.session.replace_item(&self.item, &url, (position - self.origin).max(0)).await?;
+        let next = self.session.replace_item(&self.item, &url, self.item_position(position)).await?;
         if self.retired.len() == 8 {
             self.retired.pop_front();
         }
@@ -412,7 +418,24 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         }
         let previous = self.last;
         let stalled = at - self.changed > 1500;
-        let buffering = told.state == Some(State::Buffering);
+        // A live TV may report an empty buffer while the playhead
+        // advances normally. Keep taking samples in that case. It still
+        // takes two matching intervals below to establish playback.
+        let moving = self.last.zip(position).is_some_and(|((t, p), position)| {
+            let dt = at - t;
+            let advance = position - p;
+            (45..=500).contains(&dt)
+                && advance > 40
+                && (advance - dt * i64::from(self.rate) / 1000).abs() <= 18.min(dt / 5)
+        });
+        let live_motion = self.window.is_some()
+            && told.ready == Some(true)
+            && self.rate > 0
+            && rate == Some(self.rate)
+            && position.is_some()
+            && (self.last.is_none() || moving);
+        let buffering = told.state == Some(State::Buffering) && !live_motion;
+        let ready = ready || live_motion;
         if buffering || !ready || position.is_none() || rate != Some(self.rate) {
             if buffering {
                 self.switch = None;
@@ -472,11 +495,6 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             return Ok(None);
         }
         // An isolated jump to a seek target isn't evidence of playback.
-        let moving = previous.is_some_and(|(t, p)| {
-            let dt = at - t;
-            let advance = position - p;
-            (45..=500).contains(&dt) && advance > 40 && (advance - dt * i64::from(rate) / 1000).abs() <= 18.min(dt / 5)
-        });
         self.moving = if moving { self.moving.saturating_add(1) } else { 0 };
         if let Some(switch) = &mut self.switch {
             let elapsed = at - self.changed;
@@ -565,6 +583,45 @@ mod tests {
             mode: SyncMode::Play,
             rate_per_mille: 1000,
         }
+    }
+
+    #[tokio::test]
+    async fn only_a_live_start_at_the_origin_needs_a_positive_position() {
+        let (session, _, _) = super::super::tests::session();
+        let mut tv = Transport::new(session, media(0));
+        assert_eq!(tv.item_position(0), 0);
+        tv.window = Some((20, 40000));
+        tv.item_url();
+        assert_eq!(tv.item_position(40000), 1);
+        assert_eq!(tv.item_position(45300), 5300);
+    }
+
+    #[tokio::test]
+    async fn an_empty_live_buffer_needs_motion_to_keep_playing() {
+        let (session, _, _) = super::super::tests::session();
+        let mut tv = Transport::new(session, media(90000));
+        tv.window = Some((0, 0));
+        tv.rate = 1000;
+        let empty = |position| Told {
+            state: Some(State::Buffering),
+            ready: Some(true),
+            position_ms: Some(position),
+            rate: Some(1.),
+            ..Told::default()
+        };
+        let plan = plan();
+        for (at, pos) in [(2000, 90000), (2180, 90180)] {
+            assert!(tv.measure(&plan, empty(pos), false, at).unwrap().is_none());
+        }
+        let reading = tv.measure(&plan, empty(90360), false, 2360).unwrap().unwrap();
+        assert_eq!(reading.state, SyncState::Playing);
+        let stopped = tv.measure(&plan, empty(90360), false, 2540).unwrap().unwrap();
+        assert_eq!(stopped.state, SyncState::Buffering);
+
+        let not_ready = Told { ready: Some(false), ..empty(90720) };
+        assert_eq!(tv.measure(&plan, not_ready, false, 2720).unwrap().unwrap().state, SyncState::Buffering);
+        tv.window = None;
+        assert_eq!(tv.measure(&plan, empty(90900), false, 2900).unwrap().unwrap().state, SyncState::Buffering);
     }
 
     #[test]
