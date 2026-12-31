@@ -15,6 +15,13 @@ CARGO_BUILD_JOBS=4 python3 tools/library-bench.py run --refresh > /tmp/after.jso
 python3 tools/library-bench.py compare /tmp/before.json /tmp/after.json
 ```
 
+Neither `ae80c700a` nor `6833cc17f` is on `main`: pull request #1050 was squashed.
+Fetch them from the pull request:
+
+```sh
+git fetch origin refs/pull/1050/head
+```
+
 All 180 reads per revision matched the expected page of 60, order, total, position,
 keys and 27 jump counts. Each row gives the median CPU and wall milliseconds for
 a read over five warm calls, then CPU milliseconds for the single upkeep pass.

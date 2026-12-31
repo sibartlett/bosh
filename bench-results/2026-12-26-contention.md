@@ -13,6 +13,13 @@ node tools/contention.mjs > /tmp/before.json
 python3 tools/library-bench.py compare /tmp/before.json /tmp/after.json
 ```
 
+The candidate, `51649846a`, isn't on `main`: pull request #1056 was squashed.
+Fetch it from the pull request:
+
+```sh
+git fetch origin refs/pull/1056/head
+```
+
 ## Where Play waited
 
 The long wait was between the browser sending Play and receiving the decision.

@@ -71,6 +71,13 @@ separate turns. Cached cards need no decode.
 Use jq and the pinned Rust toolchain from the repository root. These runs used
 a shared Apple M1 Max with 32 GiB of memory, macOS 27.2.1 and a local
 disk. A is `5b84e08ff` (the test on `ed62dd72c`), B is `fe9e7a24b` and C is `f79a70a6a`.
+None of the three is on `main`: pull request #1053 was squashed. Fetch
+them from the pull request:
+
+```sh
+git fetch origin refs/pull/1053/head
+```
+
 Build each in turn and save the two executables Cargo names, so compiler
 work stays outside the measurements. Use a common temporary directory
 for all three builds.
