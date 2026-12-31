@@ -419,19 +419,59 @@ async fn an_offline_service_is_left_alone_for_an_hour_and_the_guide_kept_still_o
     assert!(matches!(&err, OpenFailed::Open(e) if e.reason.key == "schedulesdirect.service_offline"), "{err:?}");
 }
 
-/// Passes with threads that allocate all the while, which nothing stops.
-#[tokio::test]
+/// Passes with threads that fill and empty the heap all the while.
+#[test]
 #[ignore = "a trial's"]
-async fn trial_ends_while_threads_allocate() {
-    let s = setup().await;
-    let _ = s.add("wrong").await;
-    for _ in 0..6 {
-        std::thread::spawn(|| {
+fn trial_child() {
+    for thread in 0..8usize {
+        std::thread::spawn(move || {
             loop {
-                let kept: Vec<Vec<u8>> = (0..64).map(|n| vec![1u8; 16 * (n % 32 + 1)]).collect();
+                let kept: Vec<Vec<u8>> = (0..6000).map(|n| vec![1u8; 16 * ((n + thread) % 24 + 1)]).collect();
                 std::hint::black_box(kept);
             }
         });
     }
-    std::thread::sleep(Duration::from_millis(20));
+    std::thread::sleep(Duration::from_millis(15));
+}
+
+/// Runs the one above over and over, and counts those that don't end.
+#[test]
+#[ignore = "a trial's"]
+fn trial_drive() {
+    let until = std::time::Instant::now() + Duration::from_secs(240);
+    let counts: Vec<[usize; 3]> = std::thread::scope(|scope| {
+        let runners: Vec<_> = (0..6)
+            .map(|_| {
+                scope.spawn(|| {
+                    let [mut runs, mut hung, mut bad] = [0; 3];
+                    while std::time::Instant::now() < until {
+                        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+                            .args(["--exact", "--ignored", "schedulesdirect::trial_child"])
+                            .stdout(std::process::Stdio::null())
+                            .spawn()
+                            .unwrap();
+                        runs += 1;
+                        let started = std::time::Instant::now();
+                        loop {
+                            if let Some(status) = child.try_wait().unwrap() {
+                                bad += usize::from(!status.success());
+                                break;
+                            }
+                            if started.elapsed() > Duration::from_secs(20) {
+                                hung += 1;
+                                child.kill().unwrap();
+                                child.wait().unwrap();
+                                break;
+                            }
+                            std::thread::sleep(Duration::from_millis(3));
+                        }
+                    }
+                    [runs, hung, bad]
+                })
+            })
+            .collect();
+        runners.into_iter().map(|runner| runner.join().unwrap()).collect()
+    });
+    let sum = |n: usize| counts.iter().map(|count| count[n]).sum::<usize>();
+    println!("RESULT started {}, hung {}, other exit codes {}", sum(0), sum(1), sum(2));
 }
