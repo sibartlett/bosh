@@ -227,7 +227,7 @@ pub(super) fn streams_limit(
     Err(PlayError::LimitReached { limit: Limit::Streams, sessions: own })
 }
 
-/// A new stream replacing a play may keep it only if both fit.
+/// A synchronized stream may keep the original play only if both fit.
 pub(super) fn fits_alongside(
     state: &State,
     session: &Session,
@@ -237,9 +237,9 @@ pub(super) fn fits_alongside(
     let (Some((streams, videos)), Some(c)) = (limits, &session.conversion) else { return true };
     let (running, video) = count_conversions(state, |s| {
         // A synchronized retry ends the previous attempt but keeps the
-        // original play. A solo handoff can keep just its named predecessor.
+        // original play.
         let same = s.profile == session.profile && s.device == session.device;
-        !same || (session.synchronized.is_some() != (Some(s.id) == replaces))
+        !same || Some(s.id) != replaces
     });
     running <= streams && (!c.video() || video <= videos)
 }

@@ -290,8 +290,9 @@ impl Playback {
                             played.queue_kept = state.queues.take_over(takeover, now, || self.new_id());
                         }
                     }
-                    let keep =
-                        request.keep_previous && super::counts::fits_alongside(&state, &session, replaces, conversions);
+                    let keep = request.keep_previous
+                        && (session.synchronized.is_none()
+                            || super::counts::fits_alongside(&state, &session, replaces, conversions));
                     // Reassign a kept predecessor before ending the try
                     // that holds it, in either map iteration order.
                     let mut replaced = replaced;

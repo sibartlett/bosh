@@ -4,6 +4,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::PoisonError;
 
+use tokio::task::JoinHandle;
 use uuid::Uuid;
 
 use super::conversions::Conversion;
@@ -66,7 +67,7 @@ impl Playback {
         if before != after {
             sizes.revision += 1;
             if !before.is_subset(&after) {
-                c.park_unused(sizes.header());
+                drop(c.park_unused(sizes.header()));
             }
         }
         Ok(Some(sizes.header()))
@@ -74,19 +75,20 @@ impl Playback {
 }
 
 impl Conversion {
-    pub fn leave_size(&self, reader: Uuid) {
+    pub fn leave_size(&self, reader: Uuid) -> Option<JoinHandle<()>> {
         let mut sizes = self.remake.sizes.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(size) = sizes.readers.remove(&reader)
             && !sizes.readers.values().any(|&other| size == other)
         {
             sizes.revision += 1;
-            self.park_unused(sizes.header());
+            return Some(self.park_unused(sizes.header()));
         }
+        None
     }
 
     // A removed reader may never fetch again. Send the reduced selection
     // even on cancellation. A later GET carries its own, newer revision.
-    fn park_unused(&self, header: String) {
+    fn park_unused(&self, header: String) -> JoinHandle<()> {
         let ids = self.remake.jobs.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let transcoder = self.transcoder.clone();
         tokio::spawn(async move {
@@ -95,6 +97,6 @@ impl Conversion {
                     tracing::debug!("could not update the active sizes: {err}");
                 }
             }
-        });
+        })
     }
 }

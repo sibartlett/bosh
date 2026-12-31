@@ -15,7 +15,19 @@ pub(super) struct Ended {
     pub(super) id: Uuid,
     pub(super) profile: Uuid,
     /// Its jobs, to end.
-    pub(super) jobs: Option<(Transcoder, Vec<String>)>,
+    jobs: Option<(Transcoder, Vec<String>)>,
+    parking: Option<tokio::task::JoinHandle<()>>,
+}
+
+impl Ended {
+    pub(super) async fn cleanup(self) {
+        if let Some((transcoder, jobs)) = self.jobs {
+            end_jobs(&transcoder, &jobs).await;
+        }
+        if let Some(park) = self.parking {
+            let _ = park.await;
+        }
+    }
 }
 
 impl Playback {
@@ -52,9 +64,7 @@ impl Playback {
         let _ = self.inner.changes.send(LiveChange::Ended { session: id, profile });
         // In a task of its own, as `finish`: a caller gone meanwhile
         // doesn't leave the jobs running.
-        if let Some((transcoder, jobs)) = ended.jobs
-            && let Err(err) = tokio::spawn(async move { end_jobs(&transcoder, &jobs).await }).await
-        {
+        if let Err(err) = tokio::spawn(ended.cleanup()).await {
             tracing::warn!("discarding a session failed: {err}");
         }
     }
@@ -67,12 +77,7 @@ impl Playback {
         let done = tokio::spawn(async move {
             // A stop can win the race with cancellation. Release its
             // workers even while the position waits for a database write.
-            let cleanup = async {
-                if let Some((transcoder, jobs)) = ended.jobs {
-                    end_jobs(&transcoder, &jobs).await;
-                }
-            };
-            tokio::join!(this.write_now(ended.id), cleanup);
+            tokio::join!(this.write_now(ended.id), ended.cleanup());
         });
         if let Err(err) = done.await {
             tracing::warn!("ending a session failed: {err}");
@@ -124,9 +129,9 @@ impl Playback {
         let mut jobs = Vec::new();
         for ended in ended {
             self.write_now(ended.id).await;
-            jobs.extend(ended.jobs);
+            jobs.push(ended.cleanup());
         }
-        futures_util::future::join_all(jobs.iter().map(|(transcoder, jobs)| end_jobs(transcoder, jobs))).await;
+        futures_util::future::join_all(jobs).await;
     }
 
     /// Marks `profile`'s live session `id` as ending to make room for the
@@ -268,13 +273,14 @@ pub(super) fn end(state: &mut State, id: Uuid, now: Duration) -> Option<Ended> {
     }
     let session = state.sessions.get_mut(&id)?;
     state.queues.left(id, now);
+    let mut parking = None;
     let jobs = session.conversion.take().and_then(|c| {
         if std::sync::Arc::strong_count(&c) > 1 {
-            c.leave_size(id);
+            parking = c.leave_size(id);
         }
         c.release()
     });
-    Some(Ended { id, profile: session.profile, jobs })
+    Some(Ended { id, profile: session.profile, jobs, parking })
 }
 
 pub(super) async fn end_job(transcoder: &Transcoder, job: &str) {

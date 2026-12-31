@@ -293,7 +293,8 @@ async fn a_failed_fetch_allows_a_fresh_job_without_cutting_off_a_peer() {
 
 #[tokio::test]
 async fn readers_at_different_sizes_pay_per_producer_and_rejoin_at_capacity() {
-    let fake = Fake::new(TOKEN);
+    let release = Arc::new(tokio::sync::Barrier::new(2));
+    let fake = Fake { hold_release: Some(release.clone()), ..Fake::new(TOKEN) };
     let s = setup(Some(fake.clone())).await;
     let p = &s.playback;
     capacity(p, 2).await;
@@ -313,7 +314,14 @@ async fn readers_at_different_sizes_pay_per_producer_and_rejoin_at_capacity() {
     assert_eq!(s.body(&c, "v1-1.ts").await.unwrap(), "segment v1-1.ts");
     p.discard(SAM, b.session).await;
     assert_eq!(p.conversions_now(), (2, 2));
-    p.discard(SAM, c.session).await;
+    let mut cancel = Box::pin(p.cancel_encoding(SAM, c.session));
+    tokio::select! {
+        _ = &mut cancel => panic!("the unused size is still running"),
+        _ = release.wait() => {}
+    }
+    assert!(tokio::time::timeout(Duration::from_millis(50), &mut cancel).await.is_err());
+    release.wait().await;
+    cancel.await;
     assert_eq!(p.conversions_now(), (1, 1));
     assert_eq!(s.body(&a, "1.ts").await.unwrap(), "segment 1.ts");
     assert_eq!(fake.jobs.lock().unwrap().len(), 1);
@@ -329,7 +337,7 @@ async fn a_reader_error_does_not_poison_a_working_conversion() {
         let ticket = p.reserve_player(GROUP, who, s.work, 0);
         let a = start_player(p, who, &s.request(browser()), ticket).await;
         assert_eq!(s.body(&a, "1.ts").await.unwrap(), "segment 1.ts");
-        for file in ["595.ts", "596.ts", "597.ts"] {
+        for file in ["594.ts", "595.ts", "596.ts", "597.ts"] {
             assert!(matches!(p.stream(&a.key, file).await, Err(StreamError::Unavailable(_))));
         }
     }
@@ -448,4 +456,50 @@ async fn a_retry_at_capacity_preserves_the_original_until_the_switch_is_confirme
     assert_eq!(s.body(&original, "2.ts").await.unwrap(), "segment 2.ts");
     assert_eq!(s.body(&retry, "0.ts").await.unwrap(), "segment 0.ts");
     assert_eq!(p.conversions_now(), (2, 2));
+}
+
+#[tokio::test]
+async fn a_retry_during_deletion_waits_for_the_slot() {
+    let create = Arc::new(tokio::sync::Semaphore::new(0));
+    let release = Arc::new(tokio::sync::Barrier::new(2));
+    let fake = Fake {
+        hold_create: Some(create.clone()),
+        hold_release: Some(release.clone()),
+        max_jobs: 1,
+        ..Fake::new(TOKEN)
+    };
+    let s = setup(Some(fake.clone())).await;
+    let p = &s.playback;
+    let mut old = Box::pin(s.play(sam_on(TV), browser()));
+    tokio::select! {
+        _ = &mut old => panic!("creation is blocked"),
+        _ = async {while p.conversions_now()==(0,0){tokio::task::yield_now().await;}} => {}
+    }
+    drop(old);
+    create.add_permits(2);
+    release.wait().await;
+    assert_eq!(p.conversions_now(), (1, 1));
+    let mut next = Box::pin(s.play(sam_on(TV), one_size()));
+    assert!(tokio::time::timeout(Duration::from_millis(50), &mut next).await.is_err());
+    assert_eq!(fake.jobs.lock().unwrap().len(), 1);
+    release.wait().await;
+    let new = next.await.unwrap();
+    assert_eq!(s.body(&new, "0.ts").await.unwrap(), "segment 0.ts");
+    assert_eq!(fake.running.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_solo_quality_switch_keeps_the_playing_stream_until_confirmation() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let p = &s.playback;
+    capacity(p, 1).await;
+    let who = sam_on(TV);
+    let old = s.play(who, browser()).await.unwrap();
+    let request = PlayRequest { replaces: Some(old.session), keep_previous: true, ..s.request(one_size()) };
+    let next = p.play(who, request).await.unwrap();
+    assert_eq!(s.body(&old, "2.ts").await.unwrap(), "segment 2.ts");
+    assert_eq!(p.conversions_now(), (2, 2));
+    s.report(who, &next, 1000, PlayState::Playing).await.unwrap();
+    assert!(p.stream(&old.key, "3.ts").await.is_err());
+    assert_eq!(p.conversions_now(), (1, 1));
 }

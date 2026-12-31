@@ -77,6 +77,7 @@ pub struct Fake {
     /// The most jobs it runs at once.
     pub max_jobs: u32,
     pub hold_create: Option<Arc<tokio::sync::Semaphore>>,
+    pub hold_release: Option<Arc<tokio::sync::Barrier>>,
     pub readers: Arc<Mutex<Vec<String>>>,
     pub second_audio: bool,
     /// Subtitle tracks asked for.
@@ -136,6 +137,7 @@ impl Fake {
             hdr_hardware: false,
             max_jobs: 8,
             hold_create: None,
+            hold_release: None,
             readers: Arc::default(),
             second_audio: false,
             subtitles: Arc::default(),
@@ -360,6 +362,10 @@ async fn delete_job(State(fake): State<Fake>, headers: HeaderMap, Path(id): Path
     if !fake.allows(&headers) {
         return error(StatusCode::UNAUTHORIZED, "unauthorized");
     }
+    if let Some(gate) = &fake.hold_release {
+        gate.wait().await;
+        gate.wait().await;
+    }
     let mut running = fake.running.lock().unwrap();
     match running.iter().position(|j| *j == id) {
         Some(i) => {
@@ -380,6 +386,7 @@ async fn job_file(State(fake): State<Fake>, headers: HeaderMap, Path((id, file))
     }
     fake.readers.lock().unwrap().push(headers[transcoder_api::READER_HEADER].to_str().unwrap().to_owned());
     match file.as_str() {
+        "594.ts" => error(StatusCode::INTERNAL_SERVER_ERROR, "no_sound"),
         "595.ts" => error(StatusCode::GATEWAY_TIMEOUT, "timeout"),
         "596.ts" => error(StatusCode::SERVICE_UNAVAILABLE, "busy"),
         "597.ts" => error(StatusCode::INTERNAL_SERVER_ERROR, "no_picture"),
@@ -405,6 +412,10 @@ async fn touch_job(State(fake): State<Fake>, headers: HeaderMap, Path(id): Path<
     }
     if !fake.running.lock().unwrap().contains(&id) {
         return error(StatusCode::NOT_FOUND, "job_not_found");
+    }
+    if let Some(gate) = &fake.hold_release {
+        gate.wait().await;
+        gate.wait().await;
     }
     *fake.touches.lock().unwrap() += 1;
     fake.touched.lock().unwrap().push(id);

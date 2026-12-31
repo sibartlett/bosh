@@ -123,7 +123,7 @@ impl Playback {
                         && c.files == files
                         && c.method == method
                         && !c.remake.failed.load(Ordering::Acquire)
-                        && (c.video() || c.ready.borrow().is_none())
+                        && c.pending_or_video()
                         && c.requests.len() == requests.len()
                         && c.requests.iter().zip(requests.iter()).all(|(a, b)| {
                             // Status labels can change after a catalog correction.
@@ -151,9 +151,10 @@ impl Playback {
         // Finish a POST even if its first caller disappears. Its answer
         // contains the only id with which we can delete the job.
         let worker = conversion.clone();
+        let playback = self.clone();
         let request = context::RequestId::current().unwrap_or_else(|| self.context().new_request_id());
         tokio::spawn(request.scope(async move {
-            let result = worker.create(starting).await;
+            let result = worker.create(&playback, starting).await;
             send.send_replace(Some(result.map(Arc::new)));
         }));
         Ok((conversion, false))
@@ -194,21 +195,36 @@ impl Conversion {
             })
     }
 
-    async fn create(mut self: Arc<Self>, starting: Option<(usize, i64)>) -> Result<Vec<JobCreated>, Failure> {
+    fn pending_or_video(&self) -> bool {
+        // A copy may become an encode as the answer arrives. Once ready,
+        // its effective plan never changes.
+        let pending = self.ready.borrow().is_none();
+        pending || self.video()
+    }
+
+    fn abandoned(self: &Arc<Self>, playback: &Playback) -> bool {
+        // Exclude new joins under the same lock as admission. Keep the
+        // worker's share visible to limits and retries through DELETE.
+        let _state = playback.state();
+        if Arc::strong_count(self) == 1 {
+            self.remake.failed.store(true, Ordering::Release);
+            return true;
+        }
+        false
+    }
+
+    async fn create(
+        self: Arc<Self>,
+        playback: &Playback,
+        starting: Option<(usize, i64)>,
+    ) -> Result<Vec<JobCreated>, Failure> {
         let first = starting.map_or(0, |(at, _)| at);
         let order = std::iter::once(first).chain((0..self.requests.len()).filter(|i| *i != first));
         let mut made = vec![JobCreated::default(); self.requests.len()];
         for index in order {
-            if index != first {
-                // Retire an abandoned start atomically before posting the
-                // remaining parts. A concurrent join keeps it alive.
-                self = match Arc::try_unwrap(self) {
-                    Ok(abandoned) => {
-                        abandoned.cleanup().await;
-                        return Err(Failure::Busy);
-                    }
-                    Err(still_needed) => still_needed,
-                };
+            if index != first && self.abandoned(playback) {
+                self.cleanup().await;
+                return Err(Failure::Busy);
             }
             let request = &self.requests[index];
             let initial;
@@ -240,8 +256,8 @@ impl Conversion {
             let parts = self.requests.iter().cloned().zip(&made).map(|(r, c)| Remake::of(r, c)).collect();
             let _ = self.remake.parts.set(parts);
         }
-        if let Ok(abandoned) = Arc::try_unwrap(self) {
-            abandoned.cleanup().await;
+        if self.abandoned(playback) {
+            self.cleanup().await;
         }
         Ok(made)
     }
