@@ -53,6 +53,8 @@ zeroize.workspace = true
 [dev-dependencies]
 axum.workspace = true
 bytes.workspace = true
+# Itself, with its fake devices, which have a test of their own.
+cast = { path = ".", features = ["test-util"] }
 context = { workspace = true, features = ["test-util"] }
 db = { workspace = true, features = ["test-util"] }
 integrations.workspace = true
