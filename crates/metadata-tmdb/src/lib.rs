@@ -881,9 +881,9 @@ struct TmdbPersonWithTitles {
 /// A person's credits in movies and shows, each entry read on its own.
 #[derive(Deserialize, Default)]
 struct CombinedCredits {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "whole_credits")]
     cast: Vec<Value>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "whole_credits")]
     crew: Vec<Value>,
 }
 
@@ -1823,6 +1823,8 @@ mod tests {
 
         let none: Credits = serde_json::from_value(serde_json::json!({"cast": null, "crew": null})).unwrap();
         assert!(none.into_credits().is_empty());
+        let none: CombinedCredits = serde_json::from_value(serde_json::json!({"cast": null, "crew": null})).unwrap();
+        assert!(none.into_titles().is_empty());
     }
 
     #[test]
