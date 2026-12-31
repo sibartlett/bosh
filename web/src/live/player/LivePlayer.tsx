@@ -1279,10 +1279,19 @@ export default function LivePlayer(props: {
         <div className="p-mini-bar lv-mini-bar">
           <button type="button" className="p-mini-open" onClick={props.onExpand}>
             <span className="sr-only">{t("player:ui.openThe")} </span>
-            <strong dir="auto">{programTitle ?? name}</strong>
+            <strong dir="auto">
+              {groupName ? (
+                <NamesLine
+                  text={[groupName, programTitle].filter(Boolean).join(" · ")}
+                  names={[groupName, programTitle]}
+                />
+              ) : (
+                (programTitle ?? name)
+              )}
+            </strong>
             <small>
               <span className="lv-mini-ch">
-                <NamesLine text={groupName ? groupName + " · " + label : label} names={[name, groupName]} />
+                <NamesLine text={label} names={[name]} />
               </span>
               <span aria-hidden="true">·</span>
               <span className="lv-mini-state">

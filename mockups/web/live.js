@@ -2751,7 +2751,7 @@
       <div class="p-overlay"${LP.state && LP.panel !== "guide" ? "" : " hidden"}>${LP.state && LP.panel !== "guide" ? blockCard(c, p) : ""}</div>
       ${helpDialog()}
       <div class="p-mini-bar lv-mini-bar">
-        <button class="p-mini-open" data-lv-p="expand"><span class="p-sr">Open the player: </span><strong dir="auto">${esc(p?.title || c.name)}</strong><small><span class="lv-mini-ch">${namesLine(dotted(group && [castName(LP.group)], channelled(c)))}</span><span>·</span><span class="lv-mini-state"></span></small><small class="p-mini-said lv-notsent" hidden>${esc(notSentLine())}</small></button>
+        <button class="p-mini-open" data-lv-p="expand"><span class="p-sr">Open the player: </span><strong dir="auto">${group ? namesLine(dotted([castName(LP.group)], p && [p.title])) : esc(p?.title || c.name)}</strong><small><span class="lv-mini-ch">${namesLine(channelled(c))}</span><span>·</span><span class="lv-mini-state"></span></small><small class="p-mini-said lv-notsent" hidden>${esc(notSentLine())}</small></button>
         <button class="p-button lv-mini-tolive" data-lv-p="live" aria-label="Back to live" title="Back to live" hidden>${icon("toLive")}<span>Live</span></button>
         <button class="p-button" data-lv-p="toggle" aria-label="${LP.paused ? "Play" : "Pause"}">${filled(LP.paused ? "play" : "pause")}</button>
         <button class="p-button p-mini-expand" data-lv-p="expand" aria-label="Open the player" title="Open the player">${icon("expand")}</button>
