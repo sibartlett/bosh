@@ -2858,65 +2858,119 @@ test("a refused group Watch offers a way back to the guide without starting here
   expect(sent.some((r) => r.route.endsWith("/watch") || r.route === "POST /api/v1/cast/channel")).toBe(false);
 });
 
-test("a failed live receiver drops its stream and offers the guide without starting a local viewer", async () => {
+test.each(["full", "mini", "expanded"])(
+  "a %s group receiver stays in its session until stopped or unavailable",
+  async (size) => {
+    const sockets = remoteSockets();
+    const sent = signedIn({
+      ...watches(101),
+      [sessionStart + "/group"]: () => ({ status: 409, body: { code: "conflict", message: "Change refused." } }),
+      "GET /api/v1/playback/synchronized-sessions": () => ({
+        status: 200,
+        body: [
+          {
+            id: "group",
+            work: "ch101",
+            saved_group: { name: "Match day" },
+            members: ["a", "b"].map((target) => ({ target, status: "waiting" })),
+            live: { name: "Seven", start_ms: 0, edge_ms: 5000 },
+            mode: "prepare",
+          },
+        ],
+      }),
+      "GET /api/v1/time": () => ({ status: 200, body: { at_ms: Math.round(performance.now()) + 1000 } }),
+    });
+    start("/live");
+    const socket = await connected(sockets, []);
+    const plan = {
+      session: "group",
+      ticket: "private",
+      revision: 1,
+      mode: "prepare",
+      at_ms: 1000,
+      position_ms: 5000,
+      rate_per_mille: 1000,
+      status: "waiting",
+      live: {
+        channel: "ch101",
+        name: "Seven",
+        playback: "session",
+        stream: "/live/streams/sample/",
+        origin_ms: 0,
+        first: 0,
+        start_ms: 0,
+        edge_ms: 5000,
+      },
+    };
+    act(() => socket.say({ type: "sync", plan }));
+    await waitFor(() => expect(at.current).toBe("/live/watch/ch101"));
+    const stop = await screen.findByRole("button", { name: "Stop Seven on Match day" });
+    await userEvent.click(stop);
+    await screen.findByText("Change refused.");
+    expect(sent.find((r) => r.route === sessionStart + "/group")?.body).toEqual({ action: "stop" });
+    expect(at.current).toBe("/live/watch/ch101");
+    const down = screen.getByRole("button", { name: /^Channel down/ });
+    expect(down.hasAttribute("aria-disabled")).toBe(false);
+    await userEvent.keyboard("j");
+    await screen.findByText("Seek refused.");
+    await userEvent.click(down);
+    await screen.findByText("Change refused.");
+    expect(sent.filter((r) => r.route === sessionStart + "/group").at(-1)?.body).toEqual({ action: "previous" });
+    if (size !== "full") {
+      await userEvent.keyboard("{Escape}");
+      await waitFor(() => expect(at.current).toBe("/live"));
+      if (size === "expanded") {
+        await userEvent.click(await screen.findByRole("button", { name: /Open the player.*Match day/i }));
+        await waitFor(() => expect(at.current).toBe("/live/watch/ch101"));
+        act(() => socket.say({ type: "sync", plan: { ...plan, revision: 2, ticket: null, live: null, mode: "stop" } }));
+        await waitFor(() => expect(at.current).toBe("/live"));
+        expect(sent.some((r) => r.route.endsWith("/watch"))).toBe(false);
+        return;
+      }
+    }
+    act(() =>
+      socket.say({ type: "sync", plan: { ...plan, revision: 2, ticket: null, live: null, mode: "unavailable" } }),
+    );
+    await screen.findByText("The channel stopped playing here.");
+    const back = screen.getByRole("button", { name: "The guide" });
+    expect(document.activeElement).toBe(back);
+    await userEvent.click(back);
+    await waitFor(() => expect(at.current).toBe("/live"));
+    expect(sent.some((r) => r.route.endsWith("/watch"))).toBe(false);
+  },
+);
+
+test("Watch here stays local across channel changes with a saved destination", async () => {
+  vi.mocked(playHls).mockClear();
   const sockets = remoteSockets();
+  const sent = signedIn({ ...watches(101), ...watches(102), ...groupDevices });
+  start("/live");
+  await connected(sockets, [kitchen, mac]);
+  act(() => chooseGroup({ once: true, members: ["a", "b"] }));
+  act(() => at.navigate("/live/watch/ch101?here"));
+  await pictureComes(1);
+  await userEvent.keyboard("{PageUp}");
+  await waitFor(() => expect(at.current).toBe("/live/watch/ch102?here"));
+  await pictureComes(2);
+  expect(sent.some((r) => r.route === sessionStart)).toBe(false);
+});
+
+test("leaving during a cold group tune retires only the requested session", async () => {
+  const sockets = remoteSockets();
+  const tuning = starting();
   const sent = signedIn({
-    ...watches(101),
-    [sessionStart + "/group"]: () => ({ status: 409, body: { code: "conflict", message: "Change refused." } }),
-    "GET /api/v1/playback/synchronized-sessions": () => ({
-      status: 200,
-      body: [
-        {
-          id: "group",
-          work: "ch101",
-          saved_group: { name: "Match day" },
-          members: ["a", "b"].map((target) => ({ target, status: "waiting" })),
-          live: { name: "Seven", start_ms: 0, edge_ms: 5000 },
-          mode: "prepare",
-        },
-      ],
-    }),
-    "GET /api/v1/time": () => ({ status: 200, body: { at_ms: Math.round(performance.now()) + 1000 } }),
+    ...groupDevices,
+    [sessionStart]: tuning.handler,
+    [sessionStart + "/late"]: () => ({ status: 204 }),
   });
   start("/live");
-  const socket = await connected(sockets, []);
-  const plan = {
-    session: "group",
-    ticket: "private",
-    revision: 1,
-    mode: "prepare",
-    at_ms: 1000,
-    position_ms: 5000,
-    rate_per_mille: 1000,
-    status: "waiting",
-    live: {
-      channel: "ch101",
-      name: "Seven",
-      playback: "session",
-      stream: "/live/streams/sample/",
-      origin_ms: 0,
-      first: 0,
-      start_ms: 0,
-      edge_ms: 5000,
-    },
-  };
-  act(() => socket.say({ type: "sync", plan }));
-  await waitFor(() => expect(at.current).toBe("/live/watch/ch101"));
-  await screen.findByRole("button", { name: "Stop Seven on Match day" });
-  const down = screen.getByRole("button", { name: /^Channel down/ });
-  expect(down.hasAttribute("aria-disabled")).toBe(false);
-  await userEvent.keyboard("j");
-  await screen.findByText("Seek refused.");
-  await userEvent.click(down);
-  await screen.findByText("Change refused.");
-  expect(sent.find((r) => r.route === sessionStart + "/group")?.body).toEqual({ action: "previous" });
-  act(() =>
-    socket.say({ type: "sync", plan: { ...plan, revision: 2, ticket: null, live: null, mode: "unavailable" } }),
-  );
-  await screen.findByText("The channel stopped playing here.");
-  const back = screen.getByRole("button", { name: "The guide" });
-  expect(document.activeElement).toBe(back);
-  await userEvent.click(back);
+  await connected(sockets, [kitchen, mac]);
+  act(() => chooseGroup({ once: true, members: ["a", "b"] }));
+  await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven on 2 devices" }));
+  await waitFor(() => expect(sent.some((r) => r.route === sessionStart)).toBe(true));
+  act(() => at.navigate("/live"));
   await waitFor(() => expect(at.current).toBe("/live"));
-  expect(sent.some((r) => r.route.endsWith("/watch"))).toBe(false);
+  await tuning.answer({ status: 201, body: { id: "late", members: [] } });
+  await waitFor(() => expect(sent.find((r) => r.route === sessionStart + "/late")?.body).toEqual({ action: "stop" }));
+  expect(at.current).toBe("/live");
 });

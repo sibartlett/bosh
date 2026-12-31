@@ -130,7 +130,7 @@ export function useMoving(props: {
   const { sessions } = useSessions(remote.self, props.panel || props.shown || undefined);
   const canJoin =
     listing?.devices.some((d) => d.id === remote.self && eligible(d)) && !sessionWith(sessions, remote.self);
-  const joinable = canJoin ? sessions.filter((s) => s.members.length < MAX_DEVICES) : [];
+  const joinable = canJoin ? sessions.filter((s) => !s.live && s.members.length < MAX_DEVICES) : [];
   const { work } = props;
   const now = useRef(props);
   now.current = props;

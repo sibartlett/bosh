@@ -315,6 +315,7 @@ export interface WatchOpened {
 
 let watching: Watching | null = null;
 export const watchingHere = () => watching?.on === null;
+export const liveSessionHere = () => watching?.receiver?.plan.session;
 const watchListeners = new Set<() => void>();
 
 function setWatching(next: Watching | null) {

@@ -2109,12 +2109,14 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   In Casting, Now playing has the same channel and time controls and
   Devices changes membership and browser sound. Channel steps wrap at
   either end. The small player names the group. Stop ends playback on
-  every member. Announce shared controls after the server accepts them
+  every member. Keep the player open until the server sends Stop.
+  Leaving during startup cancels that request even if the session
+  arrives later. Announce shared controls after the server accepts them
   and show a refusal in the player. A refused selection
   never sends separate plays. An explicit Watch here stays local.
   If the stream ends or a browser can no longer play it, that browser
   shows that the channel stopped and offers **The guide**. It never
-  tunes the channel on its own.
+  tunes the channel on its own. Keep channels out of a movie's Join menu.
 - **Casting a channel** ([casting.md](casting.md#live-tv)): Watch goes
   where Play goes, with a ▾ for just this time (or plays here, and says so
   once, where Play goes to a player that takes no channel), and the live player has a

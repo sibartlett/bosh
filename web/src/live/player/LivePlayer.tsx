@@ -649,6 +649,7 @@ export default function LivePlayer(props: {
     const target = playsOn(remote);
     // One that takes no channel leaves it here, and says so.
     if (remote.group) {
+      if (card || stopped) return;
       const choice = remote.group;
       void import("../../remote/startGroup")
         .then(({ startGroup }) => startGroup(client, choice, { channel }))
@@ -842,6 +843,9 @@ export default function LivePlayer(props: {
   const heldShown = Math.max(shown.held, shown.behind, 1);
   const at = Math.max(0, Math.min(1, 1 - shown.behind / heldShown));
   const progress = now.now ? progressAt(now.now, Date.now()) : null;
+  // The Stop plan closes this receiver. Closing it locally first
+  // would report a failed member while the shared Stop was in flight.
+  const stopWatching = () => (receiver ? command({ action: "stop" }) : props.onClose());
   const stopLabel = groupName
     ? t("shell:devices.channel.stop", { channel: name, name: groupName })
     : receiver
@@ -1018,7 +1022,7 @@ export default function LivePlayer(props: {
                 className="p-button"
                 aria-label={stopLabel}
                 title={receiver ? stopLabel : t("watch.stopTitle")}
-                onClick={props.onClose}
+                onClick={stopWatching}
               >
                 <PIcon name="close" />
               </button>
@@ -1312,7 +1316,13 @@ export default function LivePlayer(props: {
                 )}
               </span>
             </small>
-            {whyHere && <small className="p-mini-said">{whyHere}</small>}
+            {receiver && notice ? (
+              <small role="status" className="p-mini-said">
+                {notice}
+              </small>
+            ) : (
+              whyHere && <small className="p-mini-said">{whyHere}</small>
+            )}
           </button>
           {watching && isBehind && (
             <button
@@ -1349,7 +1359,7 @@ export default function LivePlayer(props: {
             className="p-button"
             aria-label={stopLabel}
             title={receiver ? stopLabel : t("watch.stopTitle")}
-            onClick={props.onClose}
+            onClick={stopWatching}
           >
             <PIcon name="close" />
           </button>

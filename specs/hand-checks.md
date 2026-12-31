@@ -1206,7 +1206,11 @@ Against the Synology unless the results say otherwise.
   an expired pause, Back to live, rapid channel changes, a feed break
   and reconnect. Verify one connection and compatible output, separate
   viewer keys and uninterrupted recording. Check a revoked profile,
-  busy TV and a failed join. Stop, then try a single-device cast.
+  busy TV and a failed join. Back out during startup. Repeat at the
+  profile limit with the same devices in reverse order. Stop one TV
+  from another home account. Stop the group from the small player,
+  then try a single-device cast. Check the live label and holds on a
+  stream with widely spaced keyframes.
 - For an authorized idle Apple TV, compare the first segment actually
   loaded on each queue replacement with the requested start and reported
   position. Check readiness, pause and rate changes on the rolling HLS
