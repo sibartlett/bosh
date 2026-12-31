@@ -208,7 +208,8 @@ so its own PR won't exercise the proposed bypass.
 ## Reproduce the hosted measurements
 
 From the repository root with GitHub CLI signed in and `unzip` installed,
-substitute any run number above. Use attempt 1 throughout. In particular,
+substitute any run number above. Later runs test macOS in two
+jobs, `macos-arm64-api` and `macos-arm64-rest`: put those names in the commands. Use attempt 1 throughout. In particular,
 the second attempt of `52412987578` reran only Windows. Run this while the
 logs are available.
 
