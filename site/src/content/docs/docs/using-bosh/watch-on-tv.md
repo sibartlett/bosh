@@ -82,6 +82,8 @@ The players share one queue. Each browser keeps its own volume, quality,
 audio and subtitles. If several players need the same video conversion,
 Bosh converts the video once. A different quality, audio track or
 subtitles drawn into the picture can require another conversion.
+With **Automatic**, two browsers can pick different sizes. If the
+server runs out of room, try the same quality on both.
 
 To change who’s watching or mute one player, choose
 **Devices** under **Now playing**, make your changes and choose

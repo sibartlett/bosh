@@ -1723,7 +1723,8 @@ usual. Bosh compares the source files and the output requested for
 every part, including the sound, subtitles drawn into the picture,
 segment format and available video sizes. Text sent beside the
 picture may differ. A direct play needs no conversion. A remux or
-audio conversion still has its own stream.
+audio conversion still has its own stream. If a requested remux needs
+video encoding after all, matching players share that conversion.
 
 - A player joining later starts at the group's position. It can use a
   conversion the first player started before the group formed. Neither
@@ -1734,6 +1735,11 @@ audio conversion still has its own stream.
   transcoder also limits running processes, including those started
   later by a seek. Keeping a different conversion running during a
   handoff still uses its slot.
+- With Automatic, two players may choose different sizes from the
+  same stream. Each active size needs a conversion slot. If there is
+  no room for another, that size is unavailable and the current one
+  keeps playing. When players converge on one size or leave, the
+  unused encoder stops. A profile still counts one group stream.
 - Each player gets its own key. A quality or track change can move it
   to another conversion. Ending a stream, canceling an encoding or
   losing access ends only that player's use of the conversion. After

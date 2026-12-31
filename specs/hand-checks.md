@@ -1186,7 +1186,7 @@ Against the Synology unless the results say otherwise.
   buffer one player for over ten seconds and let it catch up. Remove
   one device and join again. Check the others keep their sound choices.
 - Force video conversion at the same quality and tracks on compatible
-  players. Check Activity counts one conversion. Change one player's
+  players. Check Dashboard counts one conversion. Change one player's
   quality, check for two, then stop that player. Verify the first keeps
   playing and stopping the last leaves no conversion running.
 - Record the share of playing time within 20 ms, time to recover after
