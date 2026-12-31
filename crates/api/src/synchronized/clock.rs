@@ -679,8 +679,7 @@ impl Group {
         }
         let mut low = i64::MAX;
         let mut high = i64::MIN;
-        let cost = self.players[index].cost(now);
-        let mut cheaper = false;
+        let cost = (gap.abs() <= 20).then(|| self.players[index].cost(now));
         for (i, p) in self.players.iter().enumerate() {
             if i == index {
                 continue;
@@ -688,31 +687,30 @@ impl Group {
             let Some(offset) = p.comparable_offset(now) else { continue };
             low = low.min(offset);
             high = high.max(offset);
-            if gap.abs() <= 20
-                && !cheaper
+            // Two opposite errors beyond tolerance already exceed the
+            // spread goal. Prefer the cheaper correction, breaking ties
+            // by index so two costly players never wait for each other.
+            if let Some(cost) = cost
                 && p.can_adjust()
                 && offset.abs() > p.tolerance()
                 && offset.signum() != gap.signum()
+                && (p.cost(now), i) < (cost, index)
             {
-                cheaper = (p.cost(now), i) < (cost, index);
+                return None;
             }
         }
         let spread = high.max(gap) - low.min(gap);
-        // If one switch would lose more than the error and the room
-        // already meets its target, leave this player alone. Otherwise
-        // prefer the cheaper of two opposing corrections. Break ties
-        // consistently so two costly players never wait for each other.
         if spread <= tolerance * 2 {
-            // Two live TVs can drift together past 20 ms from the clock.
-            // After startup, keep comparing the switch cost while both
-            // have fresh, normal-speed offsets within 100 ms of the clock.
-            let live_pair =
-                low <= high && self.live_tv_pair().is_some_and(|pair| pair.iter().all(|p| now - p.plan.at_ms >= 3000));
-            if (gap.abs() <= 20 || live_pair) && cost > gap.abs() {
+            // After startup, two live TVs can drift together past 20 ms
+            // from the clock. Only extend the cost check if we measured
+            // the other TV and both are within 100 ms of the clock.
+            let cost = cost.or_else(|| {
+                let pair = self.live_tv_pair()?;
+                (low <= high && pair.iter().all(|p| now - p.plan.at_ms >= 3000)).then(|| self.players[index].cost(now))
+            });
+            if cost.is_some_and(|cost| cost > gap.abs()) {
                 return None;
             }
-        } else if cheaper {
-            return None;
         }
         // Aim between the remaining extremes, keeping half the 10 ms
         // clock tolerance for sampling and scheduling uncertainty.
@@ -1057,11 +1055,10 @@ impl Group {
             if !fresh {
                 p.stale();
             }
-            // A player still has its own clock evidence if its peer leaves.
-            let clock_in_sync = sustained(&mut p.aligned_since, fresh && p.aligned, now);
+            // Keep the individual timer running even when the pair qualifies.
             p.plan.status = if !fresh || p.plan.mode != SyncMode::Play {
                 SyncStatus::Waiting
-            } else if clock_in_sync || pair_in_sync {
+            } else if sustained(&mut p.aligned_since, p.aligned, now) || pair_in_sync {
                 p.browser_attempts = 0;
                 SyncStatus::InSync
             } else {
