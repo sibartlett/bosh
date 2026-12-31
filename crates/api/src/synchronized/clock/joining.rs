@@ -28,6 +28,13 @@ impl Guest {
 }
 
 impl Player {
+    pub(super) fn resume_delay(&self) -> i64 {
+        self.guest
+            .as_ref()
+            .filter(|g| g.admitted && g.sparse.loaded && self.confirmed)
+            .map_or(0, |g| i64::from(g.caller.resume_ms))
+    }
+
     pub(in crate::synchronized) fn guest(&self) -> bool {
         self.guest.is_some()
     }
@@ -162,7 +169,7 @@ impl Group {
     ) {
         let (plans, receive) = watch::channel(None);
         let who = Who { profile: caller.who.profile, device: caller.device };
-        let choice = super::super::receivers::Choice { link: SyncLink { device: who.device, plans }, tv: false };
+        let choice = super::super::receivers::Choice { link: SyncLink { device: who.device, plans }, tv: None };
         let mut p = Player::new(member.id, who, choice, self.id, self.work, now, ticket);
         p.guest = Some(Guest {
             sparse: Default::default(),

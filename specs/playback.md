@@ -1688,9 +1688,35 @@ it or **Edit** to rename it, change its devices or delete it.
   up to 10 seconds, then plays without the late ones, which catch up when
   they're ready. A player that buffers mid-play holds the group up to 10
   seconds, then is left to catch up. When a player [joins a running play](#joining-a-running-play), only the newcomer prepares.
-- **Drift**: players report their place. With the usual SyncPlay timing,
-  a player over 100 ms behind or ahead adjusts its speed by up to 5%
-  until back within 100 ms. At 2 seconds or more it seeks.
+- **Drift**: compare each measured position with the clock at the time
+  of the reading. The difference gives the player's offset at any common
+  instant while it stays at normal speed. Compare the earliest and latest
+  fresh offsets. Ignore players that are still preparing, changing speed
+  or being replaced, and progress without a sample time.
+  Aim between the other players, within 5 ms of the clock. Correct a
+  large or common error toward the clock itself. For small opposing
+  errors, prefer the player that loses less time changing speed. Skip
+  a change that would cost more than the gap when the room is already
+  within 20 ms. This never makes a player count as in sync.
+- A browser measures motion after play, resume, seeking and changes of
+  speed. It uses three consistent readings at one speed. It keeps the
+  last five delays of each kind for up to 30 minutes in the same tab,
+  device and profile. A new tab starts without compensation. Use the
+  median only while the delays differ by less than 40 ms. Reserve time
+  for the slowest recent clock request. Skip learning on a late release
+  that needs a seek. Allow up to a second for motion to settle at
+  normal speed before asking for a speed change. Report stalls and
+  gaps of two seconds or more immediately.
+- On a settled browser reading, correct a gap over 100 ms immediately.
+  After the first quarter second, correct a gap over 20 ms or two
+  readings over 10 ms on the same side. Change speed by at most 5%.
+  Return to normal within 5 ms of the aim or on crossing it, after a
+  second if the browser ignores the rate, and always by 45 seconds.
+  An expired reading ends a correction. Drop that attempt from the
+  count only if reports stopped arriving for over two seconds.
+  After two attempts wait for three seconds in sync, a new plan or
+  another stream before changing speed again. At two seconds or more
+  of drift, seek. Never move the other players' clock.
 - **Ends** when its last player leaves, or after 15 minutes paused with
   no one playing. A player whose session ends leaves the group.
 - **API**: Manage saved groups under `/api/v1/playback/groups`. Start a
@@ -1705,10 +1731,9 @@ order sets the duration and file for the group from its actual copy.
 If that changes the resume point, the players prepare again. A late
 player catches up on its own until it reports playback. The server
 accepts position readings up to two seconds old and allows a clock
-estimate up to 100 ms ahead. For household timing it also corrects smaller gaps after
-two readings on the same side of the clock for a browser, or five
-for an Apple TV, aiming for each device within 10 ms. It requires fresh readings at normal speed throughout
-three seconds before reporting the group in sync. A silent player
+estimate up to 100 ms ahead. It requires fresh readings at normal
+speed within 10 ms of the clock on every device throughout three
+seconds before reporting the group in sync. A silent player
 leaves after 90 seconds. Closing the socket or switching profiles
 ends that membership. The [attachment](api.md#attaching-to-a-running-browser)
 allows a brief socket interruption on the original browser. Rejoining
@@ -1939,7 +1964,15 @@ choices.
 - The server schedules each release on its monotonic clock, accounting
   for the position where the TV paused. It estimates the delay from
   release to movement from three consistent readings. It keeps separate
-  estimates for startup, resume and seeking for the current title.
+  estimates for startup, resume and seeking. A first seek can use
+  the startup estimate and a first resume can use the delay returning
+  to normal speed. Without evidence, release at the scheduled time.
+  Account for slow recent polls in the lead. Do not learn from a retry.
+  Keep up to five measurements of each kind per account, profile and
+  stable TV identity, in memory for up to six hours across plays. Use
+  the median while the delays differ by less than 40 ms. Keep at most
+  64 such sets. Forget them on removal, unpairing, pairing again or
+  disabling casting. Keep no titles or playback positions in this cache.
   A late TV loads at the group's projected place. If it misses the
   release by over half a second, the server projects ahead by the time
   the seek took, trying at most twice. A TV with no usable readings
@@ -1952,12 +1985,16 @@ choices.
   round trips of 40 ms or more. Require two intervals of movement at
   the requested speed before reporting playback. For a gap over 10 ms
   and up to 100 ms, wait for five readings on the same side. Correct
-  that TV alone at a temporary speed, allowing for the measured delay
-  when returning to normal speed. A gap of at least two seconds calls
+  with a temporary speed. Measure the interruption on entering that
+  speed and on returning to normal by projecting motion on both sides
+  of each command. If only one direction has a measurement, use it for
+  both. Allow for both interruptions when choosing the speed and for
+  the second when deciding when to return to normal. A gap of at least two seconds calls
   for a new position on the same timeline.
 - Aim for **20 ms** between the earliest and latest reported positions
-  at the same instant. Show **In sync** after three seconds within that
-  range at normal speed. Show **Catching up** while correcting and
+  at the same instant. Show **In sync** only after three seconds of
+  fresh readings from every player within 10 ms of the shared clock
+  at normal speed. Show **Catching up** while correcting and
   **Waiting** when a member stops reporting. A missing reading can't
   establish sync. A lost player can rejoin at the current place.
   This measures player positions. Sound processing in a TV, receiver or

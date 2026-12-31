@@ -1183,7 +1183,15 @@ not grant access to these web routes.
    buffered, with estimated startup `delay_ms`, then `playing` while
    playing, `buffering` on a stall, `ended` at the end or `failed` if
    playback failed (omit `playback` if none started). Keep reporting
-   about once a second, including while paused or waiting. An idle
+   about once a second, including while paused or waiting. A browser
+   can send extra readings just after release and every 200 ms while
+   correcting. While measuring motion after release or a return to
+   normal speed, omit `rate_per_mille`. This confirms playback without
+   establishing alignment or starting a speed change.
+   On `playing`, optional `delay_ms` from 0 to 100 estimates
+   the total time lost switching speed and returning to normal. Larger
+   values are ignored. This affects which player to adjust, never
+   readiness or the measured position. An idle
    player joining a paused session confirms membership with `ready`.
    A player replacing a previous play still needs a playing sample
    to commit the handoff. Old plans,

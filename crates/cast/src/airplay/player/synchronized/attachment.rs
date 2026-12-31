@@ -34,7 +34,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             let position =
                 plan.position_ms.saturating_add(if rate == 0 { 0 } else { (self.now() - plan.at_ms).max(0) });
             if self.position.abs_diff(position) > 250 {
-                self.seek(position).await?;
+                self.seek(position, Start::Seek).await?;
             }
         }
         if self.rate != rate {
@@ -108,6 +108,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         if probe.plans.changed().await.is_err() {
             return Ok(true);
         }
+        self.use_timing(probe.timing.clone(), false);
         let mut normal_only = false;
         loop {
             let Some(mut plan) = probe.plans.borrow_and_update().clone() else { return Ok(true) };

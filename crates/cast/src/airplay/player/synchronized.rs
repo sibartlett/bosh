@@ -4,6 +4,7 @@
 
 mod attachment;
 use super::*;
+use crate::synchronized::Timing;
 use targets::{SyncMode, SyncPlan, SyncState};
 
 const POLL: Duration = Duration::from_millis(180);
@@ -18,24 +19,42 @@ pub(crate) struct Sample {
     pub delay: u32,
 }
 
+#[derive(Default, PartialEq)]
+enum Start {
+    #[default]
+    Load,
+    Resume,
+    Seek,
+    Retry,
+}
+
 #[derive(Default)]
 struct Release {
-    // Keep cold starts, repeated resumes and releases after a seek apart.
-    delays: [Option<i64>; 3],
-    kind: usize,
+    timing: Timing,
+    kind: Start,
     sent: i64,
     frozen: i64,
     samples: Vec<i64>,
 }
 
 impl Release {
-    fn delay(&self) -> i64 {
-        self.delays[self.kind].or(self.delays[0]).unwrap_or(0)
+    fn delay(&self, now: i64) -> i64 {
+        self.timing.with(|h| {
+            let startup = h.startup.delay(now);
+            match self.kind {
+                Start::Load | Start::Retry => startup,
+                Start::Seek => h.seek.delay(now).or(startup),
+                // Releasing a held frame avoids loading an item. A previous
+                // return to normal is a better cold estimate than a full load.
+                Start::Resume => h.resume.delay(now).or_else(|| h.exit.delay(now)),
+            }
+            .unwrap_or(0)
+        })
     }
 
     fn when(&self, plan: &SyncPlan) -> i64 {
         // A TV that froze a frame late must also be released later.
-        plan.at_ms + (self.frozen - plan.position_ms).clamp(-250, 250) - self.delay()
+        plan.at_ms + (self.frozen - plan.position_ms).clamp(-250, 250) - self.delay(plan.at_ms)
     }
 
     fn observe(&mut self, at: i64, position: i64) {
@@ -48,11 +67,22 @@ impl Release {
             self.samples.sort_unstable();
             let measured = self.samples[1];
             if self.samples[2] - self.samples[0] < 40 && (0..=500).contains(&measured) {
-                let estimate = &mut self.delays[self.kind];
-                *estimate = Some(estimate.map_or(measured, |old| old + (measured - old).clamp(-80, 80) * 3 / 10));
+                self.timing.with(|h| match self.kind {
+                    Start::Load => h.startup.record(at, measured),
+                    Start::Resume => h.resume.record(at, measured),
+                    Start::Seek => h.seek.record(at, measured),
+                    Start::Retry => {}
+                });
             }
         }
     }
+}
+
+/// Project the measured motion on both sides of setRate to the instant
+/// the command was sent. A rate acknowledgement alone can't measure loss.
+struct Switch {
+    position: i64,
+    samples: Vec<i64>,
 }
 
 pub(crate) struct Transport<S> {
@@ -63,6 +93,7 @@ pub(crate) struct Transport<S> {
     requests: Requests,
     feedback: i64,
     release: Release,
+    switch: Option<Switch>,
     position: i64,
     revision: Option<u64>,
     rate: i32,
@@ -94,6 +125,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             requests: Requests::default(),
             feedback: 0,
             release: Release::default(),
+            switch: None,
             position,
             revision: None,
             rate: 0,
@@ -109,6 +141,13 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             ended: false,
             lead: 0,
             retries: 0,
+        }
+    }
+
+    pub fn use_timing(&mut self, timing: Timing, retry: bool) {
+        self.release.timing = timing;
+        if retry {
+            self.release.kind = Start::Retry;
         }
     }
 
@@ -130,6 +169,19 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
 
     async fn speed(&mut self, per_mille: i32) -> io::Result<()> {
         self.changed = self.now();
+        self.switch = self
+            .last
+            .filter(|(at, _)| {
+                self.moving >= 2
+                    && self.rate != 0
+                    && per_mille != 0
+                    && self.rate != per_mille
+                    && self.changed - at <= 250
+            })
+            .map(|(at, position)| Switch {
+                position: position + (self.changed - at) * i64::from(self.rate) / 1000,
+                samples: Vec::new(),
+            });
         self.session.command(rate(f64::from(per_mille) / 1000.)).await?;
         self.rate = per_mille;
         self.mismatch = None;
@@ -138,7 +190,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         Ok(())
     }
 
-    async fn seek(&mut self, position: i64) -> io::Result<()> {
+    async fn seek(&mut self, position: i64, kind: Start) -> io::Result<()> {
         let next = self.session.replace_item(&self.item, &self.url, position).await?;
         if self.retired.len() == 8 {
             self.retired.pop_front();
@@ -146,7 +198,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         self.retired.push_back(std::mem::replace(&mut self.item, next));
         self.ready = false;
         self.position = position;
-        self.release.kind = 2;
+        self.release.kind = kind;
         self.sought = true;
         self.speed(0).await
     }
@@ -168,11 +220,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         self.retries = 0;
         if self.rate != 0 {
             self.speed(0).await?;
-            self.release.kind = 1;
+            self.release.kind = Start::Resume;
         }
         let held = self.ready && (self.position - plan.position_ms).abs() <= 250;
         if !held && self.position != plan.position_ms {
-            self.seek(plan.position_ms).await?;
+            self.seek(plan.position_ms, Start::Seek).await?;
         }
         self.ready = held && plan.mode == SyncMode::Play;
         self.last = None;
@@ -206,7 +258,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
                 }
                 self.retries += 1;
                 self.lead = now - plan.at_ms + (now - self.changed).max(500) + 100;
-                self.seek(plan.position_ms.saturating_add(self.lead)).await?;
+                self.seek(plan.position_ms.saturating_add(self.lead), Start::Retry).await?;
                 return Ok(None);
             }
             self.release.samples.clear();
@@ -267,6 +319,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
                 Some(true) => true,
                 None => false,
             };
+            if answer {
+                self.release.timing.with(|h| h.network.record(end, end - start));
+            }
             if answer && end - start >= MAX_ROUND_TRIP {
                 self.last = None;
                 self.moving = 0;
@@ -298,7 +353,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
                 && !self.sought
                 && told.position_ms.is_some_and(|p| p.abs_diff(plan.position_ms.saturating_add(self.lead)) > 250)
             {
-                self.seek(plan.position_ms).await?;
+                self.seek(plan.position_ms.saturating_add(self.lead), Start::Retry).await?;
                 return Ok(None);
             }
             return self.measure(plan, told, ready, start + (end - start) / 2);
@@ -327,9 +382,15 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         }
         let previous = self.last;
         let stalled = at - self.changed > 1500;
-        let delay = self.release.delay() as u32;
         let buffering = told.state == Some(State::Buffering);
         if buffering || !ready || position.is_none() || rate != Some(self.rate) {
+            if buffering {
+                self.switch = None;
+                self.release.samples.clear();
+                if self.rate != 0 {
+                    self.release.kind = Start::Retry;
+                }
+            }
             self.last = None;
             self.moving = 0;
             let was_ready = self.rate == 0 && std::mem::take(&mut self.ready);
@@ -351,7 +412,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
                     position: self.position,
                     rate: rate.unwrap_or(0),
                     state: SyncState::Buffering,
-                    delay,
+                    delay: 0,
                 }));
             }
             return Ok(None);
@@ -360,7 +421,6 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         let Some(position) = position else { return Ok(None) };
         let rate = self.rate;
         self.position = position;
-        let sample = |state| Some(Sample { at, position, rate, state, delay });
         self.last = Some((at, position));
         if self.rate == 0 {
             if position.abs_diff(plan.position_ms.saturating_add(self.lead)) > 250 {
@@ -374,7 +434,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
                 self.last_good = at;
                 self.release.frozen = position - self.lead;
                 if plan.mode != SyncMode::Play {
-                    return Ok(sample(SyncState::Ready));
+                    // Reserve time for slow polls without relaxing the 40 ms limit.
+                    let delay = self.release.delay(at) + self.release.timing.with(|h| h.network.slowest(at)).min(1000);
+                    return Ok(Some(Sample { at, position, rate, state: SyncState::Ready, delay: delay as u32 }));
                 }
             }
             return Ok(None);
@@ -386,6 +448,32 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             (45..=500).contains(&dt) && advance > 40 && (advance - dt * i64::from(rate) / 1000).abs() <= 18.min(dt / 5)
         });
         self.moving = if moving { self.moving.saturating_add(1) } else { 0 };
+        if let Some(switch) = &mut self.switch {
+            let elapsed = at - self.changed;
+            // The first poll can still be inside the interruption.
+            // Keep a rolling window until two moving intervals agree.
+            if switch.samples.len() == 3 {
+                switch.samples.remove(0);
+            }
+            switch.samples.push(switch.position + elapsed * i64::from(rate) / 1000 - position);
+            if elapsed > 1500 {
+                self.switch = None;
+            } else if self.moving >= 2
+                && let [a, b, c] = switch.samples[..]
+            {
+                let mut losses = [a, b, c];
+                losses.sort_unstable();
+                let loss = losses[1];
+                if losses[2] - losses[0] <= 12 && (-5..=250).contains(&loss) {
+                    self.release.timing.with(|h| {
+                        let estimate = if rate == 1000 { &mut h.exit } else { &mut h.enter };
+                        // Store elapsed time independent of fractional speed.
+                        estimate.record(at, (loss.max(0) * 1000 + i64::from(rate) / 2) / i64::from(rate));
+                    });
+                    self.switch = None;
+                }
+            }
+        }
         // Learn on the same readings that confirm motion, before
         // the first correction changes the speed.
         if rate == 1000 && self.changed == self.release.sent {
@@ -396,7 +484,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         }
         if self.moving < 2 {
             if self.started && stalled && previous.is_some_and(|(t, p)| at > t && position == p) {
-                return Ok(sample(SyncState::Buffering));
+                return Ok(Some(Sample { at, position, rate, state: SyncState::Buffering, delay: 0 }));
             }
             return Ok(None);
         }
@@ -451,24 +539,24 @@ mod tests {
     #[test]
     fn release_uses_three_consistent_readings_and_the_frozen_frame() {
         let mut timing = Release { sent: 500, frozen: 90020, ..Release::default() };
-        assert_eq!(timing.when(&plan()), 1020);
+        assert_eq!(timing.when(&SyncPlan { at_ms: 2000, ..plan() }), 2020);
         for (at, position) in [(700, 90120), (900, 90321), (1100, 90520)] {
             timing.observe(at, position);
         }
-        assert_eq!(timing.when(&plan()), 920);
-        timing.kind = 2;
+        assert_eq!(timing.when(&SyncPlan { at_ms: 2000, ..plan() }), 1920);
+        timing.kind = Start::Seek;
         timing.samples.clear();
         for (at, position) in [(700, 90120), (900, 90321), (1100, 90400)] {
             timing.observe(at, position);
         }
-        assert_eq!(timing.delays[2], None);
+        assert_eq!(timing.timing.with(|h| h.seek.delay(1200)), None);
         timing.samples.clear();
         for (at, position) in [(700, 90160), (900, 90361), (1100, 90560)] {
             timing.observe(at, position);
         }
-        assert_eq!(timing.when(&plan()), 960);
-        timing.kind = 1;
-        assert_eq!(timing.when(&plan()), 920);
+        assert_eq!(timing.when(&SyncPlan { at_ms: 2000, ..plan() }), 1960);
+        timing.kind = Start::Resume;
+        assert_eq!(timing.when(&SyncPlan { at_ms: 2000, ..plan() }), 2020);
     }
 
     #[tokio::test]
@@ -520,6 +608,51 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn learns_both_switch_delays_only_from_sustained_motion() {
+        let (session, _, _) = super::super::tests::session();
+        let mut tv = Transport::new(session, media(90000));
+        for (rate, changed, loss) in [(1050, 1000, 80), (1000, 2000, 65), (950, 3000, 150)] {
+            tv.switch = Some(Switch { position: 90000, samples: vec![] });
+            tv.rate = rate;
+            tv.changed = changed;
+            tv.last = None;
+            tv.moving = 0;
+            for dt in [200, 400, 600] {
+                let jump = if rate == 950 && dt == 400 { 60 } else { 0 };
+                let position = 90000 + (dt - loss) * i64::from(rate) / 1000 + jump;
+                let told =
+                    Told { position_ms: Some(position), rate: Some(f64::from(rate) / 1000.), ..Default::default() };
+                tv.measure(&plan(), told, true, changed + dt).unwrap();
+            }
+        }
+        tv.release.timing.with(|recent| {
+            assert_eq!(recent.enter.delay(4000), Some(80));
+            assert_eq!(recent.exit.delay(4000), Some(65));
+        });
+    }
+
+    #[tokio::test]
+    async fn a_retry_does_not_train_startup_and_a_long_switch_outlasts_the_first_poll() {
+        let (session, _, _) = super::super::tests::session();
+        let mut tv = Transport::new(session, media(90000));
+        let timing = Timing::default();
+        tv.use_timing(timing.clone(), true);
+        tv.release.frozen = 90000;
+        for dt in [200, 400, 600] {
+            tv.release.observe(dt, 90000 + dt - 100);
+        }
+        assert_eq!(timing.with(|h| h.startup.delay(600)), None);
+        tv.switch = Some(Switch { position: 90000, samples: vec![] });
+        tv.rate = 1000;
+        tv.changed = 1000;
+        for dt in [180, 360, 540, 720] {
+            let told = Told { position_ms: Some(90000 + (dt - 220_i64).max(0)), rate: Some(1.), ..Default::default() };
+            tv.measure(&plan(), told, true, 1000 + dt).unwrap();
+        }
+        assert_eq!(timing.with(|h| h.exit.delay(1800)), Some(220));
+    }
+
+    #[tokio::test]
     async fn learns_a_long_delay_before_correcting_and_keeps_a_shorter_copy_until_next() {
         let (session, _, _) = super::super::tests::session();
         let mut tv = Transport::new(session, media(90000));
@@ -545,7 +678,7 @@ mod tests {
                 assert!(sample.is_none());
             } else {
                 assert_eq!(sample.unwrap().state, SyncState::Playing);
-                assert_eq!(tv.release.delay(), 150);
+                assert_eq!(tv.release.delay(at), 150);
             }
         }
         assert!(tv.measure(&plan, Told::default(), false, 2800).unwrap().is_none());

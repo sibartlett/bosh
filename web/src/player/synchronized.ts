@@ -6,6 +6,7 @@ import { forNow } from "../askedAs";
 import type { components } from "../schema";
 import type { Volume } from "./prefs";
 import type { Handle } from "./media";
+import { timingFor, type Delay } from "./receiverTiming";
 import { followClock } from "./serverClock";
 
 type Plan = components["schemas"]["SyncPlan"];
@@ -22,9 +23,13 @@ export class Receiver {
   private detach?: (preserve?: boolean) => void;
   private playback?: string;
   private last = -1;
-  private delay = 0;
+  private readonly timing: ReturnType<typeof timingFor>;
+  private startDelay: Delay;
+  private settling = false;
+  private observation?: ReturnType<typeof setInterval>;
+  private correction?: ReturnType<typeof setInterval>;
+  private played = false;
   private loading?: number;
-  private measureStart = false;
   private interrupted = false;
   private readonly listeners = new Set<() => void>();
   private seeking?: Promise<void>;
@@ -53,7 +58,7 @@ export class Receiver {
   }
 
   private retryReport?: ReturnType<typeof setTimeout>;
-  private requested: number | null = null;
+  private requested = false;
   private running = false;
   private waiting = false;
   private finished = false;
@@ -95,14 +100,19 @@ export class Receiver {
     private started: () => void,
     clock = followClock,
   ) {
+    this.timing = timingFor(device);
+    this.startDelay = this.timing.startup;
     this.original = !!plan.attached;
     // An attached stream already loaded before this receiver began timing it.
     if (plan.attached) this.loading = 0;
-    this.stopClock = clock((offset) => {
-      this.offset = offset;
-      this.scheduleStart();
-      this.report();
-    });
+    this.stopClock = clock(
+      (offset) => {
+        this.offset = offset;
+        this.scheduleStart();
+        this.report();
+      },
+      (ms) => this.timing.network.record(ms),
+    );
     this.heartbeat = setInterval(() => this.report(), 1000);
   }
 
@@ -113,6 +123,12 @@ export class Receiver {
   update(plan: Instruction) {
     if (this.closed || plan.revision < this.plan.revision) return;
     const changed = plan.revision !== this.plan.revision;
+    if (changed && this.played && (plan.mode !== "play" || this.plan.mode === "play")) {
+      this.startDelay =
+        plan.mode === "pause" || (this.plan.mode === "pause" && plan.position_ms === this.plan.position_ms)
+          ? this.timing.resume
+          : this.timing.seek;
+    }
     this.plan = plan;
     if (changed) {
       if (this.target?.sent && plan.position_ms === this.target.position) this.target = undefined;
@@ -126,6 +142,8 @@ export class Receiver {
   attach(handle: Handle, playback: string, muted: () => void, keepPlaying = false) {
     if (!this.active) return;
     this.detach?.();
+    this.played = keepPlaying;
+    this.startDelay = this.timing.startup;
     this.media = handle;
     this.playback = playback;
     this.muted = muted;
@@ -142,18 +160,19 @@ export class Receiver {
         this.report();
       },
       playing: () => {
-        if (video.paused || video.seeking || this.plan.mode !== "play" || this.requested === null) {
-          if (this.requested === null) video.pause();
+        if (video.paused || video.seeking || this.plan.mode !== "play" || !this.requested) {
+          if (!this.requested) video.pause();
           return;
         }
         this.loading = 0;
-        if (!this.running && this.measureStart)
-          this.delay = Math.min(500, Math.round(performance.now() - this.requested));
+        this.played = true;
         this.running = true;
         this.waiting = false;
         this.report();
       },
+      seeking: () => this.stopObservation(),
       waiting: () => {
+        this.stopObservation();
         if (!this.running || video.seeking || video.paused) return;
         this.waiting = true;
         this.report();
@@ -161,12 +180,12 @@ export class Receiver {
       pause: () => {
         if (this.running && video.paused && !video.ended && !video.error && video.readyState > 0) {
           this.running = false;
-          this.requested = null;
+          this.requested = false;
           void this.control({ action: "pause" }).catch(() => this.scheduleStart());
         }
       },
       play: () => {
-        if (this.requested !== null || video.paused) return;
+        if (this.requested || video.paused) return;
         video.pause();
         if (this.paused()) void this.control({ action: "resume" }).catch(() => {});
       },
@@ -175,8 +194,7 @@ export class Receiver {
     for (const [name, listener] of Object.entries(events)) video.addEventListener(name, listener);
     this.detach = (preserve) => {
       for (const [name, listener] of Object.entries(events)) video.removeEventListener(name, listener);
-      clearTimeout(this.schedule);
-      clearTimeout(this.retryReport);
+      this.clearTimers();
       this.media = undefined;
       this.muted = undefined;
       this.detach = undefined;
@@ -184,7 +202,7 @@ export class Receiver {
       video.playbackRate = 1;
     };
     if (keepPlaying) {
-      this.requested = performance.now();
+      this.requested = true;
       this.running = true;
       this.report();
     } else this.prepare();
@@ -197,25 +215,97 @@ export class Receiver {
     if (!this.media) return;
     const { video } = this.media;
     const rate = this.plan.rate_per_mille / 1000;
-    if (Math.round(video.playbackRate * 1000) !== this.plan.rate_per_mille) video.playbackRate = rate;
+    // The element may already be at normal speed if it ignored the change.
+    if (rate === 1) clearInterval(this.correction);
+    if (Math.round(video.playbackRate * 1000) === this.plan.rate_per_mille) return;
+    clearInterval(this.correction);
+    if (this.running && !video.paused) {
+      this.measure(rate === 1 ? this.timing.exit : this.timing.enter, rate);
+      // Refresh more often only while changing the gap. At 5% the
+      // playhead gains or loses 10 ms in 200 ms.
+      if (rate !== 1) this.correction = setInterval(() => this.report(), 200);
+    }
+    video.playbackRate = rate;
+  }
+
+  // "playing" may fire a whole audio buffer before the clock advances.
+  // Estimate the actual loss from three moving readings at one speed.
+  private measure(delay: Delay, rate: number) {
+    this.stopObservation();
+    const media = this.media;
+    if (!media) return;
+    const at = performance.now();
+    const before = media.position();
+    const losses: number[] = [];
+    this.settling = rate === 1;
+    this.observation = setInterval(() => {
+      const { video } = media;
+      const elapsed = performance.now() - at;
+      if (
+        this.waiting ||
+        video.seeking ||
+        (this.running && video.paused) ||
+        video.playbackRate !== rate ||
+        elapsed >= 1000
+      ) {
+        this.stopObservation();
+        if (this.running) this.report();
+        return;
+      }
+      if (!this.running) return;
+      const advance = media.position() - before;
+      if (advance <= 50) return;
+      losses.push(rate * elapsed - advance);
+      if (losses.length === 3) {
+        this.stopObservation();
+        const loss = losses.sort((a, b) => a - b)[1]!;
+        if (losses[2]! - losses[0]! < 15 && loss >= -5 && loss <= 500) delay.record(Math.max(0, loss));
+        if (rate === 1) {
+          this.report();
+          this.reportAfter(150);
+        }
+      }
+    }, 100);
+  }
+
+  private delay() {
+    return this.startDelay.estimate() ?? this.timing.startup.estimate() ?? 0;
   }
 
   retryPlan() {
     if (this.active) this.prepare();
   }
 
-  private prepare() {
+  private stopObservation() {
+    clearInterval(this.observation);
+    this.settling = false;
+  }
+
+  private stopMeasurements() {
+    this.stopObservation();
+    clearInterval(this.correction);
+  }
+
+  private clearTimers() {
+    this.stopMeasurements();
     clearTimeout(this.schedule);
     clearTimeout(this.retryReport);
+  }
+
+  private prepare() {
+    this.clearTimers();
     this.running = this.waiting = this.finished = this.interrupted = false;
-    this.requested = null;
+    this.requested = false;
     this.last = -1;
     if (!this.media || !this.active) return;
     this.media.video.pause();
     this.rate();
     const { position_ms, at_ms, mode } = this.plan;
     const late = mode === "play" && this.offset !== null ? Math.max(0, this.now() - at_ms) : 0;
-    this.place(position_ms + late);
+    // Pausing can leave decoded sound queued past the held frame. Seek
+    // even on an exact match so one browser won't resume a buffer ahead.
+    if (mode === "pause" && this.played) this.media.seek(position_ms);
+    else this.place(position_ms + late);
     this.scheduleStart();
     this.report();
   }
@@ -232,7 +322,7 @@ export class Receiver {
     clearTimeout(this.schedule);
     if (
       !this.active ||
-      this.requested !== null ||
+      this.requested ||
       !this.media ||
       this.offset === null ||
       this.plan.mode !== "play" ||
@@ -240,7 +330,7 @@ export class Receiver {
       this.finished
     )
       return;
-    const wait = this.plan.at_ms - this.now() - this.delay;
+    const wait = this.plan.at_ms - this.now() - this.delay();
     if (wait > 0) this.schedule = setTimeout(() => this.scheduleStart(), wait);
     else this.start();
   }
@@ -250,17 +340,19 @@ export class Receiver {
     const { video } = this.media;
     if (video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA || video.seeking) return;
     const { revision, position_ms, at_ms } = this.plan;
-    const late = this.now() + this.delay - at_ms;
-    this.measureStart = late <= 10;
-    if (!this.measureStart) this.place(position_ms + late);
-    this.requested = performance.now();
+    const late = this.now() + this.delay() - at_ms;
+    if (late > 10) this.place(position_ms + late);
+    // A corrective seek includes time waiting for data at the new place.
+    else if (video.playbackRate === 1 && !this.interrupted) this.measure(this.startDelay, 1);
+    this.requested = true;
     const attempt = async () => {
       try {
         await video.play();
       } catch (error) {
-        if (video !== this.media?.video || this.plan.revision !== revision || this.requested === null) return;
+        if (video !== this.media?.video || this.plan.revision !== revision || !this.requested) return;
+        this.stopObservation();
         if (error instanceof DOMException && error.name === "AbortError") {
-          this.requested = null;
+          this.requested = false;
           // A media reload interrupts play. Let its own error handler
           // retry a failed stream, and allow one restart without an event.
           if (video.error) return;
@@ -280,7 +372,7 @@ export class Receiver {
           // The hidden replacement has no button to press.
           if (this.staged) return this.fail();
           this.blocked = true;
-          this.requested = null;
+          this.requested = false;
           this.changed();
           this.report();
           return;
@@ -350,6 +442,7 @@ export class Receiver {
 
   end(playback: string) {
     if (!this.running || playback !== this.playback) return;
+    this.stopMeasurements();
     this.finished = true;
     this.report();
   }
@@ -396,6 +489,7 @@ export class Receiver {
             ? "playing"
             : "ready";
     if (state === "ready") this.loading ??= Math.min(4900, Math.round(performance.now() - this.began));
+    const position = Math.max(0, Math.round(this.media?.position() ?? this.plan.position_ms));
     this.last = at_ms;
     this.send({
       session,
@@ -404,15 +498,22 @@ export class Receiver {
       playback: this.playback,
       state,
       at_ms,
-      position_ms: Math.max(0, Math.round(this.media?.position() ?? this.plan.position_ms)),
-      rate_per_mille: Math.round((video?.playbackRate ?? 1) * 1000),
-      delay_ms: state === "ready" ? Math.max(this.delay, this.loading ?? 0) : undefined,
+      position_ms: position,
+      // Confirm the handoff immediately. Until motion settles the
+      // requested speed can't establish alignment or guide a correction.
+      rate_per_mille: state === "playing" && this.settling ? undefined : Math.round((video?.playbackRate ?? 1) * 1000),
+      delay_ms:
+        state === "ready"
+          ? Math.max(this.delay() + Math.min(1000, this.timing.network.slowest()), this.loading ?? 0)
+          : state === "playing"
+            ? Math.min(100, (this.timing.enter.estimate() ?? 0) + (this.timing.exit.estimate() ?? 0))
+            : undefined,
     });
     if (state === "playing") this.started();
   }
 
   held() {
-    return this.plan.mode !== "play" || this.requested === null;
+    return this.plan.mode !== "play" || !this.requested;
   }
 
   close(preserve = false) {
@@ -420,8 +521,7 @@ export class Receiver {
     this.closed = true;
     this.detach?.(preserve);
     clearInterval(this.heartbeat);
-    clearTimeout(this.schedule);
-    clearTimeout(this.retryReport);
+    this.clearTimers();
     this.stopClock();
   }
 }

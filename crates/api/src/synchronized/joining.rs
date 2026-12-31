@@ -327,27 +327,28 @@ impl Joining for Coordinator {
                     let (ticket, original) = reserve(id, position.saturating_add(1000), Some((source, position)))?;
                     Some((ticket, original?))
                 };
-                let (link, ticket, original, attachment) = match source_link {
+                let (receiver, ticket, original, attachment) = match source_link {
                     SourceLink::Browser(tab) => {
                         let current = browser(&state, c, source, target).ok_or(Error::Changed)?;
                         if !current.link.plans.same_channel(&tab.link.plans) {
                             return Err(Error::Changed);
                         }
                         let (ticket, original) = tab.without_start(adopt).ok_or(Error::Changed)?;
-                        (tab.link, ticket, original, Some(tab.attachment))
+                        (receivers::Choice { link: tab.link, tv: None }, ticket, original, Some(tab.attachment))
                     }
                     SourceLink::Tv(tv) => {
                         if rights.tvs.get(&target) != Some(&true) {
                             return Err(Error::NotFound);
                         }
+                        let correction = tv.correction();
                         let (link, events, ticket, original) = tv.commit(id, adopt).ok_or(Error::Changed)?;
                         receivers::receive(&state, viewer_of(c), target, events);
-                        (link, ticket, original, None)
+                        (receivers::Choice { link, tv: Some(correction) }, ticket, original, None)
                     }
                 };
                 let mut g = Group::new(id, c.who.account, source.who, work, Some(source.duration), position, at);
                 g.offer = offer;
-                g.adopt(source, target, receivers::Choice { link, tv: attachment.is_none() }, original, attachment);
+                g.adopt(source, target, receiver, original, attachment);
                 g.catch_up(c, m, ticket, at);
                 groups.insert(id, g);
                 run(&state, id);

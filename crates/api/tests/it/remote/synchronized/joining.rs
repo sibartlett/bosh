@@ -18,6 +18,7 @@ async fn caller(s: &Server, device: u128, name: &str, viewer: Viewer) -> (Connec
             who: targets::Who { account: viewer.account, profile: viewer.profile },
             sign_in,
             device: Uuid::from_u128(device),
+            resume_ms: 0,
             changed,
         },
         watch,

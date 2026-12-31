@@ -338,6 +338,7 @@ pub(crate) struct Inner {
 pub(crate) struct State {
     /// The switch, once read.
     casting: Option<bool>,
+    timings: synchronized::Timings,
     kept: Kept,
     /// Device ids added by address, by their key, with their row's id.
     added: HashMap<String, Uuid>,
@@ -396,6 +397,19 @@ pub(crate) struct State {
     undone: HashMap<String, casts::Undone>,
     /// Why the last cast a remote sent each device didn't play, by key.
     problems: HashMap<String, i18n::Text>,
+}
+
+impl State {
+    fn remove_added(&mut self, id: Uuid) {
+        self.added.retain(|key, row| {
+            if *row != id {
+                return true;
+            }
+            self.kept.remove_added(key);
+            self.timings.forget(key);
+            false
+        });
+    }
 }
 
 impl Casting {
@@ -484,6 +498,7 @@ impl Casting {
             state.casting = Some(on);
             if !on {
                 state.kept.forget_found();
+                state.timings = Default::default();
                 state.turned_off += 1;
                 // In one look: what plays stops its device only where
                 // nothing newer is starting there.
@@ -756,12 +771,7 @@ impl Casting {
         {
             let mut state = self.state();
             // The row's earlier device, under another key, is replaced.
-            let earlier: Vec<String> =
-                state.added.iter().filter(|(_, row)| **row == id).map(|(k, _)| k.clone()).collect();
-            for key in earlier {
-                state.added.remove(&key);
-                state.kept.remove_added(&key);
-            }
+            state.remove_added(id);
             state.added.insert(found.key(), id);
             state.kept.add(found.clone());
         }
@@ -804,14 +814,7 @@ impl Casting {
     /// Forgets the device added as `id`: whether it was.
     pub async fn forget_added(&self, id: Uuid) -> Result<bool, CastError> {
         let forgotten = store::forget_added(&self.inner.db, id).await?;
-        {
-            let mut state = self.state();
-            let keys: Vec<String> = state.added.iter().filter(|(_, row)| **row == id).map(|(k, _)| k.clone()).collect();
-            for key in keys {
-                state.added.remove(&key);
-                state.kept.remove_added(&key);
-            }
-        }
+        self.state().remove_added(id);
         self.sync_targets().await;
         Ok(forgotten)
     }
@@ -824,7 +827,9 @@ impl Casting {
 
     /// Forgets device `device_id`'s pairing: whether there was one.
     pub async fn forget_pairing(&self, device_id: &str) -> Result<bool, CastError> {
-        Ok(store::forget_pairing(&self.inner.db, device_id).await?)
+        let forgotten = store::forget_pairing(&self.inner.db, device_id).await?;
+        self.state().timings.forget(&format!("{}{device_id}", Protocol::AirPlay.prefix()));
+        Ok(forgotten)
     }
 
     async fn airplay_device(&self, key: &str) -> Result<Found, CastError> {
@@ -896,6 +901,7 @@ impl Casting {
         .await?;
         tried.keep();
         let mut state = self.state();
+        state.timings.forget(key);
         state.open.remove(key);
         state.wrong.remove(key);
         tracing::info!("paired with an AirPlay device");

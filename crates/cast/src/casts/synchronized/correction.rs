@@ -1,67 +1,84 @@
-//! AirPlay rate switches can briefly stall the playhead. Keep the speed
-//! constant through a correction and measure the cost of returning to 1x.
-//! All gaps are against the group anchor at the sample midpoint, in ms.
+//! A speed change can temporarily stop an AirPlay playhead. Compare
+//! correcting it with leaving the measured error on screen.
+
+use super::Timing;
 
 const NORMAL: i32 = 1000;
 
 #[derive(Default)]
 pub struct Correction {
-    recent: Vec<(i64, i64)>,
-    returning: Option<(i64, i64)>,
-    loss: Option<i64>,
+    timing: Timing,
+    recent: Vec<i64>,
+    started: Option<i64>,
+    previous: Option<i64>,
 }
 
 impl Correction {
-    pub fn reset(&mut self) {
-        self.recent.clear();
-        self.returning = None;
+    pub(super) fn new(timing: Timing) -> Self {
+        Self { timing, ..Self::default() }
     }
 
-    pub fn rate(&mut self, at: i64, gap: i64, current: i32) -> i32 {
-        if self.recent.last().is_some_and(|(t, _)| at - *t > 650) {
-            self.reset();
+    pub fn reset(&mut self) {
+        self.recent.clear();
+        self.started = None;
+        self.previous = None;
+    }
+
+    fn losses(&self, at: i64) -> (i64, i64) {
+        self.timing.with(|h| {
+            let enter = h.enter.delay(at);
+            let exit = h.exit.delay(at);
+            (enter.or(exit).unwrap_or(0), exit.or(enter).unwrap_or(0))
+        })
+    }
+
+    pub fn cost(&self, at: i64) -> i64 {
+        let (enter, exit) = self.losses(at);
+        enter + exit
+    }
+
+    pub fn rate(&mut self, at: i64, gap: i64, current: i32, aim: i64) -> i32 {
+        if self.previous.replace(at).is_some_and(|t| at - t > 650) {
+            self.recent.clear();
         }
         if current != NORMAL {
-            // Returning to normal can only lose time. If slowing a TV
-            // would overshoot, normalize now and reassess at normal speed.
-            let target = self.loss.unwrap_or(0);
+            let target = aim + self.losses(at).1;
+            // At 5% a full 180 ms polling interval can move 9 ms.
+            // Return on the nearer side of the predicted crossing.
             let done = if current > NORMAL { gap >= target - 4 } else { gap <= target + 4 };
-            if done {
-                self.returning = Some((at, gap));
+            if done || self.started.is_some_and(|start| at - start >= 45_000) {
                 self.recent.clear();
                 return NORMAL;
             }
             return current;
         }
-        if self.recent.len() == 5 {
-            self.recent.remove(0);
-        }
-        self.recent.push((at, gap));
-        if let Some((sent, before)) = self.returning
-            && self.recent.len() >= 3
-        {
-            self.returning = None;
-            let mut samples = [self.recent[0].1, self.recent[1].1, self.recent[2].1];
-            samples.sort_unstable();
-            let measured = before - samples[1];
-            if at - sent <= 2500 && samples[2] - samples[0] <= 12 && (0..=250).contains(&measured) {
-                self.loss = Some(self.loss.map_or(measured, |old| old + (measured - old).clamp(-30, 30) / 2));
+        let gap = if gap.abs() > 100 {
+            gap
+        } else {
+            if self.recent.len() == 5 {
+                self.recent.remove(0);
             }
-        }
-        // Five readings on one side before a fine adjustment. Don't
-        // keep switching rates on intermittent crossings of the limit.
-        if gap.abs() <= 100
-            && (self.recent.len() < 5 || self.recent.iter().any(|(_, g)| g.abs() <= 10 || g.signum() != gap.signum()))
-        {
-            return NORMAL;
-        }
-        self.recent.clear();
-        let step = match gap.abs() {
-            0..=30 => 5,
-            31..=100 => 20,
+            self.recent.push(gap);
+            if self.recent.len() < 5
+                || self.recent.iter().any(|g| g.abs() <= 10 || g.signum() != gap.signum())
+                || self.started.is_some_and(|t| at - t < 3000)
+            {
+                return NORMAL;
+            }
+            self.recent.sort_unstable();
+            self.recent[2]
+        };
+        // Even a leading TV may have to speed up if the switches lose
+        // more time than its lead.
+        let distance = gap - aim - self.cost(at);
+        let step = match distance.abs() {
+            0..=10 => 5,
+            11..=30 => 20,
             _ => 50,
         };
-        if gap < 0 { NORMAL + step } else { NORMAL - step }
+        self.recent.clear();
+        self.started = Some(at);
+        if distance < 0 { NORMAL + step } else { NORMAL - step }
     }
 }
 
@@ -80,7 +97,7 @@ mod tests {
             for tick in 1..=100 {
                 let now = tick * 200;
                 gap += i64::from(rate - NORMAL) / 5;
-                let next = c.rate(now, gap, rate);
+                let next = c.rate(now, gap, rate, 0);
                 if next == NORMAL && rate != NORMAL {
                     gap -= 4;
                 }
@@ -100,19 +117,43 @@ mod tests {
     }
 
     #[test]
+    fn a_costly_round_trip_can_reverse_the_correction() {
+        let mut c = Correction::default();
+        c.timing.with(|h| h.enter.record(0, 80));
+        c.timing.with(|h| h.exit.record(0, 65));
+        assert_eq!(c.rate(2200, 110, NORMAL, 0), 1050);
+        assert_eq!(c.rate(2800, 45, 1050, 0), 1050);
+        assert_eq!(c.rate(3200, 62, 1050, 0), NORMAL);
+        c.reset();
+        assert_eq!(c.rate(3400, 220, NORMAL, 0), 950);
+        assert_eq!(c.rate(4000, 95, 950, 0), 950);
+        assert_eq!(c.rate(4600, 68, 950, 0), NORMAL);
+    }
+
+    #[test]
+    fn a_peer_changes_the_goal_but_not_the_required_evidence() {
+        for (gap, aim, rate) in [(100, -5, 950), (14, 5, 995)] {
+            let mut c = Correction::default();
+            for at in [200, 400, 600, 800] {
+                assert_eq!(c.rate(at, gap, NORMAL, aim), NORMAL);
+            }
+            assert_eq!(c.rate(1000, gap, NORMAL, aim), rate);
+        }
+    }
+
+    #[test]
     fn gaps_in_the_readings_and_noise_do_not_trigger_a_switch() {
         let mut c = Correction::default();
         for (n, gap) in [15, 15, 15, 15, -14, 15, 15, 15, 15].into_iter().enumerate() {
-            assert_eq!(c.rate(n as i64 * 200, gap, NORMAL), NORMAL);
+            assert_eq!(c.rate(n as i64 * 200, gap, NORMAL, 0), NORMAL);
         }
-        assert_eq!(c.rate(4000, 15, NORMAL), NORMAL);
-        assert_eq!(c.rate(4200, -130, NORMAL), 1050);
-        assert_eq!(c.rate(4400, 0, 1050), NORMAL);
-        for at in [5000, 5200, 5400] {
-            c.rate(at, -18, NORMAL);
-        }
-        assert_eq!(c.loss, Some(18));
-        assert_eq!(c.rate(5600, 3, 1020), 1020);
-        assert_eq!(c.rate(5800, 16, 1020), NORMAL);
+        assert_eq!(c.rate(4000, 15, NORMAL, 0), NORMAL);
+        assert_eq!(c.rate(4200, -130, NORMAL, 0), 1050);
+        assert_eq!(c.rate(4400, 0, 1050, 0), NORMAL);
+        // Transport measures the switch at the command, even when a
+        // later plan replaces a report in flight.
+        c.timing.with(|h| h.exit.record(5400, 18));
+        assert_eq!(c.rate(5600, 3, 1020, 0), 1020);
+        assert_eq!(c.rate(5800, 16, 1020, 0), NORMAL);
     }
 }

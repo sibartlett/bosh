@@ -66,14 +66,26 @@ impl Player {
     }
 
     async fn read(&mut self, state: &str, at: i64, position: i64) {
+        self.read_at_rate(state, at, position, 1000).await;
+    }
+
+    async fn read_at_rate(&mut self, state: &str, at: i64, position: i64, rate: i64) {
+        self.sample(state, at, position, rate, 700).await;
+    }
+
+    async fn sample(&mut self, state: &str, at: i64, position: i64, rate: i64, delay: u32) {
         say(
             &mut self.socket,
             json!({"type":"sync","reading":{
                 "ticket":self.plan["ticket"],"session":self.plan["session"],"revision":self.plan["revision"],"playback":self.playback,
-                "state":state,"at_ms":at,"position_ms":position,"delay_ms":700,"rate_per_mille":1000
+                "state":state,"at_ms":at,"position_ms":position,"delay_ms":delay,"rate_per_mille":rate
             }}),
         )
         .await;
+        self.barrier().await;
+    }
+
+    async fn barrier(&mut self) {
         // A command on this same socket is a barrier for the reading.
         say(&mut self.socket, json!({"type":"command","target":Uuid::nil(),"id":73,"command":{"type":"stop"}})).await;
         loop {
@@ -130,6 +142,146 @@ async fn ready(a: &mut Player, b: &mut Player, at: i64) {
     b.until("mode", json!("play")).await;
     assert_eq!(a.plan["at_ms"], at + 800);
     assert_eq!(b.plan["at_ms"], at + 800);
+}
+
+#[tokio::test]
+async fn only_the_cheaper_player_moves_to_close_a_small_spread() {
+    let s = setup().await;
+    let (mut a, mut b, _) = pair(&s, "sam").await;
+    ready(&mut a, &mut b, 0).await;
+    s.clock.advance(Duration::from_millis(1000));
+    for at in [1200, 1400, 1600] {
+        s.clock.advance(Duration::from_millis(200));
+        let expected = 89200 + at;
+        a.sample("playing", at, expected - 15, 1000, 65).await;
+        b.sample("playing", at, expected + 15, 1000, 0).await;
+    }
+    b.until("rate_per_mille", json!(980)).await;
+    assert_eq!(a.plan["rate_per_mille"], 1000);
+    // Meet the slower player 5 ms behind the anchor, never reset the clock.
+    s.clock.advance(Duration::from_millis(1000));
+    b.sample("playing", 2600, 91795, 980, 0).await;
+    b.until("rate_per_mille", json!(1000)).await;
+    assert_eq!(b.plan["at_ms"], 800);
+    // A stale peer cannot draw a new correction off the clock.
+    s.clock.advance(Duration::from_millis(2200));
+    b.sample("playing", 4800, 94036, 1000, 0).await;
+    b.until("rate_per_mille", json!(964)).await;
+}
+
+#[tokio::test]
+async fn a_browser_that_loses_the_gain_on_each_switch_gets_two_attempts_until_recovery() {
+    let s = setup().await;
+    let (mut a, mut b, _) = pair(&s, "sam").await;
+    ready(&mut a, &mut b, 0).await;
+    s.clock.advance(Duration::from_secs(1));
+    for at in [2000, 4000] {
+        s.clock.advance(Duration::from_secs(1));
+        b.sample("playing", at, 89200 + at - 35, 1000, 35).await;
+        b.until("rate_per_mille", json!(1035)).await;
+        s.clock.advance(Duration::from_secs(1));
+        b.sample("playing", at + 1000, 90200 + at, 1035, 35).await;
+        b.until("rate_per_mille", json!(1000)).await;
+    }
+    for at in [6000, 7000] {
+        s.clock.advance(Duration::from_secs(1));
+        b.sample("playing", at, 89200 + at - 35, 1000, 35).await;
+        assert_eq!(b.plan["rate_per_mille"], 1000);
+        assert_eq!(b.plan["status"], "catching_up");
+    }
+    for second in 8..=11 {
+        s.clock.advance(Duration::from_secs(1));
+        b.read("playing", second * 1000, 89200 + second * 1000).await;
+    }
+    b.until("status", json!("in_sync")).await;
+    s.clock.advance(Duration::from_secs(1));
+    b.read("playing", 12000, 101165).await;
+    b.until("rate_per_mille", json!(1035)).await;
+    // A player that ignores this command also returns to normal.
+    s.clock.advance(Duration::from_secs(1));
+    b.read("playing", 13000, 102165).await;
+    b.until("rate_per_mille", json!(1000)).await;
+}
+
+#[tokio::test]
+async fn an_unsettled_browser_confirms_play_without_starting_a_correction_or_counting_as_aligned() {
+    let s = setup().await;
+    let (mut a, mut b, _) = pair(&s, "sam").await;
+    ready(&mut a, &mut b, 0).await;
+    for (at, gap) in [(1000, 150), (2000, 0), (3000, 0), (4000, 0), (5000, 0)] {
+        s.clock.advance(Duration::from_secs(1));
+        say(
+            &mut b.socket,
+            json!({"type":"sync","reading":{
+                "ticket":b.plan["ticket"],"session":b.plan["session"],"revision":b.plan["revision"],
+                "playback":b.playback,"state":"playing","at_ms":at,"position_ms":89200 + at - gap
+            }}),
+        )
+        .await;
+        b.barrier().await;
+        if at == 1000 {
+            b.until("status", json!("catching_up")).await;
+            assert_eq!(sessions(&s, "sam").await[0]["members"][1]["confirmed"], true);
+        }
+        assert_eq!(b.plan["status"], "catching_up");
+        assert_eq!(b.plan["rate_per_mille"], 1000);
+    }
+}
+
+#[tokio::test]
+async fn continuously_delayed_reports_cannot_renew_an_ignored_rate_forever() {
+    let s = setup().await;
+    let (mut a, mut b, _) = pair(&s, "sam").await;
+    ready(&mut a, &mut b, 0).await;
+    s.clock.advance(Duration::from_millis(3000));
+    b.read("playing", 1100, 90150).await;
+    b.until("rate_per_mille", json!(1050)).await;
+    // Each sample arrives 1.9 seconds late. The previous one is
+    // stale on arrival, but the reports never stopped.
+    for at in (1300..=3100).step_by(200) {
+        s.clock.advance(Duration::from_millis(200));
+        b.read("playing", at, 89200 + at - 150).await;
+    }
+    assert_eq!(b.plan["rate_per_mille"], 1000);
+    assert_eq!(b.plan["status"], "catching_up");
+}
+
+#[tokio::test]
+async fn delayed_reports_and_silence_are_not_evidence_that_the_browser_ignored_a_correction() {
+    let s = setup().await;
+    let (mut a, mut b, _) = pair(&s, "sam").await;
+    ready(&mut a, &mut b, 0).await;
+    s.clock.advance(Duration::from_secs(2));
+    b.read("playing", 1800, 89500).await;
+    b.until("rate_per_mille", json!(1050)).await;
+    // The report was sampled before the command but arrived a second later.
+    s.clock.advance(Duration::from_secs(1));
+    b.read("playing", 1900, 89600).await;
+    b.read_at_rate("playing", 3000, 90750, 1050).await;
+    assert_eq!(b.plan["rate_per_mille"], 1050);
+    for at in [6000, 9000] {
+        s.clock.advance(Duration::from_secs(3));
+        a.read("playing", at, 89200 + at).await;
+        b.until("rate_per_mille", json!(1000)).await;
+        b.read("playing", at, 88000 + at).await;
+        b.until("rate_per_mille", json!(1050)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_browser_that_reports_the_requested_rate_without_closing_the_gap_times_out() {
+    let s = setup().await;
+    let (mut a, mut b, _) = pair(&s, "sam").await;
+    ready(&mut a, &mut b, 0).await;
+    s.clock.advance(Duration::from_secs(2));
+    b.read("playing", 2000, 91000).await;
+    b.until("rate_per_mille", json!(1050)).await;
+    for second in 3..=47 {
+        s.clock.advance(Duration::from_secs(1));
+        b.read_at_rate("playing", second * 1000, 89000 + second * 1000, 1050).await;
+    }
+    b.until("rate_per_mille", json!(1000)).await;
+    assert_eq!(b.plan["status"], "catching_up");
 }
 
 #[tokio::test]

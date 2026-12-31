@@ -1159,11 +1159,13 @@ impl Casting {
         match &secret {
             // Unpaired on the device, which proved who it is first.
             Err(Failed::Forgotten) => {
-                let _ = store::forget_pairing(&self.inner.db, &device.id).await;
+                let _ = self.forget_pairing(&device.id).await;
             }
             // Open to everyone before, it wants a PIN now.
             Err(Failed::WantsPin | Failed::WrongPin) if paired.is_none() => {
-                self.state().open.remove(&key);
+                let mut state = self.state();
+                state.open.remove(&key);
+                state.timings.forget(&key);
             }
             _ => {}
         }

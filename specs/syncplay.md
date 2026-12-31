@@ -161,7 +161,12 @@ occurrence. A stopped report alone never skips a title.
   Ready within 100 ms of it. On resume, reuse confirmed readiness
   for the same paused stream and place if nothing has buffered,
   moved or changed since. Otherwise request it with `Seek` again.
-  Never let a late Ready undo a pause.
+  Never let a late Ready undo a pause. For Jellyfin Web 12.4
+  reporting the exact device name `Chrome`,
+  send the confirmed player a release time 35 ms before the common start
+  after a hold. Allow at least 500 ms of notice for that player too.
+  This accounts for motion starting after Ready. First loads and local
+  corrective seeks keep their own schedules.
 - During uninterrupted play, require preparation and release within
   ten seconds of joining. If playback pauses, follow the [paused
   join rules](playback.md#joining-without-interrupting-playback).
@@ -187,7 +192,9 @@ occurrence. A stopped report alone never skips a title.
   estimate without a Ping in the last 90 seconds or across a stall,
   seek or plan change.
 - Correct only that player at a fresh projection. Compensate for
-  measured release delay on that player. Bound each recovery to two
+  measured release delay on that player only from timed moving Ready.
+  Untimed progress can trigger a seek but cannot set the release delay.
+  Bound each recovery to two
   attempts, one at a time. If both fail, leave playback running and
   report the gap. Reset the limit only on independent evidence of
   recovery, a user seek, a new stall or a new item. A correction's

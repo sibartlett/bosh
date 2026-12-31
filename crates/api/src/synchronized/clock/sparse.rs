@@ -85,14 +85,17 @@ impl Player {
         self.instruct(SyncMode::Prepare, projection, now, now);
     }
 
-    fn recover(&mut self, gap: i64, projection: i64, now: i64) {
+    fn recover(&mut self, measured_gap: Option<i64>, projection: i64, now: i64) {
         let Some(g) = &mut self.guest else { return };
         if g.sparse.attempts >= 2 {
-            tracing::debug!(gap_ms = gap, "player still off the group clock after two seeks");
+            tracing::debug!(gap_ms = ?measured_gap, "player still off the group clock after two seeks");
             return;
         }
         g.sparse.attempts += 1;
-        g.sparse.compensation = (g.sparse.compensation - gap).clamp(0, 1500);
+        // Progress has no timestamp. Its apparent lag includes transit.
+        if let Some(gap) = measured_gap {
+            g.sparse.compensation = (g.sparse.compensation - gap).clamp(0, 1500);
+        }
         self.project(projection, now);
     }
 
@@ -232,7 +235,7 @@ impl Group {
                 p.last = Some(at);
                 p.aligned = gap.abs() <= 10;
                 if gap.abs() > 100 {
-                    p.recover(gap, projection, now);
+                    p.recover(Some(gap), projection, now);
                 }
             }
             Feedback::Ready { playing: false, position: measured, .. } => {
@@ -319,7 +322,7 @@ impl Group {
                 let correct = g.sparse.estimate(now, reported, position);
                 p.moving(playback)?;
                 if correct {
-                    p.recover(reported - position, projection, now);
+                    p.recover(None, projection, now);
                 }
             }
             _ => return Err(Error::Changed),

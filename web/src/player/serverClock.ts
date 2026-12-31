@@ -1,13 +1,18 @@
 import { api, BACKGROUND, call } from "../api";
 
 /** A time on the server's playback clock, measured against performance.now(). */
-export async function sampleOffset(signal: AbortSignal, sample = readTime): Promise<number | null> {
+export async function sampleOffset(
+  signal: AbortSignal,
+  sample = readTime,
+  roundTrip?: (ms: number) => void,
+): Promise<number | null> {
   let shortest = Infinity;
   let offset = null;
   for (let i = 0; i < 3 && !signal.aborted; i++) {
     const start = performance.now();
     const at = await sample(signal).catch(() => NaN);
     const end = performance.now();
+    if (!signal.aborted && Number.isFinite(at)) roundTrip?.(end - start);
     if (Number.isFinite(at) && end - start < shortest) {
       shortest = end - start;
       offset = at - (start + end) / 2;
@@ -38,12 +43,12 @@ async function readTime(signal: AbortSignal) {
 
 /** A sleeping computer can suspend its monotonic clock. Discard that mapping
  * on wake, even when a pre-sleep request is still in flight. */
-export function followClock(changed: (offset: number | null) => void) {
+export function followClock(changed: (offset: number | null) => void, roundTrip?: (ms: number) => void) {
   let batch = new AbortController();
   let timer: ReturnType<typeof setTimeout>;
   const refresh = async () => {
     const { signal } = batch;
-    const offset = await sampleOffset(signal);
+    const offset = await sampleOffset(signal, readTime, roundTrip);
     if (signal.aborted) return;
     if (offset !== null) changed(offset);
     timer = setTimeout(refresh, offset === null ? 1000 : 30_000);

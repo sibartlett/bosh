@@ -77,6 +77,11 @@ own first. Use the TV’s controls for its sound.
    count. **Waiting** or **Catching up** changes to **In sync** when
    the players have settled.
 
+Bosh learns how long each browser and Apple TV takes to start and
+resume. It can use recent timings to help them start together next
+time. **In sync** compares playback positions. A TV or speaker can
+still delay the sound.
+
 Pause, resume, skip or stop in Bosh to control the whole group.
 The players share one queue. Each browser keeps its own volume, quality,
 audio and subtitles. If several players need the same video conversion,

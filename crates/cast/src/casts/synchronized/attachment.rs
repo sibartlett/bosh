@@ -3,6 +3,7 @@
 use super::*;
 
 pub(crate) struct Probe {
+    pub timing: Timing,
     pub answer: Option<oneshot::Sender<Sample>>,
     pub plans: Plans,
     pub events: mpsc::Sender<Event>,
@@ -12,6 +13,7 @@ pub(crate) struct Probe {
 }
 
 pub struct Adoption {
+    timing: Timing,
     source: playback::PlayingSource,
     generation: u64,
     caster: Caster,
@@ -59,11 +61,14 @@ impl Casting {
         let (plans, rx) = watch::channel(None);
         let (events, read) = mpsc::channel(16);
         let (answer, result) = oneshot::channel();
-        let (id, generation) = {
-            let state = self.state();
-            let (_, id) = state.source(caster, source)?;
+        let (id, generation, timing) = {
+            let mut state = self.state();
+            let (device, id) = state.source(caster, source)?;
+            let target = menu::target_id(&device.key());
+            let timing = state.timings.for_player(caster, target);
             let (player, generation) = state.sessions.get(&source.media)?.airplay.as_ref()?;
             player.probe(Probe {
+                timing: timing.clone(),
                 answer: Some(answer),
                 plans: rx,
                 events: events.clone(),
@@ -71,10 +76,11 @@ impl Casting {
                 casting: self.clone(),
                 id,
             })?;
-            (id, *generation)
+            (id, *generation, timing)
         };
         let sample = tokio::time::timeout(Duration::from_secs(3), result).await.ok()?.ok()?;
         Some(Adoption {
+            timing,
             source,
             generation,
             caster,
@@ -90,6 +96,10 @@ impl Casting {
 }
 
 impl Adoption {
+    pub fn correction(&self) -> Correction {
+        Correction::new(self.timing.clone())
+    }
+
     /// Keep the route and playback reservations in step. The same lock
     /// order is used when an ordinary cast first takes its queue.
     pub fn commit(
@@ -106,6 +116,7 @@ impl Adoption {
             return None;
         }
         let receiver = Receiver {
+            timing: self.timing,
             casting: self.casting.clone(),
             target: menu::target_id(&device.key()),
             device: device.clone(),
