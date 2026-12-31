@@ -20,7 +20,6 @@ mod feed_tests;
 mod fmp4;
 #[cfg(test)]
 mod fmp4_feed_tests;
-mod mpegts;
 mod numbering;
 mod segments;
 
@@ -56,6 +55,8 @@ pub fn is_playlist(content_type: &str, url: &Url) -> bool {
 /// The provider's requests, as the follower makes them.
 pub(crate) struct Fetch {
     http: OutsideClient,
+    /// What the feed's requests say they're from, where that isn't Bosh.
+    user_agent: Option<HeaderValue>,
     /// The connection's clock, where a test has what's waited go by at
     /// once: [`Fetch::pause`] moves it on instead.
     #[cfg(test)]
@@ -80,8 +81,19 @@ impl Fetch {
         tokio::time::sleep(wait).await;
     }
 
+    /// A request for `url`, whichever host the playlist names: players send
+    /// a channel's user agent with them all, and the servers of its segments
+    /// may check it too.
+    fn get(&self, url: &Url) -> Call {
+        let mut call = Call::get(url.clone());
+        if let Some(agent) = &self.user_agent {
+            call.headers.insert("user-agent", agent.clone());
+        }
+        call
+    }
+
     async fn text(&self, url: &Url, wait: Duration) -> Result<String, String> {
-        let call = Call::get(url.clone()).timeout(wait).at_most(PLAYLIST_BYTES);
+        let call = self.get(url).timeout(wait).at_most(PLAYLIST_BYTES);
         self.answer(call).await.map(|answer| as_text(answer.body))
     }
 
@@ -92,7 +104,7 @@ impl Fetch {
     /// A segment, or an initialization section, of `limit` bytes at most:
     /// the file at `url`, or the `part` of it that it is.
     async fn part(&self, url: &Url, part: Option<Part>, of: Of, limit: usize) -> Result<Vec<u8>, Missed> {
-        let mut call = Call::get(url.clone()).at_most(limit);
+        let mut call = self.get(url).at_most(limit);
         if let Some(Part { start, length }) = part {
             // All of the file may come.
             call = call.at_most(of.at_most());
@@ -128,7 +140,7 @@ impl Fetch {
     }
 
     async fn sound_playlist(&self, url: &Url, wait: Duration) -> Result<String, Missed> {
-        let call = Call::get(url.clone()).at_most(PLAYLIST_BYTES);
+        let call = self.get(url).at_most(PLAYLIST_BYTES);
         self.sound(call, wait).await.map(|answer| as_text(answer.body))
     }
 }
@@ -236,10 +248,17 @@ type Sender = tokio::sync::mpsc::Sender<Result<Sent, LiveError>>;
 
 /// The playlist `text`, read from `url`, followed from `place` as one
 /// MPEG-TS stream until the provider ends it or fails, or the stream is
-/// dropped.
-pub fn follow(http: OutsideClient, url: Url, text: String, place: &Place) -> ByteStream {
+/// dropped. Its requests are from `user_agent`, where the feed asks for one.
+pub fn follow(
+    http: OutsideClient,
+    user_agent: Option<HeaderValue>,
+    url: Url,
+    text: String,
+    place: &Place,
+) -> ByteStream {
     let fetch = Fetch {
         http,
+        user_agent,
         #[cfg(test)]
         skips: None,
     };
@@ -810,13 +829,13 @@ mod tests {
         let context = Context::new(clock.clone(), Arc::new(SystemRandom));
         // No request may wait for its turn, which wouldn't come.
         let limits = Limits { per_window: 10_000, ..Limits::default() };
-        let fetch = Fetch { http: client_with(context, limits), skips: Some(clock.clone()) };
+        let fetch = Fetch { http: client_with(context, limits), user_agent: None, skips: Some(clock.clone()) };
         (clock, fetch)
     }
 
     /// What a connection hands on until it ends, and why it broke.
     async fn read(http: &OutsideClient, url: &Url, text: String, place: &Place) -> (Vec<String>, Option<LiveError>) {
-        let mut stream = follow(http.clone(), url.clone(), text, place);
+        let mut stream = follow(http.clone(), None, url.clone(), text, place);
         let mut got = Vec::new();
         while let Some(item) = stream.next().await {
             match item {
@@ -951,7 +970,7 @@ mod tests {
         let url: Url = format!("http://{}/live.m3u8", listener.local_addr().unwrap()).parse().unwrap();
         let app = Router::new().route("/{segment}", get(hang));
         tokio::spawn(async move { axum::serve(listener, app).await });
-        let stream = follow(client(), url, playlist_of(0..3), &Place::default());
+        let stream = follow(client(), None, url, playlist_of(0..3), &Place::default());
         asked.notified().await;
         drop(stream);
         // Well before the request would run out by itself.
@@ -964,7 +983,7 @@ mod tests {
         let provider = Provider { lacks: Arc::new(lacks.into()), ..Provider::default() };
         let (url, http, place) = (provider.serve().await, client(), Place::default());
         for expected in ["2.ts", "2.ts", "3.ts"] {
-            let mut stream = follow(http.clone(), url.clone(), playlist_of(0..5), &place);
+            let mut stream = follow(http.clone(), None, url.clone(), playlist_of(0..5), &place);
             // Read as a tuner does, until it's given up on.
             tokio::select! {
                 item = stream.next() => panic!("{item:?} came"),
@@ -982,7 +1001,7 @@ mod tests {
         let provider = Provider::default();
         let (url, http, place) = (provider.serve().await, client(), Place::default());
         let text = || playlist_of(0..3) + "#EXT-X-ENDLIST\n";
-        let mut stream = follow(http.clone(), url.clone(), text(), &place);
+        let mut stream = follow(http.clone(), None, url.clone(), text(), &place);
         assert_eq!(stream.next().await.unwrap().unwrap(), "0.ts");
         assert_eq!(stream.next().await.unwrap().unwrap(), "1.ts");
         drop(stream);

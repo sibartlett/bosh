@@ -61,6 +61,12 @@ async fn a_calls_headers_go_to_its_own_service_alone() {
     let other = public.send(call("/to-other")).await.unwrap();
     assert_eq!(other.status, StatusCode::OK);
     assert!(other.body.is_empty(), "dropped on the way to another: {:?}", String::from_utf8_lossy(&other.body));
+
+    // Which bytes are asked for says nothing private, and the answer is
+    // another without it: that alone goes along.
+    let mut part = call("/to-other");
+    part.headers.insert("range", "bytes=0-9".parse().unwrap());
+    assert_eq!(public.send(part).await.unwrap().body, b"bytes=0-9");
 }
 
 #[tokio::test]

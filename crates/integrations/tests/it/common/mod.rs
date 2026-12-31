@@ -43,11 +43,12 @@ pub async fn serve() -> SocketAddr {
                     "/to-other" => redirect(&format!("http://other.test:{}/key", addr.port())),
                     "/to-same" => redirect("/key"),
                     "/key" => {
-                        let key = head
-                            .lines()
-                            .find_map(|l| l.to_ascii_lowercase().strip_prefix("x-api-key: ").map(str::to_owned))
-                            .unwrap_or_default();
-                        ok(&key)
+                        let sent = |name: &str| {
+                            head.lines()
+                                .find_map(|l| l.to_ascii_lowercase().strip_prefix(name).map(str::to_owned))
+                                .unwrap_or_default()
+                        };
+                        ok(&format!("{}{}", sent("x-api-key: "), sent("range: ")))
                     }
                     "/loop" => redirect("/loop"),
                     "/big" => {

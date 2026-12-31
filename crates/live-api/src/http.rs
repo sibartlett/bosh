@@ -50,9 +50,10 @@ impl Drop for Held {
 /// free (`403`, `429`, `458`, `503`, `509`, as IPTV panels and tuners
 /// say it) is [`LiveError::Limited`]; one that says there's nothing there,
 /// [`LiveError::NotFound`], or [`LiveError::NotYet`] for a playlist. One
-/// served as HLS goes on from `place`.
+/// served as HLS goes on from `place`, its requests from the same user agent.
 pub async fn tune_address(http: &OutsideClient, call: Call, in_use: &InUse, place: &Place) -> Result<Tuned> {
     let held = in_use.hold();
+    let user_agent = call.headers.get("user-agent").cloned();
     let streamed = http.stream(call.interactive().timeout(TUNE_WAIT)).await.map_err(unavailable)?;
     match streamed.status.as_u16() {
         200..=299 => {}
@@ -71,13 +72,13 @@ pub async fn tune_address(http: &OutsideClient, call: Call, in_use: &InUse, plac
     let mut body = streamed.body.map(|chunk| chunk.map_err(unavailable)).boxed();
     let body = if crate::hls::is_playlist(&content_type, &url) {
         let text = read_text(&mut body, Vec::new()).await?;
-        crate::hls::follow(http.clone(), url, text, place)
+        crate::hls::follow(http.clone(), user_agent, url, text, place)
     } else {
         // A playlist served as something else is still a playlist.
         match body.next().await {
             Some(Ok(first)) if first.starts_with(b"#EXTM3U") => {
                 let text = read_text(&mut body, first.to_vec()).await?;
-                crate::hls::follow(http.clone(), url, text, place)
+                crate::hls::follow(http.clone(), user_agent, url, text, place)
             }
             Some(first) => futures_util::stream::iter([first]).chain(body).boxed(),
             None => body,

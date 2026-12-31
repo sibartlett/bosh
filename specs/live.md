@@ -396,6 +396,12 @@ Wave 1 settled these:
   matches by id only there.
 - **A playlist's guide.** The XMLTV address an M3U playlist names becomes
   an `xmltv` connection of its own, its address a secret.
+- **A channel's user agent** (`#EXTVLCOPT:http-user-agent`, or `|User-Agent=`
+  after its address) goes with every request for the channel. For one
+  served as HLS, that's its playlists, initialization sections and segments
+  too, on whichever host they are, as players send it: the hosts of a
+  provider's segments may check it as well. A redirect to another host drops
+  it, as it does [a call's other headers](integrations.md#outside-requests).
 - **Groups** are one per cleaned name and region, whichever provider lists
   them; a provider's group names are kept (`live_group_sources`), so
   renames and merges survive refreshes.
@@ -588,9 +594,9 @@ A viewer asks for a channel; the server picks a feed:
 When a tuner's feed fails while people watch, the server moves them to the
 next feed of the channel without them asking, keeping their place in the
 pause buffer where it can.
-A stream read again, from the same feed or the next, can start its
-timestamps over; the web player takes that as Pley's does
-([web.md](web.md#live-tv)).
+A provider's clock can start again, within a connection or on the next, and
+another feed has a clock of its own. The times of what comes after are moved to
+[follow on](#as-built-tuning), so players and recordings see one clock.
 
 ### Watching together
 
@@ -789,12 +795,39 @@ Wave 2 settled these:
     changes and after each `#EXT-X-DISCONTINUITY`, so a channel may change its
     size or sound partway. An MPEG-TS channel may have them too, holding its
     tables.
-  - **Byte ranges** (`#EXT-X-BYTERANGE`) are asked for as such. Where the
+  - **Byte ranges** (`#EXT-X-BYTERANGE`) are asked for as such, after a
+    redirect to another host too. Where the
     server sends the whole file instead, the part is cut from it, if the file
     is within a segment's limit.
   - **Addresses** in a playlist, whichever tag they're in, are checked and
     counted against the provider's limit as a segment's are. A segment is at
     most 64 MiB (2 MiB of separate sound) and an initialization section 1 MiB.
+- **One clock** (`live_api::times`). As it's written to the pause buffer, the
+  stream's times (PTS, DTS and the program clock) are moved to follow on
+  wherever the provider's start again, so direct play, recordings and the
+  transcoder all read one clock. Left alone, they froze a player and gave a
+  recording the wrong length, as FFmpeg takes a step back for the times' wrap,
+  26 hours on. Up to the first break the bytes stay as they came.
+  - **A break** is a step back of 10 s or more, or one forward of a minute or
+    more. The first stream past it starts a frame after the latest time before
+    it, and the others stay as far from that one as they are. Another feed
+    always follows on that way.
+  - **Not a break:** the times' own wrap at 33 bits; a smaller step back, as when
+    a new connection sends a few seconds again; and a smaller step forward,
+    where segments didn't come. The picture may skip those before its sound
+    does, so moving one alone would part them.
+  - **The picture and the sound** may meet a break a moment apart, or be on
+    clocks of their own, so each stream has its own offset. The first past a
+    break sets a new one, and the others take it once their times are near.
+    They stay as far apart as the provider has them. Subtitles, seldom sent,
+    may stay on the clock from before a break long after it, so a stream goes
+    by the newest clock it's near, and never back to an older one.
+  - **One wrong time**, damaged on the way, moves nothing after it: a stream
+    goes by a time far from the rest once its next is near it too.
+  - **What isn't MPEG-TS**, such as a radio channel's MP3, stays as it is. Four
+    packets in a row tell.
+  - **Lining up separate sound** (above) comes before this, by the times each
+    playlist gives.
 - **Choosing a feed.** A running tuner of the channel first. Then, among
   the channel's feeds whose provider is open: online before offline, a
   connection free before none, the quality nearest at or under the
@@ -1182,7 +1215,10 @@ the routes in `crates/api/src/live_recordings.rs`.
   feeds. When every feed fails it retries each minute until the end,
   marking the recording `incomplete`; a server stopping pauses it and
   takes it up at the next start. The file is written to
-  `<folder>/.partial/<id>.ts`.
+  `<folder>/.partial/<id>.ts`. Its times run on
+  ([one clock](#as-built-tuning)) from one tuner to the next too, and from the
+  end of what it holds when it's taken up again. What was missed
+  meanwhile is left out, so its length is that of what was recorded.
 - **The recordings folder** is `recordings_folder` in Live TV's settings
   (`/live/settings`): an absolute path, made if missing; empty for the
   default, `recordings/` in the data folder.

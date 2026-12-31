@@ -13,8 +13,9 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
 use catalog::FileFacts;
+use live_api::times::Times;
 use sources_api::SourcePath;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use uuid::Uuid;
 
 use super::{CANCELED, Canceled, ENDED, GOING, Inner, Keep, RecordingState, Recordings, STARTING, partial_path};
@@ -32,6 +33,10 @@ impl Drop for Held<'_> {
 
 /// How late a recording may start before what it missed counts.
 const LATE_AFTER: i64 = 60_000;
+
+/// What's read of a recording's end when it's taken up again: a second or so
+/// of the largest channels, and more of others.
+const END_READ: u64 = 8 << 20;
 
 /// The longest name of one folder or file written.
 const NAME_AT_MOST: usize = 120;
@@ -186,6 +191,9 @@ impl Recordings {
                 return;
             }
         };
+        // A tuner's stream runs on, but another's, after every feed failed or
+        // the server stopped, has times of its own.
+        let mut times = times_of(&path).await;
         let mut incomplete = job.incomplete;
         let mut reason: Option<&'static str> = None;
         let mut claim: Option<crate::tuning::Recording> = None;
@@ -211,6 +219,7 @@ impl Recordings {
                     match inner.tuning.record(job.channel).await {
                         Ok(c) => {
                             claim = Some(c);
+                            times.new_stream();
                             reason = None;
                         }
                         Err(TuneError::NotFound) => {
@@ -237,7 +246,7 @@ impl Recordings {
                     tokio::select! {
                         next = c.next() => match next {
                             Some(Ok(bytes)) => {
-                                if let Err(err) = file.write_all(&bytes).await {
+                                if let Err(err) = file.write_all(&times.follow_on(&bytes)).await {
                                     tracing::error!(recording = %job.id, "a recording can't be written: {err}");
                                     reason = Some("folder");
                                     break;
@@ -790,6 +799,22 @@ async fn open_append(path: &Path) -> std::io::Result<tokio::fs::File> {
         tokio::fs::create_dir_all(parent).await?;
     }
     tokio::fs::OpenOptions::new().create(true).append(true).open(path).await
+}
+
+/// The times of what `path` holds already, for more to follow on from. A file
+/// that can't be read is written on all the same.
+async fn times_of(path: &Path) -> Times {
+    let mut end = Vec::new();
+    let read = async {
+        let mut file = tokio::fs::File::open(path).await?;
+        let size = file.metadata().await?.len();
+        file.seek(std::io::SeekFrom::Start(size.saturating_sub(END_READ))).await?;
+        file.take(END_READ).read_to_end(&mut end).await
+    };
+    if let Err(err) = read.await {
+        tracing::warn!("the end of a recording can't be read: {err}");
+    }
+    Times::after(&end)
 }
 
 /// A name made safe for one folder or file: no separators, nothing a

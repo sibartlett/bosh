@@ -517,6 +517,7 @@ async fn attempt(
     if moved_off(tuner, index) {
         return Outcome::Switch;
     }
+    writer.new_connection();
     tuner.state().last_byte = inner.now();
     loop {
         let chunk = tokio::select! {

@@ -16,7 +16,7 @@ use std::time::Duration;
 use context::Context;
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 pub use reqwest::header::HeaderValue;
-use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE, HeaderMap, LOCATION, RETRY_AFTER};
+use reqwest::header::{CONTENT_LENGTH, CONTENT_TYPE, HeaderMap, LOCATION, RANGE, RETRY_AFTER};
 pub use reqwest::{Method, StatusCode};
 use url::{Host, Url};
 
@@ -653,9 +653,12 @@ impl OutsideClient {
                 }
                 allowed(self.reach, &next)?;
                 // What the call sent for its own service (a key in a
-                // header) goes to no other.
+                // header) goes to no other, but for the bytes it asks for,
+                // which say nothing private.
                 if next.origin() != url.origin() {
+                    let range = headers.remove(RANGE);
                     headers.clear();
+                    headers.extend(range.map(|range| (RANGE, range)));
                 }
                 if status == StatusCode::SEE_OTHER
                     || (matches!(status, StatusCode::MOVED_PERMANENTLY | StatusCode::FOUND) && method == Method::POST)
