@@ -41,7 +41,8 @@ use metadata_api::{
 };
 use reqwest::header::{AUTHORIZATION, HeaderValue};
 use schemars::Schema;
-use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 use url::Url;
 use uuid::Uuid;
@@ -880,9 +881,9 @@ struct TmdbPersonWithTitles {
 /// A person's credits in movies and shows, each entry read on its own.
 #[derive(Deserialize, Default)]
 struct CombinedCredits {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "whole_credits")]
     cast: Vec<Value>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "whole_credits")]
     crew: Vec<Value>,
 }
 
@@ -1178,10 +1179,21 @@ struct Collection {
 
 #[derive(Deserialize, Default)]
 struct Credits {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "whole_credits")]
     cast: Vec<CastMember>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "whole_credits")]
     crew: Vec<CrewMember>,
+}
+
+/// A list of TMDB's credits without those that can't be read. A few lack
+/// their person's id and name, and one of them must not cost a title, or a
+/// whole season, the rest of its details.
+fn whole_credits<'de, D: Deserializer<'de>, T: DeserializeOwned>(deserializer: D) -> Result<Vec<T>, D::Error> {
+    let listed = Option::<Vec<Value>>::deserialize(deserializer)?.unwrap_or_default();
+    let read = |credit| {
+        serde_json::from_value(credit).inspect_err(|err| tracing::debug!("a credit from TMDB left out: {err}")).ok()
+    };
+    Ok(listed.into_iter().filter_map(read).collect())
 }
 
 #[derive(Deserialize)]
@@ -1790,6 +1802,29 @@ mod tests {
         let roles: Vec<(&str, &str, u32)> = credits.iter().map(|c| (c.person.as_str(), c.role, c.order)).collect();
         assert_eq!(roles, [("1", "cast", 0), ("2", "cast", 1), ("1", "director", 0), ("1", "writer", 0)]);
         assert_eq!(credits[0].photo.as_deref(), Some("https://image.tmdb.org/t/p/w185/a.jpg"));
+    }
+
+    #[test]
+    fn credits_without_their_person_are_left_out() {
+        let credits: Credits = serde_json::from_value(serde_json::json!({
+            "cast": [
+                {"character": "Nobody", "credit_id": "a", "order": 0},
+                {"id": 1, "name": "Keanu Reeves", "character": "Neo", "order": 1},
+            ],
+            "crew": [
+                {"job": "Director", "department": "Directing", "person_id": "b", "credit_id": "b"},
+                {"id": null, "name": null, "job": "Director"},
+                {"id": 11, "name": "Lana Wachowski", "job": "Director"},
+            ],
+        }))
+        .unwrap();
+        let people: Vec<String> = credits.into_credits().into_iter().map(|c| c.person).collect();
+        assert_eq!(people, ["1", "11"]);
+
+        let none: Credits = serde_json::from_value(serde_json::json!({"cast": null, "crew": null})).unwrap();
+        assert!(none.into_credits().is_empty());
+        let none: CombinedCredits = serde_json::from_value(serde_json::json!({"cast": null, "crew": null})).unwrap();
+        assert!(none.into_titles().is_empty());
     }
 
     #[test]

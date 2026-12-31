@@ -98,7 +98,7 @@ pub(crate) struct TmdbShow {
     poster_path: Option<String>,
     #[serde(default)]
     backdrop_path: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::whole_credits")]
     created_by: Vec<Creator>,
     #[serde(default)]
     seasons: Vec<SeasonEntry>,
@@ -354,9 +354,9 @@ struct TmdbEpisode {
     vote_count: Option<u32>,
     #[serde(default)]
     still_path: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::whole_credits")]
     guest_stars: Vec<CastMember>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::whole_credits")]
     crew: Vec<CrewMember>,
 }
 
@@ -571,5 +571,29 @@ mod tests {
         let roles: Vec<(&str, Option<&str>)> =
             second.credits.iter().map(|c| (c.role, c.character.as_deref())).collect();
         assert_eq!(roles, [("guest", Some("Krazy-8")), ("director", None)]);
+    }
+
+    #[test]
+    fn creators_and_an_episodes_credits_without_their_person_are_left_out() {
+        let show: TmdbShow = serde_json::from_value(serde_json::json!({
+            "id": 9003, "name": "Paper Lanterns", "created_by": [{"credit_id": "a"}, {"id": 2, "name": "Ines Varga"}],
+        }))
+        .unwrap();
+        let people = |credits: &[Credit]| credits.iter().map(|c| (c.role, c.person.clone())).collect::<Vec<_>>();
+        assert_eq!(people(&show.into_show("en", None).credits), [("creator", "2".to_owned())]);
+
+        let season: TmdbSeason = serde_json::from_value(serde_json::json!({
+            "season_number": 1,
+            "episodes": [
+                {"episode_number": 1, "name": "First Light",
+                 "guest_stars": [{"character": "Nobody", "order": 0}, {"id": 14, "name": "Tom Asher", "order": 1}],
+                 "crew": [{"job": "Director", "person_id": "b"}, {"id": 13, "name": "Ines Varga", "job": "Director"}]},
+                {"episode_number": 2, "name": "Rain on Paper", "guest_stars": null, "crew": null},
+            ]
+        }))
+        .unwrap();
+        let season = season.into_season(1);
+        assert_eq!(people(&season.episodes[0].credits), [("guest", "14".to_owned()), ("director", "13".to_owned())]);
+        assert_eq!(season.episodes[1].title.as_deref(), Some("Rain on Paper"));
     }
 }

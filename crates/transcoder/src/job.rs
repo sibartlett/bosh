@@ -1459,7 +1459,7 @@ impl JobManager {
         if tokio::fs::metadata(&path).await.ok()?.len() > MAX_STILL {
             return None;
         }
-        let delay_ms = decode_delay(&run(&mut look).await?)?;
+        let delay_ms = decode_delay(&run(&mut look).await?, plan.held_from.is_some())?;
         let list = dir.join("stills");
         tokio::fs::write(&list, plan.stills_list().unwrap_or_default()).await.ok()?;
         Some((list, delay_ms))
@@ -3400,16 +3400,17 @@ impl Job {
 
     /// The initialization segment a process of this fMP4 job wrote
     /// (`generation`): the first one's is kept as `init.mp4`, and every
-    /// later one must be the same ([`fmp4::same_but_bitrates`]). Players fetch
-    /// it once and decode every segment with it: segments made with another
-    /// (another encoder or its settings) wouldn't play. The first one's `encoder`
-    /// makes every later process's video ([`restart_encoder`]). Why not,
-    /// when it isn't the same.
-    fn store_init(&self, bytes: &[u8], generation: u64, encoder: &InitEncoder) -> Result<(), String> {
+    /// later one's segments must play with it ([`fmp4::interchangeable`]).
+    /// Players fetch it once and decode every segment with it: segments made
+    /// with another (another encoder or its settings) wouldn't play. The
+    /// first one's `encoder` makes every later process's video
+    /// ([`restart_encoder`]). Gives the one kept, or why this one's segments
+    /// don't play with it.
+    fn store_init(&self, bytes: &[u8], generation: u64, encoder: &InitEncoder) -> Result<Arc<[u8]>, String> {
         let mut init = self.init.lock();
-        if let Some(kept) = init.as_deref() {
-            if fmp4::same_but_bitrates(kept, bytes) {
-                return Ok(());
+        if let Some(kept) = init.as_ref() {
+            if fmp4::interchangeable(kept, bytes) {
+                return Ok(kept.clone());
             }
             tracing::warn!(
                 job = %self.id,
@@ -3426,11 +3427,12 @@ impl Job {
             let _ = std::fs::remove_file(&part);
             return Err(format!("the init segment couldn't be written: {err}"));
         }
-        *init = Some(Arc::from(bytes));
+        let kept: Arc<[u8]> = Arc::from(bytes);
+        *init = Some(kept.clone());
         *self.init_encoder.lock() = Some(encoder.clone());
         drop(init);
         self.notify.notify_waiters();
-        Ok(())
+        Ok(kept)
     }
 
     pub fn touch(&self) {
@@ -4358,20 +4360,26 @@ fn ends_unread(media: &MediaInfo, input: &Path) -> bool {
     media.video().is_some() && !media.ends_read && !crate::source::is_remote(input)
 }
 
-/// How long before it is shown FFmpeg takes a keyframe to be decoded, from
-/// what ffprobe says of it: as the file says, or as long as as many frames
-/// last as the video is out of order. `None` when it says nothing.
-fn decode_delay(probed: &[u8]) -> Option<i64> {
+/// How long before it is shown FFmpeg takes a keyframe to be decoded (ms),
+/// from what ffprobe says of it: as the file says, or as long as as many
+/// frames last as the video is out of order. One that `stays` after the
+/// film's last frame, at most that long: a keyframe that frames before it
+/// refer to is decoded longer before, which would be before that last frame.
+/// `None` when it says nothing.
+fn decode_delay(probed: &[u8], stays: bool) -> Option<i64> {
     let said: serde_json::Value = serde_json::from_slice(probed).ok()?;
     let time = |key: &str| said["packets"][0][key].as_str()?.parse::<f64>().ok();
     let (shown, stream) = (time("pts_time")?, &said["streams"][0]);
-    let delay = time("dts_time").map(|decoded| shown - decoded).unwrap_or_else(|| {
-        let frames = stream["has_b_frames"].as_f64().unwrap_or(0.0);
-        // (The rate said is twice that of a video of few frames a second.)
-        let lasts = time("duration_time").filter(|lasts| *lasts > 0.0);
-        let lasts = lasts.or_else(|| parse_rate(stream["r_frame_rate"].as_str()).map(|rate| 1.0 / rate));
-        frames * lasts.unwrap_or(0.0)
-    });
+    let frames = stream["has_b_frames"].as_f64().unwrap_or(0.0);
+    // (The rate said is twice that of a video of few frames a second.)
+    let lasts = time("duration_time").filter(|lasts| *lasts > 0.0);
+    let lasts = lasts.or_else(|| parse_rate(stream["r_frame_rate"].as_str()).map(|rate| 1.0 / rate));
+    let reordered = frames * lasts.unwrap_or(0.0);
+    let delay = match time("dts_time").map(|decoded| shown - decoded) {
+        Some(delay) if stays => delay.min(reordered),
+        Some(delay) => delay,
+        None => reordered,
+    };
     Some((delay.clamp(0.0, 10.0) * 1000.0).round() as i64)
 }
 
@@ -4449,7 +4457,8 @@ pub(crate) fn fmp4_init(plan: &Plan, media: &MediaInfo, ftyp: &[u8], moov: &[u8]
 
 /// A fragment as its segment gets it ([`prepare_fragment`]).
 pub(crate) struct Prepared {
-    /// The fragment written anew, when anything changed.
+    /// The fragment written anew, when this changed anything: one moved
+    /// before ([`Fragment::move_video`]) is still to be written.
     pub bytes: Option<Vec<u8>>,
     /// What the Dolby Vision and HDR10+ edits did.
     pub edited: Option<Edited>,
@@ -4528,6 +4537,9 @@ async fn read_fragments(
     let mut reader = BoxReader::new(stdout);
     let mut ftyp: Option<Vec<u8>> = None;
     let mut init: Option<Init> = None;
+    // How much later its picture is decoded, to go with the init kept, and
+    // the earliest its next fragment can be.
+    let (mut later, mut earliest) = (0, 0);
     // Whether it had a picture from `start` on.
     let mut pictured = false;
     // The segment being written: its number, part file and file.
@@ -4547,7 +4559,7 @@ async fn read_fragments(
                     let _ = reader.skip_rest().await;
                     return Left::NoSound;
                 }
-                let parsed = match fmp4_init(&job.plan, &job.media, &ftyp, &top.bytes) {
+                let mut parsed = match fmp4_init(&job.plan, &job.media, &ftyp, &top.bytes) {
                     Ok(parsed) => parsed,
                     Err(why) => break Some(why),
                 };
@@ -4560,8 +4572,13 @@ async fn read_fragments(
                     let _ = reader.skip_rest().await;
                     return if missing(b"vide") { Left::NoPicture } else { Left::NoSound };
                 }
-                if let Err(why) = job.store_init(&parsed.bytes, generation, &encoder) {
-                    break Some(why);
+                let kept = match job.store_init(&parsed.bytes, generation, &encoder) {
+                    Ok(kept) => Init::from_bytes(&kept),
+                    Err(why) => break Some(why),
+                };
+                match kept {
+                    Ok(kept) => later = parsed.follow(&kept),
+                    Err(why) => break Some(format!("the init segment kept couldn't be read: {why}")),
                 }
                 init = Some(parsed);
             }
@@ -4576,6 +4593,9 @@ async fn read_fragments(
                     Ok(fragment) => fragment,
                     Err(why) => break Some(format!("a fragment of its fMP4 output couldn't be read: {why}")),
                 };
+                if later != 0 && !fragment.move_video(init, later, &mut earliest) {
+                    break Some("a fragment of its fMP4 output couldn't be moved to the init segment kept".into());
+                }
                 let prepared = prepare_fragment(&job.plan, init, &mut fragment);
                 if let Some(edited) = &prepared.edited {
                     tracing::trace!(job = %job.id, "a fragment edited: {edited:?}");
@@ -4624,6 +4644,7 @@ async fn read_fragments(
                     tracing::debug!(job = %job.id, "a fragment of segment {k} after a later one: left out");
                     continue;
                 }
+                let rewritten = rewritten.or_else(|| (later != 0).then(|| fragment.to_bytes()));
                 let bytes = rewritten.as_deref().unwrap_or(&fragment.bytes);
                 if let Some((n, _, file)) = open.as_mut()
                     && let Err(err) = file.write_all(bytes).await
@@ -8169,25 +8190,124 @@ mod tests {
         Some((input, jobs))
     }
 
+    /// H.264 with B-frames and a keyframe every 50 frames.
+    const X264: [&str; 10] = ["-c:v", "libx264", "-preset", "veryfast", "-bf", "2", "-g", "50", "-sc_threshold", "0"];
+
     /// Makes the film `input` as [`film_of`] says, in pictures of `size`.
     fn make_film(input: &Path, size: &str, picture: u32, sound: u32, subtitle: Option<&Path>) {
-        let mut ffmpeg = std::process::Command::new("ffmpeg");
-        ffmpeg
-            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i"])
-            .arg(format!("testsrc2=size={size}:rate=25:duration={picture}"))
-            .args(["-f", "lavfi", "-i"])
-            .arg(format!("sine=frequency=440:sample_rate=48000:duration={sound}"));
+        let mut made = Vec::new();
         if let Some(subtitle) = subtitle {
             let text = if input.extension().is_some_and(|kind| kind == "mp4") { "mov_text" } else { "srt" };
-            ffmpeg.arg("-i").arg(subtitle).args(["-map", "0", "-map", "1", "-map", "2", "-c:s", text]);
+            made.extend(["-i", subtitle.to_str().unwrap(), "-map", "0", "-map", "1", "-map", "2", "-c:s", text]);
         }
-        let made = ffmpeg
-            .args(["-c:v", "libx264", "-preset", "veryfast", "-bf", "2", "-g", "50", "-sc_threshold", "0"])
-            .args(["-c:a", "aac"])
+        made.extend(X264);
+        made.extend(["-c:a", "aac"]);
+        encode(input, (size, "25"), picture, sound, &made);
+    }
+
+    /// See [`decode_delay`].
+    #[test]
+    fn a_keyframe_that_stays_is_decoded_after_the_films_last_frame() {
+        let said = |decoded: &str, frames: u32| {
+            let packet = format!(r#"{{"pts_time":"10.000000"{decoded},"duration_time":"0.041708"}}"#);
+            format!(r#"{{"packets":[{packet}],"streams":[{{"has_b_frames":{frames},"r_frame_rate":"24000/1001"}}]}}"#)
+        };
+        let open = said(r#","dts_time":"9.833167""#, 2);
+        assert_eq!((decode_delay(open.as_bytes(), false), decode_delay(open.as_bytes(), true)), (Some(167), Some(83)));
+        let closed = said(r#","dts_time":"9.916583""#, 2);
+        assert_eq!(
+            (decode_delay(closed.as_bytes(), false), decode_delay(closed.as_bytes(), true)),
+            (Some(83), Some(83))
+        );
+        // Matroska doesn't say.
+        let unsaid = said("", 1);
+        assert_eq!(
+            (decode_delay(unsaid.as_bytes(), false), decode_delay(unsaid.as_bytes(), true)),
+            (Some(42), Some(42))
+        );
+        assert_eq!(decode_delay(b"{}", true), None);
+    }
+
+    /// Makes `input` from test pictures of `size` at `rate` and a tone, for
+    /// `picture` and `sound` seconds, as the arguments `made` say.
+    fn encode(input: &Path, (size, rate): (&str, &str), picture: u32, sound: u32, made: &[&str]) {
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i"])
+            .arg(format!("testsrc2=size={size}:rate={rate}:duration={picture}"))
+            .args(["-f", "lavfi", "-i"])
+            .arg(format!("sine=frequency=440:sample_rate=48000:duration={sound}"))
+            .args(made)
             .arg(input)
             .status()
             .unwrap();
         assert!(made.success());
+    }
+
+    /// Makes every segment of a copy of `input`, `picture` seconds of it, in
+    /// fMP4 with the init of a process that starts `at` that much of its
+    /// segments: every frame is at its time, and none is decoded before the
+    /// last.
+    async fn plays_with_the_init_made_at(jobs: &Arc<JobManager>, input: &Path, picture: f64, at: f64) {
+        let what = format!("{}, from {at}", input.display());
+        let created = jobs.create(fmp4_request(input, VideoMode::Copy)).await.unwrap();
+        assert!(created.video.as_ref().is_some_and(|v| v.mode == VideoMode::Copy), "{what}: {:?}", created.warnings);
+        let job = jobs.get(&created.id).unwrap();
+        let last = created.segment_count - 1;
+        jobs.segment(&job, (f64::from(last) * at) as u32).await.unwrap();
+        stopped(&job).await;
+        let init = std::fs::read(job.init_path()).unwrap();
+        let mut segments = vec![job.init_path()];
+        for n in 0..=last {
+            let made = jobs.segment(&job, n).await;
+            segments.push(made.unwrap_or_else(|err| panic!("{what}, segment {n} of {last}: {err:?}")));
+        }
+        assert_eq!(job.status().last_error, None, "{what}");
+        assert_eq!(std::fs::read(job.init_path()).unwrap(), init, "{what}: the init players have");
+        let packets = packets(&job.dir, &segments, "v");
+        let hole = longest_hole(packets.clone(), 0.0, picture);
+        assert!(hole.0 < 0.03, "{what}: {hole:?} without a picture");
+        let back = goes_back(&packets);
+        assert!(back.0 < 0.001, "{what}: goes back by {back:?}");
+        jobs.remove(&created.id).await;
+    }
+
+    /// A film's first keyframe is often decoded less long before it is shown
+    /// than its others (HEVC's that frames before them refer to), and FFmpeg
+    /// writes the init a process starts with after that. Wherever one starts,
+    /// its segments go with the init players have. Needs FFmpeg with libx265
+    /// (skipped otherwise).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn copied_fmp4_plays_from_any_keyframe_with_the_init_kept() {
+        let dir = crate::testing::tempdir();
+        let Some((_, jobs)) = with_ffmpeg(dir.path(), "160x90") else { return };
+        if !crate::testing::has_encoder("libx265") {
+            return;
+        }
+        // The picture stays, as its last keyframe, where the sound goes on.
+        for sound in [20, 26] {
+            let input = dir.path().join(format!("hevc{sound}.mp4"));
+            let x265 = ["-c:v", "libx265", "-preset", "veryfast", "-g", "48", "-x265-params", "log-level=error"];
+            let made = [&x265[..], &["-tag:v", "hvc1", "-c:a", "aac"]].concat();
+            encode(&input, ("160x90", "24000/1001"), 20, sound, &made);
+            for at in [0.0, 0.5, 1.0] {
+                plays_with_the_init_made_at(&jobs, &input, 20.0, at).await;
+            }
+        }
+    }
+
+    /// The init is the same however late a process starts: FFmpeg 9 counts a
+    /// film's length in a unit fine enough for all its tracks unless told
+    /// otherwise, and past 2³¹ of them writes longer boxes. That is 23
+    /// minutes into a usual copy; this one's odd timescale makes it 28 s.
+    /// Needs FFmpeg (skipped otherwise).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn copied_fmp4_plays_late_in_a_film_with_the_init_kept() {
+        let dir = crate::testing::tempdir();
+        let Some((_, jobs)) = with_ffmpeg(dir.path(), "160x90") else { return };
+        let input = dir.path().join("fine.mp4");
+        let made = [&X264[..], &["-video_track_timescale", "40025", "-c:a", "aac"]].concat();
+        encode(&input, ("160x90", "25"), 40, 40, &made);
+        plays_with_the_init_made_at(&jobs, &input, 40.0, 1.0).await;
     }
 
     /// A film whose picture and sound end apart, and whose file says it is
