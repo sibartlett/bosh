@@ -732,7 +732,10 @@ Wave 2 settled these:
   keyframe of a chunk, the tables, the PMT's codecs) and follows an HLS feed
   segment by segment (`hls`), joining an audio rendition of its own into the
   picture's stream, as Pley's tuner did: every provider's `tune_address`
-  takes either. The two playlists' numbers needn't match (RFC 8216, 6.3.2),
+  takes either. When the two are cut alike, each segment of the picture gets
+  the sound of its own moments, all of it from the picture's keyframe on,
+  where a viewer joins: with no sound there, the transcoder's FFmpeg gives
+  up. The two playlists' numbers needn't match (RFC 8216, 6.3.2),
   so the sound starts with the picture by their timestamps: sound that ends
   before the picture's first segment starts is passed over, and that segment
   waits up to 5 s for its own. If none comes by then it takes the last
@@ -770,6 +773,28 @@ Wave 2 settled these:
   The read proxy is the tuner itself: the server reads the provider, writes
   the buffer, and players and the transcoder read the buffer, so neither ever
   sees an address.
+- **HLS in fragmented MP4** is made into MPEG-TS as it's read (`hls::fmp4`,
+  from Pley's), so the pause buffer, players, recordings and the transcoder
+  get what other channels give them.
+  - **What's read:** H.264 and HEVC, with AAC, AC-3 or E-AC-3, the sound with
+    the picture or in a playlist of its own. A sound track in another codec is
+    left out. In a playlist of its own, it's treated as sound that doesn't come.
+  - **What's refused,** and the log says why: encrypted channels, and video in
+    another codec (AV1, VP9, or Dolby Vision without a picture for other
+    players). When a channel offers several versions, the best whose codecs
+    can be read is taken, before one with a higher bitrate that can't. MP3 and
+    DTS count as read, since MPEG-TS channels are in them too, but in
+    fragmented MP4 they're left out.
+  - **Initialization sections** (`#EXT-X-MAP`) are read again when their address
+    changes and after each `#EXT-X-DISCONTINUITY`, so a channel may change its
+    size or sound partway. An MPEG-TS channel may have them too, holding its
+    tables.
+  - **Byte ranges** (`#EXT-X-BYTERANGE`) are asked for as such. Where the
+    server sends the whole file instead, the part is cut from it, if the file
+    is within a segment's limit.
+  - **Addresses** in a playlist, whichever tag they're in, are checked and
+    counted against the provider's limit as a segment's are. A segment is at
+    most 64 MiB (2 MiB of separate sound) and an initialization section 1 MiB.
 - **Choosing a feed.** A running tuner of the channel first. Then, among
   the channel's feeds whose provider is open: online before offline, a
   connection free before none, the quality nearest at or under the
