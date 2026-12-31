@@ -3,7 +3,7 @@
 //! resume point or catalog authority is involved.
 use super::*;
 use ::live::tuning::{Plays, Report, Timeline, TuneError, Tuning, Watch, Watching};
-use playback::{Client, ClientKind, PlayState, Transcoder};
+use playback::{Client, ClientKind, PlayState};
 use targets::LivePlan;
 
 type Selection = Vec<(Uuid, receivers::Choice)>;
@@ -50,7 +50,7 @@ impl Drop for Stream {
 
 impl Stream {
     pub fn current(&self) -> bool {
-        self.tuning.check(&self.watching.key).is_ok()
+        self.tuning.read_ago(self.profile, self.watching.session).is_ok()
     }
 
     pub fn report(&self, state: PlayState, behind: i64) {
@@ -92,7 +92,7 @@ pub(crate) async fn allowed(state: &AppState, viewer: Viewer, channel: Uuid) -> 
 fn check(state: &AppState, viewer: Viewer, selection: &Selection) -> Result<(), ApiError> {
     for (target, choice) in selection {
         choice.check(state, viewer, *target)?;
-        if choice.tv.is_none() && !choice.link.live {
+        if choice.tv.is_none() && choice.link.live.is_none() {
             return Err(receivers::unsupported(*target));
         }
     }
@@ -110,7 +110,6 @@ fn check(state: &AppState, viewer: Viewer, selection: &Selection) -> Result<(), 
 struct Prepared {
     streams: Vec<Stream>,
     timeline: Timeline,
-    transcoder: Transcoder,
     browsers: Vec<Uuid>,
     titles: Vec<Uuid>,
 }
@@ -145,10 +144,13 @@ async fn prepare(
         return Err(conflict());
     }
     let mut plays = Plays {
-        max_height: selection.iter().filter_map(|(_, c)| c.link.height).min(),
+        max_height: selection.iter().filter_map(|(_, c)| c.link.live.as_ref()?.height).min(),
         max_kbps: selection
             .iter()
-            .filter_map(|(_, c)| playback.network_carries(profile, c.link.device, c.link.address?, c.link.path_home))
+            .filter_map(|(_, c)| {
+                let browser = c.link.live.as_ref()?;
+                playback.network_carries(profile, c.link.device, browser.address?, browser.path_home)
+            })
             .min(),
         ..Default::default()
     };
@@ -160,13 +162,15 @@ async fn prepare(
     for (target, choice) in selection {
         let tv = choice.tv.is_some();
         let device = if tv { *target } else { choice.link.device };
+        let browser = choice.link.live.as_ref();
         let client = if tv {
             Client { kind: ClientKind::AirPlay, cast_by: Some(profile), ..Default::default() }
         } else {
+            let browser = browser.ok_or_else(invalid)?;
             Client {
-                path_home: choice.link.path_home,
+                path_home: browser.path_home,
                 account_device: Some(device),
-                sign_in: choice.link.sign_in,
+                sign_in: browser.sign_in,
                 ..Default::default()
             }
         };
@@ -180,7 +184,7 @@ async fn prepare(
             channel,
             device,
             client,
-            address: choice.link.address,
+            address: browser.and_then(|b| b.address),
             small: false,
             plays: plays.clone(),
             take_over: None,
@@ -198,17 +202,14 @@ async fn prepare(
         viewers.push(Stream { tuning: tuning.clone(), profile, watching });
     }
     let mut timeline = existing;
-    let mut transcoder = None;
     for stream in &viewers {
-        let (clock, source) = tuning
+        let clock = tuning
             .bind_timeline(&stream.watching, timeline.as_ref(), effective.playing.conversion, &plays)
             .await
             .ok_or_else(unavailable)?;
         timeline = Some(clock);
-        transcoder = Some(source);
     }
     let timeline = timeline.ok_or_else(invalid)?;
-    let transcoder = transcoder.ok_or_else(unavailable)?;
     if selection.iter().any(|(_, choice)| choice.tv.is_some()) {
         let tvs = crate::groups::household_tvs(state, viewer.account).await?.ok_or_else(unavailable)?;
         for (target, choice) in selection {
@@ -217,15 +218,15 @@ async fn prepare(
             }
         }
     }
-    check(state, viewer, selection)?;
     let fresh = allowed(state, viewer, channel).await?;
     if fresh.playing.streams_at_once() < streams || (!fresh.playing.conversion && effective.playing.conversion) {
         return Err(conflict());
     }
+    check(state, viewer, selection)?;
     if viewers.iter().any(|v| !v.current()) {
         return Err(conflict());
     }
-    Ok(Prepared { streams: viewers, timeline, transcoder, browsers, titles })
+    Ok(Prepared { streams: viewers, timeline, browsers, titles })
 }
 
 fn install(
@@ -236,7 +237,7 @@ fn install(
     at: i64,
 ) -> Result<(), ApiError> {
     let playback = playback(state)?;
-    let Prepared { streams, timeline, transcoder, browsers, titles } = prepared;
+    let Prepared { streams, timeline, browsers, titles } = prepared;
     let row = &streams.first().ok_or_else(invalid)?.watching.channel;
     let id = group.id;
     let generation = state.context.new_id();
@@ -279,7 +280,7 @@ fn install(
             if !state.synchronized.lock().get(&id).is_some_and(current) {
                 break;
             }
-            if timeline.refresh(&transcoder).await.is_none() {
+            if timeline.refresh().await.is_none() {
                 let mut groups = state.synchronized.lock();
                 if let Some(g) = groups.get_mut(&id).filter(|g| current(g))
                     && let Some(playback) = state.playback.get()
@@ -301,12 +302,11 @@ pub(super) async fn begin(
     channel: Uuid,
     selection: Selection,
     saved: Option<SavedGroupSnapshot>,
+    owner: Who,
 ) -> Result<SessionInfo, ApiError> {
     let playback = playback(state)?;
     let zap = state.tuning.get().ok_or_else(unavailable)?.asks();
     let prepared = prepare(state, viewer, channel, &selection, None, zap).await?;
-    let owner = Who { profile: viewer.profile, device: selection.first().ok_or_else(invalid)?.1.link.device };
-    check(state, viewer, &selection)?;
     let mut groups = state.synchronized.lock();
     let at = now(state);
     let mut group = Group::new(id, viewer.account, owner, channel, None, 0, at);
@@ -475,7 +475,7 @@ async fn change(
     let playback = playback(state)?;
     // Release only this group's viewers. A recording or another viewer
     // retains its connection, even on a one-connection provider.
-    let _changing = {
+    let (_changing, held_epoch) = {
         let mut groups = state.synchronized.lock();
         let g = groups.get_mut(&id).filter(|g| g.epoch == epoch).ok_or_else(conflict)?;
         let at = now(state);
@@ -492,11 +492,12 @@ async fn change(
                 let _ = tuning.leave(viewer.profile, s.watching.session, true);
             }
         }
-        guard
+        // The old window may have moved and held the clock again during tick.
+        (guard, g.epoch)
     };
     let prepared = prepare(state, viewer, next, &selection, None, zap).await?;
     let mut groups = state.synchronized.lock();
-    let g = groups.get_mut(&id).filter(|g| g.epoch == epoch + 1).ok_or_else(conflict)?;
+    let g = groups.get_mut(&id).filter(|g| g.epoch == held_epoch).ok_or_else(conflict)?;
     let at = now(state);
     install(state, g, selection, prepared, at)?;
     g.tick(playback, at);

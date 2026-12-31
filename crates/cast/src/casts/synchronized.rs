@@ -103,19 +103,7 @@ impl Casting {
         // A slow tune must not displace a newer cast on the same TV.
         let order = self.state().next_cast;
         tokio::spawn(player.run(receive, None, order));
-        Some((
-            SyncLink {
-                live: false,
-                height: None,
-                address: None,
-                path_home: None,
-                sign_in: None,
-                device: who.device,
-                plans,
-            },
-            read,
-            Correction::new(timing),
-        ))
+        Some((SyncLink { live: None, device: who.device, plans }, read, Correction::new(timing)))
     }
 }
 
@@ -241,7 +229,6 @@ struct Item {
     session: Uuid,
     start_ms: i64,
     duration_ms: Option<i64>,
-    key: String,
 }
 
 /// The cast id guards every removal. Even cancellation in the middle of a
@@ -382,7 +369,7 @@ impl Registration<'_> {
         work: Uuid,
         session: Uuid,
         model: Model,
-    ) -> Result<(Played, Media, bool), CastError> {
+    ) -> Result<(Item, Media, bool), CastError> {
         let r = self.receiver;
         let c = &r.casting;
         let key = r.device.key();
@@ -445,8 +432,12 @@ impl Registration<'_> {
         }
         self.asked.started(played.session);
         let (media, left_out) = attempt.media(model, &played, left_out);
-        self.stream = Some(played.key.clone());
-        Ok((played, media, left_out))
+        self.stream = Some(played.key);
+        Ok((
+            Item { session: played.session, start_ms: played.start_ms, duration_ms: played.duration_ms },
+            media,
+            left_out,
+        ))
     }
 
     async fn play(&mut self, plans: &mut Plans, ticket: Uuid, work: Uuid, session: Uuid) -> Result<(), CastError> {
@@ -506,14 +497,9 @@ impl Registration<'_> {
                 fmp4: false,
                 live: true,
             };
-            (
-                Item { session: live.playback, start_ms: plan.position_ms, duration_ms: None, key: String::new() },
-                media,
-                false,
-            )
+            (Item { session: live.playback, start_ms: plan.position_ms, duration_ms: None }, media, false)
         } else {
-            let (p, media, left_out) = self.prepare(ticket, work, session, model).await?;
-            (Item { session: p.session, start_ms: p.start_ms, duration_ms: p.duration_ms, key: p.key }, media, left_out)
+            self.prepare(ticket, work, session, model).await?
         };
         let r = self.receiver;
         let c = &r.casting;
@@ -574,6 +560,7 @@ impl Registration<'_> {
                 let r = self.receiver;
                 let mut state = r.casting.state();
                 let live = state.sessions.get_mut(&played.session).ok_or(CastError::Stopped)?;
+                let key = self.stream.take().ok_or(CastError::Superseded)?;
                 live.position_ms = plan.position_ms;
                 live.commands = Some(commands);
                 state.synchronized.remove(&self.asked.id);
@@ -581,7 +568,7 @@ impl Registration<'_> {
                     casting: r.casting.clone(),
                     caster: r.caster,
                     session: played.session,
-                    key: played.key,
+                    key,
                     device: r.device.clone(),
                     duration_ms: played.duration_ms,
                     start_ms: plan.position_ms,

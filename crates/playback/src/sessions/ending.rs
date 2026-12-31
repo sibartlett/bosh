@@ -95,15 +95,12 @@ impl Playback {
     /// The titles a group would replace on these browsers. A newer play
     /// while a channel was tuning must win, including a still unseen one.
     pub fn device_titles(&self, profile: Uuid, devices: &[Uuid]) -> Vec<Uuid> {
-        let mut titles: Vec<_> = self
-            .state()
+        self.state()
             .sessions
             .values()
             .filter(|s| s.ended.is_none() && s.profile == profile && devices.contains(&s.device))
             .map(|s| s.id)
-            .collect();
-        titles.sort_unstable();
-        titles
+            .collect()
     }
 
     /// Commit all replacements before publishing a live group. Only the

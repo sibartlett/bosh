@@ -5,6 +5,7 @@ use super::*;
 
 #[derive(Clone)]
 pub struct Timeline {
+    transcoder: Transcoder,
     output: String,
     pub height: Option<u32>,
     pub kbps: Option<u32>,
@@ -104,15 +105,19 @@ impl Timeline {
         self.window.lock().unwrap_or_else(PoisonError::into_inner).range()
     }
 
-    pub async fn refresh(&self, transcoder: &Transcoder) -> Option<()> {
-        let next = playlist(transcoder, &self.output).await?;
+    pub async fn refresh(&self) -> Option<()> {
+        let text = playlist(&self.transcoder, &self.output).await?;
+        if self.window.lock().unwrap_or_else(PoisonError::into_inner).text == text {
+            return Some(());
+        }
+        let next = Window::parse(text)?;
         self.window.lock().unwrap_or_else(PoisonError::into_inner).advance(next)
     }
 }
 
-async fn playlist(transcoder: &Transcoder, output: &str) -> Option<Window> {
+async fn playlist(transcoder: &Transcoder, output: &str) -> Option<String> {
     let response = transcoder.live_file(output, "index.m3u8").await.ok()?;
-    Window::parse(response.text().await.ok()?)
+    response.text().await.ok()
 }
 
 pub(super) struct Bound {
@@ -163,18 +168,18 @@ impl Tuning {
         existing: Option<&Timeline>,
         conversion: bool,
         plays: &Plays,
-    ) -> Option<(Timeline, Transcoder)> {
+    ) -> Option<Timeline> {
         let (transcoder, output) = self.hls(&watching.key).await.ok()?;
         let timeline = match existing {
             Some(t) if t.output == output => t.clone(),
             Some(_) => return None,
             None => {
-                let mut first = playlist(&transcoder, &output).await?;
+                let mut first = Window::parse(playlist(&transcoder, &output).await?)?;
                 tokio::time::timeout(Duration::from_secs(12), async {
                     while first.range().end_ms - first.range().start_ms < 6000 {
                         tokio::time::sleep(Duration::from_millis(250)).await;
                         self.check(&watching.key).ok()?;
-                        first.advance(playlist(&transcoder, &output).await?)?;
+                        first.advance(Window::parse(playlist(&transcoder, &output).await?)?)?;
                     }
                     Some(())
                 })
@@ -182,6 +187,7 @@ impl Tuning {
                 .ok()??;
                 Timeline {
                     output: output.clone(),
+                    transcoder: transcoder.clone(),
                     height: plays.max_height,
                     kbps: plays.max_kbps,
                     window: Arc::new(Mutex::new(first)),
@@ -200,7 +206,7 @@ impl Tuning {
         let mut state = self.0.state();
         let session = state.sessions.get_mut(&watching.session)?;
         session.bound = Some(Bound { timeline: timeline.clone(), loads: VecDeque::new() });
-        Some((timeline, transcoder))
+        Some(timeline)
     }
 
     /// A group key authorizes only its bound output.
@@ -212,10 +218,14 @@ impl Tuning {
     /// loaded it follows the sliding window without resetting its zero.
     pub fn group_playlist(&self, key: &str, name: &str, head: bool) -> Option<String> {
         let (seq, _) = name.strip_prefix('g')?.strip_suffix(".m3u8")?.split_once('-')?;
+        let now = self.0.now();
         let mut state = self.0.state();
-        let bound = state.sessions.values_mut().find(|s| same_key(&s.key, key))?.bound.as_mut()?;
+        let session = state.sessions.values_mut().find(|s| same_key(&s.key, key))?;
+        let bound = session.bound.as_mut()?;
         let window = bound.timeline.window.lock().unwrap_or_else(PoisonError::into_inner);
-        if !bound.loads.iter().any(|load| load == name) {
+        let text = if bound.loads.iter().any(|load| load == name) {
+            &window.text
+        } else {
             let seq = seq.parse::<u64>().ok()?;
             let first =
                 if seq == window.first { &window.text } else { &window.previous.as_ref().filter(|p| p.0 == seq)?.1 };
@@ -226,9 +236,14 @@ impl Tuning {
                 bound.loads.pop_front();
             }
             bound.loads.push_back(name.to_owned());
-            return Some(first.clone());
+            first
+        };
+        if head {
+            return Some(String::new());
         }
-        Some(window.text.clone())
+        session.last_seen = now;
+        session.last_read = now;
+        Some(text.clone())
     }
 }
 

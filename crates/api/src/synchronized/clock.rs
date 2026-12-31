@@ -984,6 +984,7 @@ impl Group {
         // Only advance a profile to a time one of its players confirmed.
         // The clock keeps running while a device is silent, but its
         // history must not include the wait for its connection to expire.
+        let current = self.position(now);
         let active: Vec<_> = self
             .players
             .iter()
@@ -991,7 +992,7 @@ impl Group {
             .filter_map(|p| {
                 let measured = p.last.filter(|at| now - at <= FRESH).map(|at| self.position(at));
                 let reported = p.guest.as_ref().and_then(|g| g.sparse.progress);
-                Some((p.who.profile, measured.or(reported)?.min(self.position(now))))
+                Some((p.who.profile, measured.or(reported)?.min(current)))
             })
             .collect();
         for p in &mut self.players {
@@ -1023,14 +1024,7 @@ impl Group {
             if !p.unstarted() && p.last_progress.is_none_or(|(at, previous)| now - at >= 1000 || previous != state) {
                 p.last_progress = Some((now, state));
                 if let (Some(s), Some(plan)) = (&p.channel, &p.plan.live) {
-                    s.report(
-                        state,
-                        plan.edge_ms.saturating_sub(self.position).saturating_sub(if self.mode == SyncMode::Play {
-                            (now - self.at).max(0)
-                        } else {
-                            0
-                        }),
-                    );
+                    s.report(state, plan.edge_ms.saturating_sub(current));
                 } else {
                     playback.player_position(p.ticket, position, state);
                 }

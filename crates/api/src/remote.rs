@@ -1322,14 +1322,16 @@ impl Remote {
                     let (plans, receiver) = watch::channel(None);
                     self.plans = receiver;
                     targets::SyncLink {
-                        live: hello.live_sync
+                        live: (hello.live_sync
                             && [Capability::Play, Capability::Pause, Capability::Seek, Capability::Stop]
                                 .iter()
-                                .all(|c| can.contains(c)),
-                        height: hello.screen_height.filter(|h| *h > 0),
-                        address: self.client.address,
-                        path_home: self.client.path_home,
-                        sign_in: hello.sign_in,
+                                .all(|c| can.contains(c)))
+                        .then_some(targets::LiveBrowser {
+                            height: hello.screen_height.filter(|h| *h > 0),
+                            address: self.client.address,
+                            path_home: self.client.path_home,
+                            sign_in: hello.sign_in,
+                        }),
                         device: hello.device,
                         plans,
                     }

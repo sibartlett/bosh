@@ -248,10 +248,19 @@ pub(crate) async fn list(
     };
     let works: Vec<_> = visible.iter().filter(|s| s.live.is_none()).map(|s| s.work).collect();
     let seen = state.catalog.sees_all(&access, &works).await.map_err(failed)?;
+    let watching: HashSet<_> =
+        visible.iter().filter(|s| s.live.is_some() && !s.members.is_empty()).map(|s| s.work).collect();
     let mut channels = HashSet::new();
-    for s in visible.iter().filter(|s| s.live.is_some()) {
-        if live::allowed(&state, viewer, s.work).await.is_ok() {
-            channels.insert(s.work);
+    if !watching.is_empty()
+        && let Some(live) = state.live.get()
+        && let Ok(effective) = state.seer.effective(viewer.profile, false).await
+        && effective.live.watch
+    {
+        let seeing = ::live::Seeing { profile: viewer.profile, groups: effective.live.groups };
+        for channel in watching {
+            if live.sees_channel(&seeing, channel).await.unwrap_or(false) {
+                channels.insert(channel);
+            }
         }
     }
     visible.retain(|s| {
@@ -316,7 +325,7 @@ async fn begin(
         if require_all || body.work.is_some() || body.from.is_some() || body.start_ms.is_some() {
             return Err(invalid());
         }
-        return live::begin(&state, viewer, id, channel, selection, saved).await;
+        return live::begin(&state, viewer, id, channel, selection, saved, owner).await;
     }
     let work = body.work.ok_or_else(invalid)?;
     let play = playback
@@ -396,7 +405,7 @@ enum Origin {
 
 async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin: Origin) -> Result<(), ApiError> {
     let playback = playback(state)?;
-    let (epoch, work, owner, profiles, has_tv, guests) = {
+    let (epoch, work, owner, profiles, has_tv, guests, channel) = {
         let mut groups = state.synchronized.lock();
         if !tick(&mut groups, playback, id, now(state)) {
             return Err(ApiError::not_found());
@@ -409,13 +418,13 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
             g.players.iter().map(|p| p.who.profile).collect::<HashSet<_>>(),
             g.has_tv(),
             g.players.iter().filter_map(|p| Some((p.target, p.connection()?.clone()))).collect::<Vec<_>>(),
+            g.live.is_some(),
         )
     };
     let automatic = matches!(origin, Origin::Ended(_));
     if matches!(origin, Origin::Remote(e) | Origin::Ended(e) | Origin::Member(e, ..) if e != epoch) {
         return Err(conflict());
     }
-    let channel = state.synchronized.lock().get(&id).is_some_and(|g| g.live.is_some());
     if channel {
         if owner.profile != viewer.profile || matches!(origin, Origin::Member(..) | Origin::Ended(_)) {
             return Err(ApiError::not_found());

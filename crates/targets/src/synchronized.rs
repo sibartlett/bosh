@@ -8,13 +8,17 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 #[derive(Clone)]
-pub struct SyncLink {
-    /// The socket can translate a rolling HLS window to media time.
-    pub live: bool,
+pub struct LiveBrowser {
     pub height: Option<u32>,
     pub address: Option<std::net::IpAddr>,
     pub path_home: Option<bool>,
     pub sign_in: Option<Uuid>,
+}
+
+#[derive(Clone)]
+pub struct SyncLink {
+    /// Only a browser able to translate a rolling window to media time.
+    pub live: Option<LiveBrowser>,
     pub device: Uuid,
     pub plans: watch::Sender<Option<SyncPlan>>,
 }

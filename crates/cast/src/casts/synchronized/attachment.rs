@@ -88,15 +88,7 @@ impl Casting {
             id,
             events,
             read,
-            link: SyncLink {
-                live: false,
-                height: None,
-                address: None,
-                path_home: None,
-                sign_in: None,
-                device: source.who.device,
-                plans,
-            },
+            link: SyncLink { live: None, device: source.who.device, plans },
             at: sample.at,
             position: sample.position,
         })

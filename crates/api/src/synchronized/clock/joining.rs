@@ -170,18 +170,8 @@ impl Group {
     ) {
         let (plans, receive) = watch::channel(None);
         let who = Who { profile: caller.who.profile, device: caller.device };
-        let choice = super::super::receivers::Choice {
-            link: SyncLink {
-                live: false,
-                height: None,
-                address: None,
-                path_home: None,
-                sign_in: None,
-                device: who.device,
-                plans,
-            },
-            tv: None,
-        };
+        let choice =
+            super::super::receivers::Choice { link: SyncLink { live: None, device: who.device, plans }, tv: None };
         let mut p = Player::new(member.id, who, choice, self.id, self.work, now, ticket);
         p.guest = Some(Guest {
             sparse: Default::default(),

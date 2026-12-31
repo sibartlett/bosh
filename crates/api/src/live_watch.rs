@@ -719,9 +719,6 @@ async fn serve(state: &AppState, method: &Method, key: &str, file: &str, behind_
         let Some(text) = tuning.group_playlist(key, file, method == Method::HEAD) else {
             return ApiError::not_found().into_response();
         };
-        if method != Method::HEAD {
-            tuning.seen(key);
-        }
         return ([(header::CONTENT_TYPE, "application/vnd.apple.mpegurl"), (header::CACHE_CONTROL, "no-store")], text)
             .into_response();
     }
