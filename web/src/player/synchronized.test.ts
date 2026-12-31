@@ -200,3 +200,64 @@ test("an interrupted play can restart without counting a late seek as startup de
   expect(readings.at(-1)?.delay_ms).toBe(0);
   receiver.close();
 });
+
+test("measure motion after playing and reuse only this tab's reliable release delay", () => {
+  const first = player();
+  first.update({ mode: "play", revision: 2, at_ms: 1500 });
+  vi.advanceTimersByTime(500);
+  for (const advance of [58, 158, 258]) {
+    first.video.currentTime = (1234 + advance) / 1000;
+    vi.advanceTimersByTime(100);
+  }
+  first.receiver.close();
+  const next = player();
+  next.update({ mode: "play", revision: 2, at_ms: 2500 });
+  vi.advanceTimersByTime(657);
+  expect(next.play).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1);
+  expect(next.play).toHaveBeenCalledOnce();
+  expect(next.readings.some((r) => r.state === "playing")).toBe(false);
+  next.update({ mode: "pause", revision: 3 });
+  vi.advanceTimersByTime(50);
+  expect(next.video.paused).toBe(true);
+  next.receiver.close();
+});
+
+test("a noisy delay retires, network variation still reserves time, and the tab forgets old profiles", async () => {
+  const { timingFor } = await import("./receiverTiming");
+  const { takeUp } = await import("../askedAs");
+  const first = timingFor("first");
+  first.seek.record(55);
+  first.network.record(5);
+  first.network.record(175);
+  expect(first.network.slowest()).toBe(175);
+  expect(first.resume.estimate()).toBeUndefined();
+  expect(timingFor("first").seek.estimate()).toBe(55);
+  first.seek.record(98);
+  expect(first.seek.estimate()).toBeUndefined();
+  for (let i = 0; i < 4; i++) first.seek.record(96);
+  expect(first.seek.estimate()).toBe(96);
+  expect(timingFor("second").seek.estimate()).toBeUndefined();
+  const next = timingFor("first");
+  next.seek.record(40);
+  vi.advanceTimersByTime(30 * 60_000);
+  expect(next.seek.estimate()).toBeUndefined();
+  next.startup.record(100);
+  takeUp("elsewhere");
+  expect(timingFor("first").startup.estimate()).toBeUndefined();
+});
+
+test("a stall interrupts the timing observation", async () => {
+  const { timingFor } = await import("./receiverTiming");
+  timingFor("another");
+  const screen = player();
+  screen.update({ mode: "play", revision: 2, at_ms: 1500 });
+  vi.advanceTimersByTime(500);
+  screen.video.dispatchEvent(new Event("waiting"));
+  for (const advance of [58, 158, 258]) {
+    screen.video.currentTime = (1234 + advance) / 1000;
+    vi.advanceTimersByTime(100);
+  }
+  expect(timingFor("device").startup.estimate()).toBeUndefined();
+  screen.receiver.close();
+});
