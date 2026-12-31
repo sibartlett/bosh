@@ -921,7 +921,9 @@ without end.
   it. A copied one repeats its last keyframe, which is copied into the job's
   folder with the job (as a `concat` list, so that it is read as it is shown,
   and `setts`): once a second, and twice right before each segment's end, as
-  MPEG-TS doesn't say how long a frame is shown. Chrome's own player stops at
+  MPEG-TS doesn't say how long a frame is shown. It is decoded no longer before
+  it is shown than the film's frames are out of order, so that none is decoded
+  before the film's last. Chrome's own player stops at
   so few frames in MPEG-TS, so the server asks for fMP4 there wherever the
   player takes it.
 - **The sound ends first**: silence follows, of the source's rate and channels
@@ -1018,7 +1020,7 @@ Apple's players take HEVC, HDR and Dolby Vision this way, and not in MPEG-TS.
 - **One file per process.** Each FFmpeg process writes one fragmented MP4 to
   stdout (`-f mp4 -movflags
   +frag_keyframe+empty_moov+default_base_moof+delay_moov+frag_discont+skip_trailer`,
-  `-write_tmcd 0`, `-flush_packets 1`): its `ftyp` and `moov`, then a
+  `-movie_timescale 1000`, `-write_tmcd 0`, `-flush_packets 1`): its `ftyp` and `moov`, then a
   fragment (`moof` and `mdat`) at each video keyframe, every one with its
   absolute decode time. Encoded video is made at a constant frame rate
   (`-fps_mode:v cfr`), as the segment muxer makes it for MPEG-TS: at a
@@ -1038,13 +1040,24 @@ Apple's players take HEVC, HDR and Dolby Vision this way, and not in MPEG-TS.
   well, else its part goes.
 - **The init is kept.** The first process's `ftyp` and `moov` (for a Dolby
   Vision remux, with the configuration record the stream has once edited)
-  are written to `init.mp4` in the job's folder. Every later process must write the same,
-  byte for byte but for the bitrates FFmpeg notes down for copied tracks, which
-  it guesses from the packets it has read: players fetched it once and decode
-  every segment with it. A
-  process that writes another fails, and `init.mp4` stays as it was; failing
-  twice at the same segment returns the error. Processes started anywhere
-  with the same encoder and settings write the same init.
+  are written to `init.mp4` in the job's folder. Players fetch it once and
+  decode every segment with it, so every later process must write the same,
+  byte for byte but for two things:
+  - The bitrates FFmpeg notes down for copied tracks, which it guesses from
+    the packets it has read. No player decodes by them.
+  - How long the picture is decoded before it is shown (its edit list), which
+    FFmpeg takes from the first keyframe a process reads. In a copied MP4 or
+    MOV file it can differ from one keyframe to the next. The fragments of a
+    process that says something else than `init.mp4` are moved to go with it:
+    each frame is shown when it was, and decoded as much earlier or later as
+    the two differ, though never before 0.
+
+  A process that writes another init fails, and `init.mp4` stays as it was;
+  failing twice at the same segment returns the error. Processes started
+  anywhere with the same encoder and settings write the same init.
+  `-movie_timescale 1000` is part of that: FFmpeg 9 otherwise counts the
+  film's length in a unit so fine that processes late in a film write longer
+  boxes than those before.
 - **An end that wasn't known.** Where a track ends is known before the job is
   made ([Where a film ends](#where-a-film-ends)), but for addresses and files
   whose packets say something else. Then a process finds out:
@@ -1085,8 +1098,7 @@ Apple's players take HEVC, HDR and Dolby Vision this way, and not in MPEG-TS.
   Before the init exists, the software encoder stands in as for MPEG-TS
   jobs ([Failure handling](#failure-handling)). Moves for the GPU's load
   ([Sharing the GPU](#sharing-the-gpu)) restart processes with the same
-  encoder; the init's byte-for-byte check catches anything that still
-  differs.
+  encoder; the check of the init catches anything that still differs.
 - **Sound from before 0** (the encoder's priming, in a process that starts at
   0) is left out of the first fragment, so the stream starts at 0: AAC at 0,
   AC-3 at its first whole frame after it.

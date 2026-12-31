@@ -58,6 +58,13 @@ pub const READRATE_CATCHUP: f64 = 2.0;
 /// the end.
 pub const FMP4_MOVFLAGS: &str = "+frag_keyframe+empty_moov+default_base_moof+delay_moov+frag_discont+skip_trailer";
 
+/// The unit (a fraction of a second) an fMP4 process counts the film's
+/// length in: FFmpeg's own before version 9, which takes one fine enough
+/// for every track instead (1,536,000 for 24 fps and 48 kHz). Past 2³¹ of
+/// those, 23 minutes in, a process writes longer boxes in its `moov` than
+/// one that starts before.
+pub const FMP4_MOVIE_TIMESCALE: &str = "1000";
+
 /// CPU tone mapping chain (zimg). Expects HDR input, outputs 8-bit BT.709.
 pub const ZSCALE_TONEMAP: &str = "zscale=t=linear:npl=100,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p";
 
@@ -2650,7 +2657,8 @@ impl Plan {
             self.mp4_audio(&mut a, from_ms, self.sound_cut(start, end));
             // No timecode track from a MOV source; each fragment reaches the
             // pipe as soon as it is cut.
-            a.push_all(["-f", "mp4", "-movflags", FMP4_MOVFLAGS, "-write_tmcd", "0", "-flush_packets", "1", "pipe:1"]);
+            a.push_all(["-f", "mp4", "-movflags", FMP4_MOVFLAGS, "-movie_timescale", FMP4_MOVIE_TIMESCALE]);
+            a.push_all(["-write_tmcd", "0", "-flush_packets", "1", "pipe:1"]);
             return a.0;
         }
 
@@ -3128,8 +3136,9 @@ impl Plan {
             // As it is in its file, not made what a joined film would need.
             a.push_all(["-f", "concat", "-auto_convert", "0", "-i"]);
             a.push_os(input_arg(still));
-            // Decoded as late as fMP4's init says. MPEG-TS has none: as late
-            // as can be, so that none is before the last of the film's frames.
+            // Decoded before it is shown in fMP4, no longer than the film's
+            // frames are out of order; in MPEG-TS right then. So none is
+            // before the last of the film's frames.
             let times = stills.times(if self.segment_format == SegmentFormat::Ts { 0 } else { self.decode_delay_ms });
             // (`-t` would let some through that come after the process's end:
             // it goes by when FFmpeg takes them to be decoded.)
@@ -8440,7 +8449,7 @@ mod tests {
         assert!(
             args.contains(
                 "-f mp4 -movflags +frag_keyframe+empty_moov+default_base_moof+delay_moov+frag_discont+skip_trailer \
-                 -write_tmcd 0 -flush_packets 1 pipe:1"
+                 -movie_timescale 1000 -write_tmcd 0 -flush_packets 1 pipe:1"
             ),
             "{args}"
         );
