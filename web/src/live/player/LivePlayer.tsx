@@ -99,6 +99,7 @@ let stopping: Promise<void> = Promise.resolve();
 export default function LivePlayer(props: {
   channel: string;
   receiver?: Receiver;
+  stopped?: boolean;
   opened: WatchOpened | null;
   /** Play goes to this target, which takes no channel: said once, as it plays here. */
   notSentTo: NotSent | null;
@@ -127,7 +128,7 @@ export default function LivePlayer(props: {
   onCast: (target: Target, session: string | null, opened: WatchOpened) => void;
 }) {
   const { t } = useTranslation(["live", "player", "common"]);
-  const { channel, mini, receiver } = props;
+  const { channel, mini, receiver, stopped } = props;
   const client = useQueryClient();
   const [local, setWatching] = useState<Watching | null>(null);
   const watching = local ?? receiver?.plan.live;
@@ -157,6 +158,10 @@ export default function LivePlayer(props: {
 
   // ---- The session: asked for, and stopped on purpose as it goes ----
   useEffect(() => {
+    if (stopped) {
+      setCard({ kind: "ended", ended: { reason: "gone" } });
+      return;
+    }
     if (receiver) {
       setCard(null);
       const sync = () => setPaused(receiver.paused());
@@ -231,7 +236,7 @@ export default function LivePlayer(props: {
       // Handed to a device, the cast ends it as the device starts, keeping its tuner.
       if (mine && !takeHandedOver(mine)) stopping = stop(mine, true);
     };
-  }, [channel, attempt]);
+  }, [channel, attempt, stopped]);
 
   // ---- Ended by someone else, as the event stream says ----
   useEffect(() => {
@@ -843,7 +848,14 @@ export default function LivePlayer(props: {
   else if (card?.kind === "offline")
     overlay = <OfflineCard name={name} onNext={neighbors.data?.up ? channelUp : null} onGuide={props.onGuide} />;
   else if (card?.kind === "ended")
-    overlay = <EndedCard name={name} ended={card.ended} onChoose={() => setPanel("guide")} onGuide={props.onGuide} />;
+    overlay = (
+      <EndedCard
+        name={name}
+        ended={card.ended}
+        onChoose={stopped ? undefined : () => setPanel("guide")}
+        onGuide={props.onGuide}
+      />
+    );
   else if (card?.kind === "failed")
     overlay = (
       <FailedCard
@@ -896,7 +908,7 @@ export default function LivePlayer(props: {
           else toggle();
         }}
       >
-        <video ref={video} playsInline aria-label={t("player:ui.video")} hidden={!watching || tsPaused} />
+        {!stopped && <video ref={video} playsInline aria-label={t("player:ui.video")} hidden={!watching || tsPaused} />}
         <canvas ref={snapshot} className="lv-still" hidden={!tsPaused} aria-hidden="true" />
         {!watching && !covered && (
           <span className="p-noframe lv-plate" aria-hidden="true">

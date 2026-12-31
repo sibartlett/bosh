@@ -1571,7 +1571,9 @@ six seconds behind the end of the completed segments, once that
 much media exists. Readiness, the scheduled release, the hold on a
 stall, the 20 ms spread goal and the evidence required for **In sync**
 are the same as for a title. A live browser aims to close small gaps in
-half a second, still within 5% of normal speed, and reports every 100 ms
+half a second, still within 5% of normal speed. Leave 1 ms for rounding
+by correcting outside 9 ms. At normal speed, take extra readings every
+150 ms for the first two seconds after release. Report every 100 ms
 during correction. The clock never estimates speaker or broadcast delay.
 
 Pause and seek hold the whole group. Back to live resumes at the common

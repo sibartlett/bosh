@@ -2109,6 +2109,9 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   In Casting, Now playing has the same channel and time controls and
   Devices changes membership and browser sound. A refused selection
   never sends separate plays. An explicit Watch here stays local.
+  If the stream ends or a browser can no longer play it, that browser
+  shows that the channel stopped and offers **The guide**. It never
+  tunes the channel on its own.
 - **Casting a channel** ([casting.md](casting.md#live-tv)): Watch goes
   where Play goes, with a ▾ for just this time (or plays here, and says so
   once, where Play goes to a player that takes no channel), and the live player has a

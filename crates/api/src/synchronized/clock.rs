@@ -819,11 +819,11 @@ impl Group {
                     self.hold(position, false, now);
                 }
             }
-            SyncState::Failed => {
+            SyncState::Failed | SyncState::Ended if self.live.is_some() => {
                 let target = p.target;
-                self.remove(playback, target, now, false);
+                self.remove(playback, target, now, true);
             }
-            SyncState::Ended if self.live.is_some() => {
+            SyncState::Failed => {
                 let target = p.target;
                 self.remove(playback, target, now, false);
             }
@@ -833,8 +833,12 @@ impl Group {
     }
 
     pub fn abort(&mut self, playback: &Playback, now: i64) {
+        self.finish_players(playback, now, false);
+    }
+
+    pub fn finish_players(&mut self, playback: &Playback, now: i64, unavailable: bool) {
         for p in self.players.drain(..) {
-            p.stop(playback, now, false);
+            p.stop(playback, now, unavailable);
         }
     }
 
@@ -888,11 +892,11 @@ impl Group {
                     || (p.away.is_none() && p.link.plans.is_closed())
                     || now - p.heard >= QUIET
                     || !current)
-                    .then_some(p.target)
+                    .then_some((p.target, !current && p.channel.is_some()))
             })
             .collect();
-        for target in gone {
-            self.remove(playback, target, now, false);
+        for (target, unavailable) in gone {
+            self.remove(playback, target, now, unavailable);
         }
         if !self.players.iter().any(|p| !p.unstarted() && !p.suspended() && p.away.is_none()) {
             self.remove_pending(playback, now);

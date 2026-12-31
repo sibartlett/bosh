@@ -108,9 +108,10 @@ export function followHere(previous: Receiver | undefined, receiver: Receiver | 
   return true;
 }
 
-export function discardReceiver(receiver: Receiver) {
+export function discardReceiver(receiver: Receiver, unavailable = false) {
   receiver.close();
-  if (watching?.receiver === receiver) setWatching(null);
+  if (watching?.receiver === receiver)
+    setWatching(unavailable ? { ...watching, receiver: undefined, stopped: true } : null);
   if (incoming?.receiver === receiver) {
     incoming = null;
     for (const listener of listeners) listener();
@@ -277,6 +278,7 @@ export function usePlayingSession(): string | null {
  * from the guide again starts afresh.
  */
 export interface Watching {
+  stopped?: boolean;
   receiver?: Receiver;
   channel: string;
   /** What the page that opened it knew of the channel, to draw before the server answers. */
@@ -344,7 +346,7 @@ export function openLive(
     setWatching({ channel, opened, on: null, whyHere: null, key: ++openings, receiver });
     return;
   }
-  if (watching?.channel === channel && watching.on === on) {
+  if (watching?.channel === channel && watching.on === on && !watching.stopped) {
     // Asked for here by now, it stays so; else why it plays here is as when it opened.
     const why = whyHere === "asked" ? whyHere : watching.whyHere;
     if ((opened && !watching.opened) || why !== watching.whyHere)

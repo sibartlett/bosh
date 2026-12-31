@@ -276,7 +276,7 @@ export function LiveRoute({ profile }: { profile: string }) {
     };
   }, [channel, location.key]);
   useEffect(() => {
-    if ((location.state as WatchOpened | null)?.synchronized && !watching?.receiver)
+    if ((location.state as WatchOpened | null)?.synchronized && !watching?.receiver && !watching?.stopped)
       void navigate("/live", { replace: true });
   }, [watching, location.key]);
   if (problem)
@@ -517,6 +517,7 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
     <Opening key={watching.key} full={full} close={closed}>
       <LivePlayer
         receiver={watching.receiver}
+        stopped={watching.stopped}
         channel={watching.channel}
         opened={watching.opened}
         notSentTo={watching.whyHere === "asked" ? null : watching.whyHere}

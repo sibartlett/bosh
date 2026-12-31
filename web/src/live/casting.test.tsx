@@ -2837,3 +2837,44 @@ test("a refused group Watch offers a way back to the guide without starting here
   await waitFor(() => expect(at.current).toBe("/live"));
   expect(sent.some((r) => r.route.endsWith("/watch") || r.route === "POST /api/v1/cast/channel")).toBe(false);
 });
+
+test("a failed live receiver drops its stream and offers the guide without starting a local viewer", async () => {
+  const sockets = remoteSockets();
+  const sent = signedIn({
+    ...watches(101),
+    "GET /api/v1/time": () => ({ status: 200, body: { at_ms: Math.round(performance.now()) + 1000 } }),
+  });
+  start("/live");
+  const socket = await connected(sockets, []);
+  const plan = {
+    session: "group",
+    ticket: "private",
+    revision: 1,
+    mode: "prepare",
+    at_ms: 1000,
+    position_ms: 5000,
+    rate_per_mille: 1000,
+    status: "waiting",
+    live: {
+      channel: "ch101",
+      name: "Seven",
+      playback: "session",
+      stream: "/live/streams/sample/",
+      origin_ms: 0,
+      first: 0,
+      start_ms: 0,
+      edge_ms: 5000,
+    },
+  };
+  act(() => socket.say({ type: "sync", plan }));
+  await waitFor(() => expect(at.current).toBe("/live/watch/ch101"));
+  act(() =>
+    socket.say({ type: "sync", plan: { ...plan, revision: 2, ticket: null, live: null, mode: "unavailable" } }),
+  );
+  await screen.findByText("The channel stopped playing here.");
+  const back = screen.getByRole("button", { name: "The guide" });
+  expect(document.activeElement).toBe(back);
+  await userEvent.click(back);
+  await waitFor(() => expect(at.current).toBe("/live"));
+  expect(sent.some((r) => r.route.endsWith("/watch"))).toBe(false);
+});

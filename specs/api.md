@@ -1153,7 +1153,9 @@ The private plan instead omits the catalog work and carries
 `live.channel`, `playback`, `stream`, `first`, `origin_ms` and `edge_ms`.
 Load `g{first}-{ticket}.m3u8` relative to that private stream directory.
 Report the viewer id as `playback` and use [media time](live.md#watching-together)
-throughout. Alongside pause, resume, seek, join, leave and stop, use
+throughout. A failed or ended receiver gets an `unavailable` plan.
+Losing the shared stream sends that plan to all remaining browsers.
+Alongside pause, resume, seek, join, leave and stop, use
 `next`, `previous`, `channel` with a channel id, or `live` to return
 to the shared live point.
 

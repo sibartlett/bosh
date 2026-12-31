@@ -16,8 +16,8 @@ export function connectPlayer(
 ) {
   let current: Receiver | undefined;
   let pending: Receiver | undefined;
-  const remove = (receiver: Receiver) => {
-    discardReceiver(receiver);
+  const remove = (receiver: Receiver, unavailable = false) => {
+    discardReceiver(receiver, unavailable);
     if (pending === receiver) pending = undefined;
     if (current === receiver) current = undefined;
   };
@@ -32,7 +32,7 @@ export function connectPlayer(
         return;
       }
       if (mode === "stop" || mode === "unavailable") {
-        if (previous && revision >= previous.plan.revision) remove(previous);
+        if (previous && revision >= previous.plan.revision) remove(previous, mode === "unavailable");
         return;
       }
       if (

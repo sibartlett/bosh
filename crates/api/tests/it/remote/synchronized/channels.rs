@@ -168,6 +168,12 @@ async fn browsers_require_live_support_and_get_separate_private_streams() {
     assert!(!session.to_string().contains("streams/"));
     assert_eq!(sessions(&s, "alex").await, json!([]));
     assert_eq!(control(&s, "alex", id, json!({"action":"pause"})).await, 404);
+    s.clock.advance(Duration::from_millis(200));
+    a.read("failed", 1800, 55000).await;
+    a.until("mode", json!("unavailable")).await;
+    assert!(a.plan["live"].is_null());
+    assert_eq!(call(&s, "sam", "GET", &load, None).await.0, 404);
+    assert_eq!(sessions(&s, "sam").await[0]["members"].as_array().unwrap().len(), 1);
     assert_eq!(control(&s, "sam", id, json!({"action":"stop"})).await, 204);
     assert_eq!(call(&s, "sam", "GET", &load, None).await.0, 404);
 }

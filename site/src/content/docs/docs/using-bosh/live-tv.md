@@ -39,6 +39,9 @@ one stream, try fewer devices or choose **This browser** and watch
 again. A channel change may need to release the previous channel
 first. If the new one fails, choose a channel again in the guide.
 
+If the channel stops on every device, choose **The guide**. Check
+that your group is still selected, then choose **Watch** to start again.
+
 ## Record a program or series
 
 If you can watch but don’t see **Record** on an upcoming program, ask

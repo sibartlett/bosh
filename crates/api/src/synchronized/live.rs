@@ -284,7 +284,7 @@ fn install(
                 if let Some(g) = groups.get_mut(&id).filter(|g| current(g))
                     && let Some(playback) = state.playback.get()
                 {
-                    g.abort(playback, now(&state));
+                    g.finish_players(playback, now(&state), true);
                     groups.remove(&id);
                 }
                 break;
