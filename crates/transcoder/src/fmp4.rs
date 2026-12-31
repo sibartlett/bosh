@@ -543,17 +543,19 @@ impl Fragment {
     }
 
     /// Moves when the picture is decoded by `ticks`, which moves when it is
-    /// shown as much. What would be decoded before 0, which can't be written,
-    /// is right after it, one tick apart, and shown when it would have been.
+    /// shown as much. What would be decoded before `earliest` is right after
+    /// it, one tick apart, and shown when it would have been. That is 0 for
+    /// a process's first fragment, as nothing before can be written, and is
+    /// left where the samples that had to wait end, for the next fragment.
     /// Gives whether it could: a fragment that isn't
     /// [`rewritable`](Self::rewritable) is left as it is.
-    pub fn move_video(&mut self, init: &Init, ticks: i64) -> bool {
+    pub fn move_video(&mut self, init: &Init, ticks: i64, earliest: &mut i64) -> bool {
         if !self.rewritable() {
             return false;
         }
         for traf in self.trafs.iter_mut().filter(|t| Some(t.track) == init.video) {
             let mut wanted = traf.tfdt.saturating_add(ticks);
-            traf.tfdt = wanted.max(0);
+            traf.tfdt = wanted.max(*earliest);
             let mut decoded = traf.tfdt;
             for sample in traf.runs.iter_mut().flat_map(|r| &mut r.samples) {
                 if wanted >= decoded {
@@ -561,10 +563,11 @@ impl Fragment {
                 }
                 sample.cto = sample.cto.saturating_sub(decoded.saturating_sub(wanted));
                 wanted = wanted.saturating_add(i64::from(sample.duration));
-                let next = wanted.max(decoded + 1);
+                let next = wanted.max(decoded.saturating_add(1));
                 sample.duration = (next - decoded) as u32;
                 decoded = next;
             }
+            *earliest = decoded;
         }
         true
     }
@@ -1491,11 +1494,11 @@ mod tests {
             let mut own = init.clone();
             let later = own.follow(&kept);
             assert_eq!((later, own.track(own.video.unwrap()).unwrap().shift), (to - shift, to));
-            let mut before = -1;
+            let (mut before, mut earliest) = (-1, 0);
             for fragment in &fragments {
                 let was = frames(fragment, &init);
                 let mut moved = fragment.clone();
-                assert!(moved.move_video(&own, later));
+                assert!(moved.move_video(&own, later, &mut earliest));
                 let bytes = moved.to_bytes();
                 let split = u32::from_be_bytes(bytes[..4].try_into().unwrap()) as usize;
                 let read = Fragment::parse(bytes[..split].to_vec(), bytes[split..].to_vec(), &kept).unwrap();
@@ -1521,6 +1524,45 @@ mod tests {
             !interchangeable(&init.bytes, &bytes)
         };
         assert!(differs(b"avcC", 0, 1) && differs(b"elst", 1, 15) && !differs(b"elst", 0, 15));
+    }
+
+    /// Fragments shorter than they are moved by, at a film's start, are still
+    /// decoded one after the other. Needs FFmpeg (skipped otherwise).
+    #[tokio::test]
+    async fn short_fragments_moved_before_zero_stay_in_order() {
+        if !has_ffmpeg() {
+            return;
+        }
+        let (init, fragments) = split(&stream("aac")).await;
+        let video = init.video.unwrap();
+        // The first three frames, a fragment each.
+        let mut frames = Vec::new();
+        for n in 0..3 {
+            let mut one = fragments[0].clone();
+            let traf = one.trafs.iter_mut().find(|t| t.track == video).unwrap();
+            let before = &traf.runs[0].samples[..n];
+            traf.tfdt += before.iter().map(|s| i64::from(s.duration)).sum::<i64>();
+            traf.runs[0].samples = vec![traf.runs[0].samples[n]];
+            frames.push(one);
+        }
+        let frame = i64::from(traf(&frames[0], &init, b"vide").runs[0].samples[0].duration);
+        let start = traf(&frames[0], &init, b"vide").tfdt;
+        let shown = |f: &Fragment| f.presentation_start_ms(&init);
+        let mut earliest = 0;
+        let mut ends = 0;
+        for one in &frames {
+            let mut moved = one.clone();
+            assert!(moved.move_video(&init, -start - 2 * frame, &mut earliest));
+            let traf = traf(&moved, &init, b"vide");
+            assert_eq!(traf.tfdt, ends, "right after the one before");
+            ends = traf.tfdt + i64::from(traf.runs[0].samples[0].duration);
+            assert!(ends > traf.tfdt);
+            // (Shown as much earlier as it is moved.)
+            let ms = (start + 2 * frame) * 1000 / i64::from(init.track(video).unwrap().timescale);
+            assert!((shown(one).unwrap() - ms - shown(&moved).unwrap()).abs() <= 1);
+        }
+        // The third would be decoded at 0, but two are before it.
+        assert_eq!(ends, frame.max(3));
     }
 
     /// Inits that differ in the bitrates FFmpeg guessed alone are the same.
@@ -1574,6 +1616,7 @@ mod tests {
                     assert_eq!(again.track(video).map(|t| t.dovi), Some(config));
                 }
             }
+            let mut earliest = 0;
             for [moof, mdat] in fragments.as_chunks().0 {
                 let Ok(mut fragment) = Fragment::parse(moof.bytes.clone(), mdat.bytes.clone(), &init) else {
                     continue;
@@ -1584,7 +1627,7 @@ mod tests {
                 }
                 let _ = fragment.edit_video(&init, Edits { to_81: true, strip_hdr10plus: true });
                 let ticks = moof.bytes.last().map_or(0, |b| i64::from(*b) - 128);
-                assert_eq!(fragment.move_video(&init, ticks), fragment.rewritable());
+                assert_eq!(fragment.move_video(&init, ticks, &mut earliest), fragment.rewritable());
                 if fragment.rewritable() {
                     let bytes = fragment.to_bytes();
                     let moof = u32::from_be_bytes(bytes[..4].try_into().unwrap()) as usize;

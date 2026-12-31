@@ -4536,8 +4536,9 @@ async fn read_fragments(
     let mut reader = BoxReader::new(stdout);
     let mut ftyp: Option<Vec<u8>> = None;
     let mut init: Option<Init> = None;
-    // How much later its picture is decoded, to go with the init kept.
-    let mut later = 0;
+    // How much later its picture is decoded, to go with the init kept, and
+    // the earliest its next fragment can be.
+    let (mut later, mut earliest) = (0, 0);
     // Whether it had a picture from `start` on.
     let mut pictured = false;
     // The segment being written: its number, part file and file.
@@ -4591,7 +4592,7 @@ async fn read_fragments(
                     Ok(fragment) => fragment,
                     Err(why) => break Some(format!("a fragment of its fMP4 output couldn't be read: {why}")),
                 };
-                if later != 0 && !fragment.move_video(init, later) {
+                if later != 0 && !fragment.move_video(init, later, &mut earliest) {
                     break Some("a fragment of its fMP4 output couldn't be moved to the init segment kept".into());
                 }
                 let mut prepared = prepare_fragment(&job.plan, init, &mut fragment);
