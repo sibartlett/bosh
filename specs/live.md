@@ -396,6 +396,12 @@ Wave 1 settled these:
   matches by id only there.
 - **A playlist's guide.** The XMLTV address an M3U playlist names becomes
   an `xmltv` connection of its own, its address a secret.
+- **A channel's user agent** (`#EXTVLCOPT:http-user-agent` or a `user-agent`
+  attribute in the playlist) goes with every request for the channel. For one
+  served as HLS, that's its playlists, initialization sections and segments
+  too, on whichever host they are, as players send it: the hosts of a
+  provider's segments may check it as well. A redirect to another host drops
+  it, as it does [a call's other headers](integrations.md#outside-requests).
 - **Groups** are one per cleaned name and region, whichever provider lists
   them; a provider's group names are kept (`live_group_sources`), so
   renames and merges survive refreshes.
@@ -789,7 +795,8 @@ Wave 2 settled these:
     changes and after each `#EXT-X-DISCONTINUITY`, so a channel may change its
     size or sound partway. An MPEG-TS channel may have them too, holding its
     tables.
-  - **Byte ranges** (`#EXT-X-BYTERANGE`) are asked for as such. Where the
+  - **Byte ranges** (`#EXT-X-BYTERANGE`) are asked for as such, after a
+    redirect to another host too. Where the
     server sends the whole file instead, the part is cut from it, if the file
     is within a segment's limit.
   - **Addresses** in a playlist, whichever tag they're in, are checked and

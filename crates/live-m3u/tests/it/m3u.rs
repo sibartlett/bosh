@@ -8,13 +8,14 @@ use std::sync::{Arc, Mutex};
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use context::Context;
+use futures_util::StreamExt;
 use integrations::{Connections, Registry, Role, SecretKey};
 use live_api::conformance::{FakeChannel, FakeStreams, Fixture};
-use live_api::{LiveProvider, provider_of};
+use live_api::{LiveProvider, Place, provider_of};
 use live_m3u::M3u;
 
 #[derive(Clone)]
@@ -146,5 +147,72 @@ async fn a_playlist_is_read_from_a_file_and_test_says_what_it_holds() {
     match err {
         integrations::OpenFailed::Open(open) => assert_eq!(open.reason.key, "live.not_a_playlist"),
         other => panic!("{other}"),
+    }
+}
+
+/// What each address was asked for as: its path, then the user agent.
+type Agents = Arc<Mutex<Vec<(String, String)>>>;
+
+/// A server that answers by `answer` and keeps who asked.
+async fn hls(agents: Agents, answer: impl Fn(&str) -> Option<String> + Clone + Send + Sync + 'static) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let app = Router::new().fallback(move |uri: Uri, headers: HeaderMap| async move {
+        let agent = headers.get("user-agent").map(|a| a.to_str().unwrap().to_owned()).unwrap_or_default();
+        agents.lock().unwrap().push((uri.path().to_owned(), agent));
+        answer(uri.path()).ok_or(StatusCode::NOT_FOUND)
+    });
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    base
+}
+
+#[tokio::test]
+async fn a_channels_user_agent_goes_with_all_that_its_hls_asks_for() {
+    let agents = Agents::default();
+    // As providers do, the playlists and segments are another server's.
+    let media = hls(agents.clone(), |path| match path {
+        "/video.m3u8" | "/sound.m3u8" => {
+            let name = path.trim_start_matches('/').trim_end_matches(".m3u8");
+            Some(format!(
+                "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MAP:URI=\"{name}.init\"\n#EXTINF:2,\n{name}.ts\n#EXT-X-ENDLIST\n"
+            ))
+        }
+        // Its tables, in MPEG-TS.
+        path if path.ends_with(".init") => Some("G".repeat(188)),
+        path if path.ends_with(".ts") => Some("G".repeat(376)),
+        _ => None,
+    })
+    .await;
+    let master = format!(
+        "#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",NAME=\"a\",DEFAULT=YES,URI=\"{media}/sound.m3u8\"\n\
+         #EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO=\"a\"\n{media}/video.m3u8\n"
+    );
+    let list = Arc::new(Mutex::new(String::new()));
+    let channel = hls(agents.clone(), {
+        let list = list.clone();
+        move |path| Some(if path == "/list.m3u" { list.lock().unwrap().clone() } else { master.clone() })
+    })
+    .await;
+
+    let dir = tempfile::tempdir().unwrap();
+    let connections = connections(&dir).await;
+    for (option, expected) in
+        [("#EXTVLCOPT:http-user-agent=Player/3.0\n", "Player/3.0"), ("", integrations::outside::USER_AGENT)]
+    {
+        *list.lock().unwrap() = format!("#EXTM3U\n#EXTINF:-1,One\n{option}{channel}/one.m3u8\n");
+        let provider = open(&connections, serde_json::json!({ "address": format!("{channel}/list.m3u") })).await;
+        let feed = provider.lineup().await.unwrap().feeds.remove(0).id;
+        agents.lock().unwrap().clear();
+        let place = Place::default();
+        let mut tuned = provider.tune(&feed, None, &place).await.unwrap();
+        let mut stream = tuned.stream.take().unwrap();
+        while let Some(got) = stream.next().await {
+            got.unwrap();
+        }
+        let mut asked = std::mem::take(&mut *agents.lock().unwrap());
+        asked.sort();
+        asked.dedup();
+        let paths = ["/one.m3u8", "/sound.init", "/sound.m3u8", "/sound.ts", "/video.init", "/video.m3u8", "/video.ts"];
+        assert_eq!(asked, paths.map(|path| (path.to_owned(), expected.to_owned())));
     }
 }
