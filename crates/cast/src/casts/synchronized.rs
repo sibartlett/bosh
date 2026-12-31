@@ -497,7 +497,7 @@ impl Registration<'_> {
     ) -> Result<(), CastError> {
         let mut closing = Closing(Some(Transport::new(session, media)));
         let tv = closing.0.as_mut().ok_or(CastError::Superseded)?;
-        tv.use_timing(self.receiver.timing.clone());
+        tv.use_timing(self.receiver.timing.clone(), self.remember_basic);
         let timeout = |_| CastError::Failed("groups.cannotJoin");
         tokio::time::timeout(Duration::from_secs(10), tv.load()).await.map_err(timeout)?.map_err(timing_error)?;
         loop {

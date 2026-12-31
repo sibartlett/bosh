@@ -25,10 +25,11 @@ impl Correction {
     }
 
     fn losses(&self, at: i64) -> (i64, i64) {
-        let h = self.timing.history();
-        let enter = h.enter.delay(at);
-        let exit = h.exit.delay(at);
-        (enter.or(exit).unwrap_or(0), exit.or(enter).unwrap_or(0))
+        self.timing.with(|h| {
+            let enter = h.enter.delay(at);
+            let exit = h.exit.delay(at);
+            (enter.or(exit).unwrap_or(0), exit.or(enter).unwrap_or(0))
+        })
     }
 
     pub fn cost(&self, at: i64) -> i64 {
@@ -118,8 +119,8 @@ mod tests {
     #[test]
     fn a_costly_round_trip_can_reverse_the_correction() {
         let mut c = Correction::default();
-        c.timing.history().enter.record(0, 80);
-        c.timing.history().exit.record(0, 65);
+        c.timing.with(|h| h.enter.record(0, 80));
+        c.timing.with(|h| h.exit.record(0, 65));
         assert_eq!(c.rate(2200, 110, NORMAL, 0), 1050);
         assert_eq!(c.rate(2800, 45, 1050, 0), 1050);
         assert_eq!(c.rate(3200, 62, 1050, 0), NORMAL);
@@ -151,7 +152,7 @@ mod tests {
         assert_eq!(c.rate(4400, 0, 1050, 0), NORMAL);
         // Transport measures the switch at the command, even when a
         // later plan replaces a report in flight.
-        c.timing.history().exit.record(5400, 18);
+        c.timing.with(|h| h.exit.record(5400, 18));
         assert_eq!(c.rate(5600, 3, 1020, 0), 1020);
         assert_eq!(c.rate(5800, 16, 1020, 0), NORMAL);
     }

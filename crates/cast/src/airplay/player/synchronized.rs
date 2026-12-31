@@ -39,16 +39,17 @@ struct Release {
 
 impl Release {
     fn delay(&self, now: i64) -> i64 {
-        let h = self.timing.history();
-        let startup = h.startup.delay(now);
-        match self.kind {
-            Start::Load | Start::Retry => startup,
-            Start::Seek => h.seek.delay(now).or(startup),
-            // Releasing a held frame avoids loading an item. A previous
-            // return to normal is a better cold estimate than a full load.
-            Start::Resume => h.resume.delay(now).or_else(|| h.exit.delay(now)),
-        }
-        .unwrap_or(0)
+        self.timing.with(|h| {
+            let startup = h.startup.delay(now);
+            match self.kind {
+                Start::Load | Start::Retry => startup,
+                Start::Seek => h.seek.delay(now).or(startup),
+                // Releasing a held frame avoids loading an item. A previous
+                // return to normal is a better cold estimate than a full load.
+                Start::Resume => h.resume.delay(now).or_else(|| h.exit.delay(now)),
+            }
+            .unwrap_or(0)
+        })
     }
 
     fn when(&self, plan: &SyncPlan) -> i64 {
@@ -66,13 +67,12 @@ impl Release {
             self.samples.sort_unstable();
             let measured = self.samples[1];
             if self.samples[2] - self.samples[0] < 40 && (0..=500).contains(&measured) {
-                let mut h = self.timing.history();
-                match self.kind {
+                self.timing.with(|h| match self.kind {
                     Start::Load => h.startup.record(at, measured),
                     Start::Resume => h.resume.record(at, measured),
                     Start::Seek => h.seek.record(at, measured),
                     Start::Retry => {}
-                }
+                });
             }
         }
     }
@@ -144,8 +144,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         }
     }
 
-    pub fn use_timing(&mut self, timing: Timing) {
+    pub fn use_timing(&mut self, timing: Timing, retry: bool) {
         self.release.timing = timing;
+        if retry {
+            self.release.kind = Start::Retry;
+        }
     }
 
     fn now(&self) -> i64 {
@@ -317,7 +320,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
                 None => false,
             };
             if answer {
-                self.release.timing.history().network.record(end, end - start);
+                self.release.timing.with(|h| h.network.record(end, end - start));
             }
             if answer && end - start >= MAX_ROUND_TRIP {
                 self.last = None;
@@ -432,7 +435,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
                 self.release.frozen = position - self.lead;
                 if plan.mode != SyncMode::Play {
                     // Reserve time for slow polls without relaxing the 40 ms limit.
-                    let delay = self.release.delay(at) + self.release.timing.history().network.slowest(at).min(1000);
+                    let delay = self.release.delay(at) + self.release.timing.with(|h| h.network.slowest(at)).min(1000);
                     return Ok(Some(Sample { at, position, rate, state: SyncState::Ready, delay: delay as u32 }));
                 }
             }
@@ -447,22 +450,28 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         self.moving = if moving { self.moving.saturating_add(1) } else { 0 };
         if let Some(switch) = &mut self.switch {
             let elapsed = at - self.changed;
-            switch.samples.push(switch.position + elapsed * i64::from(rate) / 1000 - position);
+            // The first poll can still be inside the interruption.
+            // Keep a rolling window until two moving intervals agree.
             if switch.samples.len() == 3 {
-                switch.samples.sort_unstable();
-                let loss = switch.samples[1];
-                if self.moving >= 2
-                    && elapsed <= 1500
-                    && switch.samples[2] - switch.samples[0] <= 12
-                    && (-5..=250).contains(&loss)
-                {
-                    let mut h = self.release.timing.history();
-                    let estimate = if rate == 1000 { &mut h.exit } else { &mut h.enter };
-                    // Store elapsed time, independent of the fractional
-                    // speed used to measure the interruption.
-                    estimate.record(at, (loss.max(0) * 1000 + i64::from(rate) / 2) / i64::from(rate));
-                }
+                switch.samples.remove(0);
+            }
+            switch.samples.push(switch.position + elapsed * i64::from(rate) / 1000 - position);
+            if elapsed > 1500 {
                 self.switch = None;
+            } else if self.moving >= 2
+                && let [a, b, c] = switch.samples[..]
+            {
+                let mut losses = [a, b, c];
+                losses.sort_unstable();
+                let loss = losses[1];
+                if losses[2] - losses[0] <= 12 && (-5..=250).contains(&loss) {
+                    self.release.timing.with(|h| {
+                        let estimate = if rate == 1000 { &mut h.exit } else { &mut h.enter };
+                        // Store elapsed time independent of fractional speed.
+                        estimate.record(at, (loss.max(0) * 1000 + i64::from(rate) / 2) / i64::from(rate));
+                    });
+                    self.switch = None;
+                }
             }
         }
         // Learn on the same readings that confirm motion, before
@@ -540,7 +549,7 @@ mod tests {
         for (at, position) in [(700, 90120), (900, 90321), (1100, 90400)] {
             timing.observe(at, position);
         }
-        assert_eq!(timing.timing.history().seek.delay(1200), None);
+        assert_eq!(timing.timing.with(|h| h.seek.delay(1200)), None);
         timing.samples.clear();
         for (at, position) in [(700, 90160), (900, 90361), (1100, 90560)] {
             timing.observe(at, position);
@@ -616,9 +625,31 @@ mod tests {
                 tv.measure(&plan(), told, true, changed + dt).unwrap();
             }
         }
-        let recent = tv.release.timing.history();
-        assert_eq!(recent.enter.delay(4000), Some(80));
-        assert_eq!(recent.exit.delay(4000), Some(65));
+        tv.release.timing.with(|recent| {
+            assert_eq!(recent.enter.delay(4000), Some(80));
+            assert_eq!(recent.exit.delay(4000), Some(65));
+        });
+    }
+
+    #[tokio::test]
+    async fn a_retry_does_not_train_startup_and_a_long_switch_outlasts_the_first_poll() {
+        let (session, _, _) = super::super::tests::session();
+        let mut tv = Transport::new(session, media(90000));
+        let timing = Timing::default();
+        tv.use_timing(timing.clone(), true);
+        tv.release.frozen = 90000;
+        for dt in [200, 400, 600] {
+            tv.release.observe(dt, 90000 + dt - 100);
+        }
+        assert_eq!(timing.with(|h| h.startup.delay(600)), None);
+        tv.switch = Some(Switch { position: 90000, samples: vec![] });
+        tv.rate = 1000;
+        tv.changed = 1000;
+        for dt in [180, 360, 540, 720] {
+            let told = Told { position_ms: Some(90000 + (dt - 220_i64).max(0)), rate: Some(1.), ..Default::default() };
+            tv.measure(&plan(), told, true, 1000 + dt).unwrap();
+        }
+        assert_eq!(timing.with(|h| h.exit.delay(1800)), Some(220));
     }
 
     #[tokio::test]

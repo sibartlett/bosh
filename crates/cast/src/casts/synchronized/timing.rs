@@ -12,8 +12,10 @@ impl Timings {
     pub(super) fn for_player(&mut self, caster: Caster, target: Uuid) -> Timing {
         let previous = self.0.iter().position(|(c, t, _)| (*c, *t) == (caster, target));
         let timing = previous.and_then(|i| self.0.remove(i)).map(|(_, _, timing)| timing).unwrap_or_default();
-        if self.0.len() >= 64 {
-            self.0.pop_front();
+        if self.0.len() >= 64
+            && let Some((_, _, oldest)) = self.0.pop_front()
+        {
+            oldest.retire();
         }
         self.0.push_back((caster, target, timing.clone()));
         timing
@@ -21,13 +23,32 @@ impl Timings {
 
     pub(crate) fn forget(&mut self, key: &str) {
         let target = menu::target_id(key);
-        // A cast still winding down can only update its detached copy.
-        self.0.retain(|(_, id, _)| *id != target);
+        self.0.retain(|(_, id, timing)| {
+            if *id != target {
+                return true;
+            }
+            timing.retire();
+            false
+        });
     }
 }
 
-#[derive(Clone, Default)]
-pub(crate) struct Timing(Arc<Mutex<History>>);
+impl Drop for Timings {
+    fn drop(&mut self) {
+        for (_, _, timing) in &self.0 {
+            timing.retire();
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct Timing(Arc<Mutex<Option<History>>>);
+
+impl Default for Timing {
+    fn default() -> Self {
+        Self(Arc::new(Mutex::new(Some(History::default()))))
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct History {
@@ -40,8 +61,18 @@ pub(crate) struct History {
 }
 
 impl Timing {
-    pub fn history(&self) -> std::sync::MutexGuard<'_, History> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    // A receiver may still hold this handle across queue entries.
+    // Once retired, even its in-flight samples must stay forgotten.
+    fn retire(&self) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    }
+
+    pub fn with<R>(&self, f: impl FnOnce(&mut History) -> R) -> R {
+        let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        match slot.as_mut() {
+            Some(h) => f(h),
+            None => f(&mut History::default()),
+        }
     }
 }
 
@@ -91,19 +122,21 @@ mod tests {
         let key = "airplay:test";
         let id = menu::target_id(key);
         let first = cache.for_player(a, id);
-        first.history().startup.record(0, 255);
-        assert_eq!(cache.for_player(a, id).history().startup.delay(1), Some(255));
-        assert_eq!(cache.for_player(b, id).history().startup.delay(1), None);
-        assert_eq!(cache.for_player(a, Uuid::nil()).history().startup.delay(1), None);
-        assert_eq!(first.history().startup.delay(MAX_AGE), None);
-        first.history().startup.record(1, 125);
-        assert_eq!(first.history().startup.delay(2), None);
+        first.with(|h| h.startup.record(0, 255));
+        assert_eq!(cache.for_player(a, id).with(|h| h.startup.delay(1)), Some(255));
+        assert_eq!(cache.for_player(b, id).with(|h| h.startup.delay(1)), None);
+        assert_eq!(cache.for_player(a, Uuid::nil()).with(|h| h.startup.delay(1)), None);
+        assert_eq!(first.with(|h| h.startup.delay(MAX_AGE)), None);
+        first.with(|h| h.startup.record(1, 125));
+        assert_eq!(first.with(|h| h.startup.delay(2)), None);
         for at in 2..=5 {
-            first.history().startup.record(at, 125);
+            first.with(|h| h.startup.record(at, 125));
         }
-        assert_eq!(first.history().startup.delay(6), Some(125));
+        assert_eq!(first.with(|h| h.startup.delay(6)), Some(125));
         cache.forget(key);
-        first.history().startup.record(7, 130);
-        assert_eq!(cache.for_player(a, id).history().startup.delay(8), None);
+        assert_eq!(first.with(|h| h.startup.delay(7)), None);
+        first.with(|h| h.startup.record(7, 130));
+        assert_eq!(first.with(|h| h.startup.delay(8)), None);
+        assert_eq!(cache.for_player(a, id).with(|h| h.startup.delay(8)), None);
     }
 }
