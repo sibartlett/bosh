@@ -353,9 +353,9 @@ Checked by hand, in two tiers:
   Nextest runs the binaries listed by the build step without rebuilding
   them. Windows keeps builds and temporary files on a Dev
   Drive, which the virus scanner doesn't hold up; when one can't be set up,
-  the job warns and goes on in an ordinary folder. Its tests run on two
-  runners for each architecture, as it compiles all of Bosh's crates each
-  time: `api`, `jellyfin` and `bosh` on one, the server's other crates on the other. On Linux the tests'
+  the job warns and goes on in an ordinary folder. On Windows and macOS,
+  the slowest, the tests run on two runners for each architecture: `api`,
+  `jellyfin` and `bosh` on one, the server's other crates on the other. On Linux the tests'
   temporary files are kept in memory.
 - CI and `bun scripts/check.mjs` give the tests a new temporary
   folder for each run (`BOSH_TEST_DB_DIR`, a full path). A test that needs an
@@ -375,6 +375,7 @@ Checked by hand, in two tiers:
   `rust-cache`'s keys include a hash of the root `Cargo.toml`'s dev and test profiles.
   mbx's cache keeps a dependency's older builds beside its new one, so the server tests and Clippy name theirs
   by a hash of the crates from outside and how they're compiled, and start afresh when it changes.
+  Each half of the macOS tests has its own.
   The sign-in providers and the package builds have a number to raise by hand (`cache-generation`).
   The [server cache measurements](../bench-results/2026-12-28-server-cache.md)
   show how to time restores, builds, tests and saves from the job logs.

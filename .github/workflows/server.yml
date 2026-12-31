@@ -181,13 +181,14 @@ jobs:
         include:
           - { name: linux-x86_64, os: ubuntu-latest }
           - { name: linux-arm64, os: ubuntu-24.04-arm }
-          # Windows builds every crate here each time, so it takes two runners.
-          # The api crate, which most of a build waits for, goes in one.
+          # Windows and macOS take the longest, so each takes two runners. The
+          # api crate, which most of a build waits for, goes in one.
           - { name: windows-x86_64-api, os: windows-latest, part: api }
           - { name: windows-x86_64-rest, os: windows-latest, part: rest }
           - { name: windows-arm64-api, os: windows-11-arm, part: api }
           - { name: windows-arm64-rest, os: windows-11-arm, part: rest }
-          - { name: macos-arm64, os: macos-latest }
+          - { name: macos-arm64-api, os: macos-latest, part: api }
+          - { name: macos-arm64-rest, os: macos-latest, part: rest }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
@@ -280,7 +281,8 @@ jobs:
         if: runner.os != 'Windows'
         with:
           version: ${{ steps.mbx.outputs.version }}
-          cache-generation: v1-${{ steps.dependencies.outputs.hash }}
+          # A part's caches are its own, and stay so for the cleanup below.
+          cache-generation: v1-${{ matrix.part && format('{0}-', matrix.part) }}${{ steps.dependencies.outputs.hash }}
           incremental: true
       # nextest (.config/nextest.toml): a pinned release, checked against the
       # SHA-256 sums the pinned action lists for it. With no fallback, a
@@ -350,9 +352,9 @@ jobs:
         if: ${{ !cancelled() && runner.os != 'Windows' }}
         run: df -h . && du -sh target
 
-  # Each push to main saves about 16 GB of mbx's incremental build state,
-  # and a change to a dependency or a manifest another 12 GB. Left alone,
-  # they push the package builds' caches out of the repository's limit.
+  # Each push to main saves several gigabytes of mbx's incremental build
+  # state, and a change to a dependency or a manifest several more. Left
+  # alone, they push the package builds' caches out of the repository's limit.
   # Release branches save none.
   old-caches:
     name: Delete replaced build caches
