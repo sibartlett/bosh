@@ -31,6 +31,8 @@ fn copy_in(folder: &Path) -> PathBuf {
 ///
 /// If the database can't be made.
 pub async fn migrated(path: &Path) -> Db {
+    #[cfg(all(windows, feature = "test-util"))]
+    leaving::at_once();
     let folder = std::env::var_os("BOSH_TEST_DB_DIR").filter(|dir| !dir.is_empty());
     migrated_from(path, folder.map(PathBuf::from).as_deref()).await
 }
@@ -58,6 +60,52 @@ async fn migrated_from(path: &Path, folder: Option<&Path>) -> Db {
         }
     }
     db
+}
+
+/// Ends a test's process on Windows without its libraries' own endings.
+///
+/// A test can pass with threads still running, as SQLite's are until its
+/// database is closed. Windows stops them where they are as the process
+/// ends, then lets each library clean up. One stopped while it allocated can
+/// leave the heap unusable, and Windows' certificate library, which allocates
+/// as it's unloaded, then never returns: the test had passed, and nextest
+/// ended it 10 minutes later.
+///
+/// Set by [`migrated`], which only tests call, and not by [`Db::open`]: the
+/// server's own program is built with this feature beside the tests, and
+/// what it returns from `main` would be lost.
+#[cfg(all(windows, feature = "test-util"))]
+#[allow(unsafe_code)]
+mod leaving {
+    use std::ffi::c_int;
+    use std::sync::Once;
+
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+
+    unsafe extern "C" {
+        /// The C runtime's: calls `end` once `main` has returned.
+        fn atexit(end: extern "C" fn()) -> c_int;
+    }
+
+    pub(super) fn at_once() {
+        static ONCE: Once = Once::new();
+        ONCE.call_once(|| {
+            // SAFETY: `end` is a function of the program's own, there until
+            // it ends, takes nothing and doesn't unwind. Refused (not 0), the
+            // process ends as it did.
+            unsafe { atexit(end) };
+        });
+    }
+
+    /// Only a run that passed gets here, so its code is 0: Rust's test
+    /// harness leaves a failed one with `process::exit`, which on Windows
+    /// doesn't call what `atexit` was given (tests/it/leaving.rs). What was
+    /// printed is flushed by then.
+    extern "C" fn end() {
+        // SAFETY: the handle is this process's own, always valid, and
+        // nothing of the process is used after.
+        unsafe { TerminateProcess(GetCurrentProcess(), 0) };
+    }
 }
 
 /// Leaves a copy of `db` at `to`, whole or not at all, keeping the first if

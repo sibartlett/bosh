@@ -2,6 +2,7 @@
 //! each module is an area (specs/practices.md#testing).
 
 mod catalog_schema;
+mod leaving;
 mod live_schema;
 mod notifications;
 mod playback_schema;
