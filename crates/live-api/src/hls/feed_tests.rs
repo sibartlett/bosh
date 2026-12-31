@@ -1412,3 +1412,45 @@ async fn sound_that_stops_for_minutes_isnt_heard_again() {
         assert_eq!(sound, (10..20).chain(from..210).collect::<Vec<_>>());
     }
 }
+
+#[tokio::test]
+async fn sound_is_read_for_a_first_picture_much_shorter_than_it() {
+    let mut feed = Apart::new(sound_of(10, (10..20).step_by(2), 2), second).await;
+    assert_eq!(feed.read(&Segment::of(10, "v10", 0.4), 2).await, [10]);
+    // Nor when the first found is over before it, of a playlist numbered apart.
+    let mut apart = Apart::new(sound_of(500, (4..16).step_by(2), 2), second).await;
+    assert_eq!(apart.read(&Segment::of(10, "v10", 0.4), 3).await, [10]);
+    assert_eq!((feed.fetch.now(), apart.fetch.now()), (Duration::ZERO, Duration::ZERO), "it isn't waited for");
+}
+
+/// The picture's segments as [`second`] makes them, and packed audio that
+/// starts the milliseconds in that `a<ms>` says.
+fn to_the_millisecond(address: &str) -> Vec<u8> {
+    let Some((_, at)) = address.rsplit_once("/a") else { return second(address) };
+    let mut audio = second("a0");
+    // Its timestamp, then a frame, are the last of it, of eight bytes each.
+    let timestamp = audio.len() - 16;
+    audio[timestamp..][..8].copy_from_slice(&(at.parse::<u64>().unwrap() * SECOND / 1000).to_be_bytes());
+    audio
+}
+
+#[tokio::test]
+async fn each_segment_of_the_picture_gets_the_sound_of_its_own_moments() {
+    // The sound is cut where a frame of it ends, so its segments are a little
+    // shorter or longer than the picture's 2 s.
+    let durations = [2027, 1984, 2005, 2005, 1984, 2005, 1984, 2006];
+    for first in 0..durations.len() {
+        // A tenth later than the picture, to tell its seconds apart.
+        let mut starts = 20_100;
+        let mut list = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:20\n".to_owned();
+        for duration in durations.iter().cycle().skip(first).take(30) {
+            list += &format!("#EXTINF:{},\na{starts}\n", f64::from(*duration) / 1000.0);
+            starts += duration;
+        }
+        let mut feed = Apart::new(list, to_the_millisecond).await;
+        for (sequence, at) in (20..50).zip((20..).step_by(2)) {
+            let picture = Segment::of(sequence, &format!("v{at}"), 2.0);
+            assert_eq!(feed.read(&picture, 2).await, [at], "the sound's cut from its duration {first} on");
+        }
+    }
+}

@@ -732,7 +732,10 @@ Wave 2 settled these:
   keyframe of a chunk, the tables, the PMT's codecs) and follows an HLS feed
   segment by segment (`hls`), joining an audio rendition of its own into the
   picture's stream, as Pley's tuner did: every provider's `tune_address`
-  takes either. The two playlists' numbers needn't match (RFC 8216, 6.3.2),
+  takes either. When the two are cut alike, each segment of the picture gets
+  the sound of its own moments, all of it from the picture's keyframe on,
+  where a viewer joins: with no sound there, the transcoder's FFmpeg gives
+  up. The two playlists' numbers needn't match (RFC 8216, 6.3.2),
   so the sound starts with the picture by their timestamps: sound that ends
   before the picture's first segment starts is passed over, and that segment
   waits up to 5 s for its own. If none comes by then it takes the last

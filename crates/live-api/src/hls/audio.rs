@@ -14,9 +14,10 @@
 //!   as it's read, has its stream moved to a PID of its own.
 //! - The picture's PMT names the new stream. A picture that has audio of its
 //!   own already keeps it, and the rendition is no longer read.
-//! - Each round's audio is spread among the picture's packets, so neither
-//!   runs ahead of the other by more than a segment. The timestamps keep them
-//!   together; the spreading only keeps a demuxer from waiting for one.
+//! - A segment of the picture gets the audio of its own moments, when the two
+//!   are cut alike, spread among its packets from its keyframe on. The timestamps keep them together;
+//!   this only keeps a demuxer from waiting for one, or, started at the last
+//!   keyframe, from finding no sound.
 //! - The two number their segments each their own way, so the sound starts
 //!   with the picture by their timestamps (RFC 8216, 6.3.2 and 6.2.4); its
 //!   numbers are only where it's first looked for. Sound picked up again is
@@ -318,6 +319,17 @@ impl Position {
 }
 
 impl Position {
+    /// Whether the sound is behind the picture, for its next `segment` to be
+    /// read. A few frames don't count: the two are cut at slightly different
+    /// moments. Another segment read for those would come one segment of the
+    /// picture early, and leave a later one, where a viewer may join, with none.
+    /// Until the two are lined up, a `picture` shorter than that many seconds
+    /// counts, as it waits for its sound.
+    fn is_due(&self, segment: &Segment, picture: f64) -> bool {
+        let shortest = if self.lining_up.is_some() { picture / 4.0 } else { f64::INFINITY };
+        self.ahead < -rounded(segment.duration).min(shortest)
+    }
+
     /// So many more seconds of sound went by.
     fn goes_on(&mut self, seconds: f64) {
         self.ahead += seconds;
@@ -641,7 +653,7 @@ impl Rendition {
                 self.numbering.contents = contents;
                 continue;
             }
-            if self.at.count_gap(&sound.timed, passed) && self.at.ahead >= 0.0 {
+            if self.at.count_gap(&sound.timed, passed) && !self.at.is_due(&segment, beside.duration) {
                 // It isn't due yet: read again when it is.
                 (self.at.next, self.at.last) = (Some(segment.sequence), Some(sound.timed.one_before()));
                 (self.at.gap, self.at.failing) = (true, None);
@@ -726,7 +738,11 @@ impl Rendition {
                 last.saturating_sub(behind)
             }
         });
-        playlist.segments.iter().position(|s| s.sequence >= next).filter(|_| self.at.ahead < 0.0)
+        playlist
+            .segments
+            .iter()
+            .position(|s| s.sequence >= next)
+            .filter(|at| self.at.is_due(&playlist.segments[*at], beside.duration))
     }
 
     /// Takes the sound that ends before the `picture`'s segment out of
@@ -1056,14 +1072,17 @@ impl Join {
         }
         let mut out = Vec::with_capacity(video.len() + sound.len() * TS_PACKET);
         out.extend_from_slice(&video[..start]);
-        let (n, m) = (packets.len(), sound.len());
+        // From the first of the picture on, which is its keyframe: a viewer who
+        // joins there has all of the sound.
+        let first = packets.iter().position(starts_pes).unwrap_or(0);
+        let (n, m) = (packets.len() - first, sound.len());
         let mut given = 0;
         for (i, packet) in packets.iter().enumerate() {
             match self.with_audio(packet, pid)? {
                 Some(pmt) => out.extend_from_slice(&pmt),
                 None => out.extend_from_slice(packet),
             }
-            while given * n < i * m {
+            while given * n < i.saturating_sub(first) * m {
                 out.extend_from_slice(&sound[given]);
                 given += 1;
             }
@@ -1244,6 +1263,11 @@ impl Join {
         }
         Ok(())
     }
+}
+
+/// Whether the packet starts a PES packet, not a table.
+fn starts_pes(packet: &Packet) -> bool {
+    packet[1] & 0x40 != 0 && ts_payload(packet).is_some_and(|payload| payload.starts_with(&[0, 0, 1]))
 }
 
 /// One more audio packet for a segment of the picture, [`ROUND_PACKETS`] at
@@ -1622,11 +1646,11 @@ mod tests {
         let pes = &last[5 + usize::from(last[4])..];
         assert_eq!(&pes[14..21], &adts(3, &[2; 10])[..7]);
 
-        // Spread among the picture's packets after its tables, the
-        // picture's order kept.
+        // Spread among the picture's packets once its first has started, where
+        // a viewer who joins does, the picture's order kept.
         let at: Vec<_> = out.iter().map(|p| packet_pid(p)).collect();
-        assert_eq!(at, [0, 0x1000, 0x101, 0x100, 0x100, 0x101, 0x100, 0x100, 0x101]);
-        assert_eq!(out[3], packets(&video)[2]);
+        assert_eq!(at, [0, 0x1000, 0x100, 0x100, 0x101, 0x100, 0x101, 0x100, 0x101]);
+        assert_eq!(out[2], packets(&video)[2]);
 
         // A segment without a timestamp follows on from the last.
         let out = packets(&join.join(&video, &[heard(adts(3, &[3; 10]))]).unwrap());
