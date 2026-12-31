@@ -200,7 +200,7 @@ export function LiveRoute({ profile }: { profile: string }) {
   const watching = useWatching();
   const client = useQueryClient();
   const navigate = useNavigate();
-  const { t } = useTranslation("live");
+  const { t } = useTranslation("shell");
   const [problem, setProblem] = useState("");
   const back = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -288,7 +288,7 @@ export function LiveRoute({ profile }: { profile: string }) {
           className="cursor-pointer rounded-sm bg-well px-4 py-3 text-ink"
           onClick={() => navigate("/live", { replace: true })}
         >
-          {t("offline.guide")}
+          {t("groups.guide")}
         </button>
       </div>
     );

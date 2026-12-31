@@ -99,6 +99,7 @@
   "signOut": "Sign out",
   "groups": {
     "back": "Back",
+    "guide": "The guide",
     "removeMissing_one": "Remove the unavailable device",
     "removeMissing_other": "Remove {{count, number}} unavailable devices",
     "devicesFor": "{{devices}} · {{status}} · Devices for {{name}}",
