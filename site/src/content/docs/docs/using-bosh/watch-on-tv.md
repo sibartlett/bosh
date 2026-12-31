@@ -80,8 +80,9 @@ own first. Use the TV’s controls for its sound.
 
 Bosh learns how long each browser and Apple TV takes to start and
 resume. It can use recent timings to help them start together next
-time. **In sync** compares playback positions. A TV or speaker can
-still delay the sound.
+time. When you watch a live channel on two Apple TVs, Bosh can show
+**In sync** once their playback positions stay within 20 milliseconds
+of each other for three seconds. A TV or speaker can still delay the sound.
 
 Pause, resume, skip or stop in Bosh to control the whole group.
 For movies and episodes, the players share one queue. Each browser keeps its own volume, quality,

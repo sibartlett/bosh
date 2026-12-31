@@ -17,6 +17,14 @@ const QUIET: i64 = 90_000;
 const PAUSED: i64 = 15 * 60_000;
 const NORMAL: i32 = 1000;
 
+fn sustained(since: &mut Option<i64>, aligned: bool, now: i64) -> bool {
+    if !aligned {
+        *since = None;
+        return false;
+    }
+    now - *since.get_or_insert(now) >= 3000
+}
+
 #[derive(PartialEq)]
 enum Confirmation {
     Pending,
@@ -297,6 +305,15 @@ impl Player {
         self.last.is_some_and(|at| now - at <= FRESH)
     }
 
+    // Only measured motion at normal speed can be projected to another
+    // player's sample time. Discard it as soon as a rate change is sent.
+    fn comparable_offset(&self, now: i64) -> Option<i64> {
+        if !self.playing || !self.fresh(now) || self.replacing.is_some() || self.plan.rate_per_mille != NORMAL {
+            return None;
+        }
+        self.offset.filter(|offset| offset.abs() <= 100)
+    }
+
     fn reset_correction(&mut self) {
         self.direction = 0;
         self.offset = None;
@@ -394,6 +411,9 @@ pub(super) struct Group {
     pub required: Vec<Uuid>,
     pub work: Uuid,
     pub players: Vec<Player>,
+    // A pair can stay together without either TV tracking the server
+    // closely. Never use this time as evidence for an individual player.
+    pair_aligned_since: Option<i64>,
     pub duration: Option<i64>,
     pub reference: Option<(Uuid, bool)>,
     pub epoch: u64,
@@ -422,6 +442,7 @@ impl Group {
             required: vec![],
             work,
             players: vec![],
+            pair_aligned_since: None,
             duration,
             reference: None,
             epoch: 0,
@@ -635,6 +656,18 @@ impl Group {
         }
     }
 
+    fn live_tv_pair(&self) -> Option<[&Player; 2]> {
+        let [a, b] = self.players.as_slice() else { return None };
+        (self.live.is_some() && a.tv.is_some() && b.tv.is_some()).then_some([a, b])
+    }
+
+    fn pair_in_sync(&mut self, now: i64) -> bool {
+        let close = self.live_tv_pair().is_some_and(|[a, b]| {
+            a.comparable_offset(now).zip(b.comparable_offset(now)).is_some_and(|(x, y)| x.abs_diff(y) <= 20)
+        });
+        sustained(&mut self.pair_aligned_since, close, now)
+    }
+
     /// Compare the extremes, excluding stale positions, players still
     /// loading and apps whose progress isn't timed. A nearby group can
     /// meet the spread goal by moving just its cheaper outlier. Always
@@ -649,13 +682,10 @@ impl Group {
         let cost = self.players[index].cost(now);
         let mut cheaper = false;
         for (i, p) in self.players.iter().enumerate() {
-            if i == index || !p.playing || !p.fresh(now) || p.replacing.is_some() || p.plan.rate_per_mille != NORMAL {
+            if i == index {
                 continue;
             }
-            let Some(offset) = p.offset else { continue };
-            if offset.abs() > 100 {
-                continue;
-            }
+            let Some(offset) = p.comparable_offset(now) else { continue };
             low = low.min(offset);
             high = high.max(offset);
             if gap.abs() <= 20
@@ -676,10 +706,8 @@ impl Group {
             // Two live TVs can drift together past 20 ms from the clock.
             // After startup, keep comparing the switch cost while both
             // have fresh, normal-speed offsets within 100 ms of the clock.
-            let live_pair = low <= high
-                && self.live.is_some()
-                && self.players.len() == 2
-                && self.players.iter().all(|p| p.tv.is_some() && now - p.plan.at_ms >= 3000);
+            let live_pair =
+                low <= high && self.live_tv_pair().is_some_and(|pair| pair.iter().all(|p| now - p.plan.at_ms >= 3000));
             if (gap.abs() <= 20 || live_pair) && cost > gap.abs() {
                 return None;
             }
@@ -755,6 +783,7 @@ impl Group {
         }
         if !p.fresh(now) {
             p.stale();
+            self.pair_aligned_since = None;
         }
         // An old sample can expire even during a steady flow of delayed
         // reports. Only give the attempt back after a gap in arrivals.
@@ -1022,18 +1051,17 @@ impl Group {
                 Some((p.who.profile, measured.or(reported)?.min(current)))
             })
             .collect();
+        let pair_in_sync = self.pair_in_sync(now);
         for p in &mut self.players {
-            if !p.fresh(now) {
+            let fresh = p.fresh(now);
+            if !fresh {
                 p.stale();
             }
-            // The group is in sync when every player is. An unmeasured
-            // joiner mustn't hide the measurements on the other players.
-            if !p.fresh(now) || !p.aligned {
-                p.aligned_since = None;
-            }
-            p.plan.status = if !p.fresh(now) || p.plan.mode != SyncMode::Play {
+            // A player still has its own clock evidence if its peer leaves.
+            let clock_in_sync = sustained(&mut p.aligned_since, fresh && p.aligned, now);
+            p.plan.status = if !fresh || p.plan.mode != SyncMode::Play {
                 SyncStatus::Waiting
-            } else if p.aligned && now - *p.aligned_since.get_or_insert(now) >= 3000 {
+            } else if clock_in_sync || pair_in_sync {
                 p.browser_attempts = 0;
                 SyncStatus::InSync
             } else {

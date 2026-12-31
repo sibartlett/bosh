@@ -189,15 +189,31 @@ async fn close_live_tvs_avoid_costly_rate_changes_across_the_clock_tolerance() {
     let before = rates();
     airplay::advance(&s, 40).await;
     assert_eq!(rates(), before);
-    let list = sessions(&s, "sam").await;
-    for i in 0..2 {
-        assert_eq!(list[0]["members"][i]["status"], "catching_up");
-    }
+    expect_pair_status(&s, "in_sync").await;
 
-    // When the pair separates, correct the outlier again.
-    screens.update("den", |t| t.shift = -80);
+    // Let the readings expire without running either receiver. Returning
+    // at the same offsets still requires three new seconds of evidence.
+    s.clock.advance(Duration::from_millis(2100));
+    expect_pair_status(&s, "waiting").await;
     airplay::advance(&s, 20).await;
+    expect_pair_status(&s, "catching_up").await;
+    airplay::advance(&s, 25).await;
+    expect_pair_status(&s, "in_sync").await;
+
+    // A real separation clears the shared status before the correction.
+    screens.update("den", |t| t.shift = -80);
+    airplay::advance(&s, 8).await;
+    expect_pair_status(&s, "catching_up").await;
+    assert_eq!(rates(), before);
+    airplay::advance(&s, 12).await;
     assert_eq!(screens.screen("den").rates[before[1].len()].1, 1050);
+}
+
+async fn expect_pair_status(s: &Server, expected: &str) {
+    let list = sessions(s, "sam").await;
+    for i in 0..2 {
+        assert_eq!(list[0]["members"][i]["status"], expected, "{list}");
+    }
 }
 
 #[tokio::test]
