@@ -535,8 +535,14 @@ async fn change(
             held_epoch = g.epoch;
             continue;
         }
+        // We already released the group's old viewers. A play found on
+        // a retry belongs to a different request, even on the same device.
+        let prepared = prepared?;
+        if !prepared.replaced.is_empty() {
+            return Err(conflict());
+        }
         let at = now(state);
-        install(state, g, selection, prepared?, at)?;
+        install(state, g, selection, prepared, at)?;
         g.tick(playback, at);
         return Ok(());
     }

@@ -1589,6 +1589,8 @@ start even if its segment numbers look familiar.
 
 Channel changes run in order. Recheck the new channel, selection and
 limits before releasing the old viewers to free a provider connection.
+A channel change cannot replace a newer play, even on a retry after a
+TV leaves.
 A failed tune after release ends the session and tells the remaining
 browsers the channel stopped. Stop and a canceled request cannot bring
 back the retired viewers. Repeating Pause or Resume in the same state

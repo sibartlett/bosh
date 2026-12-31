@@ -320,7 +320,7 @@ async fn a_movie_still_playing_on_another_member_counts_against_a_live_start() {
 
 #[tokio::test]
 async fn a_shared_tv_can_leave_before_readiness_or_during_a_channel_change() {
-    for changing in [false, true] {
+    for (changing, movie) in [(false, false), (true, false), (true, true)] {
         let gate = Arc::new(tokio::sync::Barrier::new(2));
         let (s, screens, channel) = rooms_with(Some(gate.clone())).await;
         let tv = cast::target_id("airplay:tv");
@@ -340,6 +340,11 @@ async fn a_shared_tv_can_leave_before_readiness_or_during_a_channel_change() {
             if changing {
                 gate.wait().await;
             }
+            if movie {
+                let body = json!({"device":web.device,"work":s.films[0],"profile":crate::queue::browser()});
+                let (status, title) = call(&s, "sam", "POST", "/api/v1/play", Some(body)).await;
+                assert_eq!(status, 200, "{title}");
+            }
             s.api.targets().send(&alex, tv, targets::Command::Stop).await.unwrap();
             if changing {
                 gate.wait().await;
@@ -349,6 +354,13 @@ async fn a_shared_tv_can_leave_before_readiness_or_during_a_channel_change() {
             let tune = control(&s, "sam", id, json!({"action":"next"}));
             let (status, ()) =
                 tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(tune, stop) }).await.unwrap();
+            if movie {
+                assert_eq!(status, 409);
+                let playback = &s.receiver.as_ref().unwrap().1;
+                assert_eq!(playback.device_titles(SAM.profile, &[web.device]).len(), 1);
+                assert_eq!(sessions(&s, "sam").await, json!([]));
+                continue;
+            }
             assert_eq!(status, 204);
         } else {
             stop.await;
