@@ -122,13 +122,17 @@ impl Room {
         self.post("Pause", json!({}), 409).await;
         self.post("Ready", self.sample(&queue, 66_000, true), 409).await;
         self.s.clock.advance(Duration::from_millis(300));
-        self.post("Ready", self.sample(&queue, 66_300, false), 204).await;
-        let release = command(&mut self.socket, "Unpause").await;
-        assert_eq!(release["PositionTicks"], 663_000_000);
-        self.s.clock.advance(Duration::from_millis(1000));
-        assert_eq!(release["When"], self.sample(&queue, 0, false)["When"]);
-        self.post("Ready", self.sample(&queue, 66_300, true), 204).await;
+        self.confirm_start(&queue, 66_300, 1000).await;
         (queue, play)
+    }
+
+    async fn confirm_start(&mut self, queue: &Value, position: i64, notice_ms: u64) {
+        self.post("Ready", self.sample(queue, position, false), 204).await;
+        let release = command(&mut self.socket, "Unpause").await;
+        assert_eq!(release["PositionTicks"], position * TICKS_PER_MS);
+        self.s.clock.advance(Duration::from_millis(notice_ms));
+        assert_eq!(release["When"], self.sample(queue, 0, false)["When"]);
+        self.post("Ready", self.sample(queue, position, true), 204).await;
     }
 }
 
@@ -144,6 +148,7 @@ async fn home_assistant_and_two_independent_joiners_share_the_clock() {
         who: targets::Who { account, profile },
         sign_in,
         device: Uuid::from_u128(555),
+        extra_prepare_ms: 0,
         resume_ms: 0,
         changed,
     };
@@ -471,8 +476,12 @@ impl Room {
 }
 
 #[tokio::test]
-async fn chrome_web_gets_a_decoder_lead_after_a_hold_but_not_on_first_load() {
-    for (device, lead) in [("Chrome", 35), ("Chrome Android", 0)] {
+async fn chrome_web_gets_longer_to_load_and_a_decoder_lead_only_after_a_hold() {
+    // A 750 ms load leaves exactly 500 ms of notice. At 600 ms there
+    // is room to advance the release, but only a hold should do that.
+    for (device, prepare, load, lead) in
+        [("Chrome", 1250, 750, 35), ("Chrome", 1250, 600, 35), ("Chrome Android", 1000, 300, 0)]
+    {
         let mut r = Room::new().await;
         // Keep the device id the fixture sends on every subsequent request.
         let auth = HOME_ASSISTANT
@@ -488,12 +497,17 @@ async fn chrome_web_gets_a_decoder_lead_after_a_hold_but_not_on_first_load() {
         assert_eq!(response.status(), 200);
         r.token = json(response).await["AccessToken"].as_str().unwrap().to_owned();
         r.socket = socket(&r.s, &r.token).await;
-        let (queue, _) = r.start().await;
+        let queue = r.join().await;
+        let position = 65_000 + prepare;
+        assert_eq!(queue["StartPositionTicks"], position * TICKS_PER_MS);
+        r.load().await;
+        r.s.clock.advance(Duration::from_millis(load));
+        r.confirm_start(&queue, position, prepare as u64 - load).await;
         r.s.clock.advance(Duration::from_millis(100));
-        r.post("Buffering", r.sample(&queue, 66_400, false), 204).await;
+        r.post("Buffering", r.sample(&queue, position + 100, false), 204).await;
         command(&mut r.socket, "Seek").await;
         r.ready_peers().await;
-        r.post("Ready", r.sample(&queue, 66_400, false), 204).await;
+        r.post("Ready", r.sample(&queue, position + 100, false), 204).await;
         let release = command(&mut r.socket, "Unpause").await;
         let anchor = r.a.plan("play").await;
         let now = context::ms(r.s.clock.elapsed());
