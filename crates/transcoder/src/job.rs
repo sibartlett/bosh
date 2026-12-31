@@ -497,7 +497,10 @@ pub struct Job {
     // interrupting a pending miss. Ready files bypass the queue.
     delivery: tokio::sync::Mutex<()>,
     /// Server-admitted active sizes. Revision zero is a single player.
-    selected: Mutex<(u64, Vec<usize>)>,
+    revision: Mutex<u64>,
+    /// Updated together under the parent revision lock. Each producer
+    /// checks its own admission under its process lock before starting.
+    admitted: AtomicBool,
     notify: Notify,
     process: tokio::sync::Mutex<Option<Proc>>,
     runtime: Mutex<Runtime>,
@@ -841,6 +844,8 @@ struct Runtime {
     failures: HashMap<u32, u32>,
     /// MPEG-TS segments tried past the picture without an encoder error.
     no_picture: HashSet<u32>,
+    /// Segments that cannot be made with copied sound.
+    missing_sound: HashSet<u32>,
     /// An fMP4 job's segments with a picture and no sound, though its sound
     /// is converted, as a process that started at one found: a process
     /// starting at one makes them with silence.
@@ -1972,6 +1977,9 @@ impl JobManager {
         if job.is_ready(n) || job.past_the_end(n) {
             return Ok(());
         }
+        if !job.admitted.load(SeqCst) {
+            return Err(ApiError::Busy("this rendition is no longer selected".into()));
+        }
         if let Some(p) = guard.as_ref().filter(|p| p.running()) {
             // A segment the player waits for: a paused process goes on at once.
             p.set_paused(false);
@@ -1994,6 +2002,9 @@ impl JobManager {
             let rt = job.runtime.lock();
             if rt.no_picture.contains(&n) {
                 return Err(no_picture(n));
+            }
+            if rt.missing_sound.contains(&n) {
+                return Err(ApiError::NoSound(format!("there is no sound from segment {n} on")));
             }
             if rt.failures.get(&n).copied().unwrap_or(0) >= MAX_FAILURES {
                 return Err(ApiError::Failed(rt.last_error.clone().unwrap_or_else(|| "transcode failed".into())));
@@ -3143,7 +3154,8 @@ impl Job {
             started: AtomicBool::new(false),
             given: Arc::default(),
             delivery: tokio::sync::Mutex::new(()),
-            selected: Mutex::default(),
+            revision: Mutex::default(),
+            admitted: AtomicBool::new(true),
             notify: Notify::new(),
             process: tokio::sync::Mutex::new(None),
             runtime: Mutex::new(Runtime::default()),
@@ -3175,27 +3187,37 @@ impl Job {
 
     /// A stream may switch sizes while another request is in flight.
     /// A delayed update cannot restore a size its last reader left.
-    pub async fn select(self: &Arc<Self>, revision: u64, sizes: Vec<usize>) -> ApiResult<()> {
-        if revision <= self.selected.lock().0 {
-            return Ok(());
+    pub fn select(self: &Arc<Self>, revision: u64, sizes: &[usize]) -> ApiResult<bool> {
+        let mut current = self.revision.lock();
+        if revision <= *current {
+            return Ok(false);
         }
         if sizes.len() > self.variants.len() + 1 || sizes.iter().any(|&k| k > self.variants.len()) {
             return Err(ApiError::BadRequest("invalid rendition selection".into()));
         }
-        let _turn = self.delivery.lock().await;
-        if revision > self.selected.lock().0 {
-            self.park_others(&sizes).await;
-            *self.selected.lock() = (revision, sizes);
+        *current = revision;
+        let mut retired = false;
+        for (i, rendition) in self.renditions().iter().enumerate() {
+            let keep = sizes.contains(&i);
+            if rendition.admitted.swap(keep, SeqCst) && !keep {
+                retired = true;
+            }
         }
-        Ok(())
+        Ok(retired)
     }
 
-    async fn park_others(self: &Arc<Self>, sizes: &[usize]) {
-        for (i, other) in self.renditions().into_iter().enumerate() {
-            if !sizes.contains(&i)
-                && let Some(p) = other.process.lock().await.take()
-            {
-                p.stop().await;
+    /// Never wait for a different rendition's seek. Recheck under the
+    /// process lock in case the size was selected again while we waited.
+    pub async fn park_unused(self: &Arc<Self>) {
+        for other in self.renditions() {
+            if !other.admitted.load(SeqCst) {
+                let mut guard = other.process.lock().await;
+                if !other.admitted.load(SeqCst)
+                    && let Some(p) = guard.take()
+                {
+                    p.stop().await;
+                    other.notify.notify_waiters();
+                }
             }
         }
     }
@@ -3204,19 +3226,23 @@ impl Job {
     async fn activate(self: &Arc<Self>, k: usize) -> ApiResult<(Arc<Job>, usize)> {
         let rendition = self.rendition(k)?;
         self.touch();
-        let before = self.active.load(Relaxed) as usize;
-        let managed = {
-            let selected = self.selected.lock();
-            if selected.0 != 0 && !selected.1.contains(&k) {
+        let (before, managed) = {
+            let revision = self.revision.lock();
+            if !rendition.admitted.load(SeqCst) {
                 return Err(ApiError::Busy("this rendition is no longer selected".into()));
             }
-            selected.0 != 0
+            (self.active.swap(k as u32, Relaxed) as usize, *revision != 0)
         };
-        if before != k {
-            if !managed {
-                self.park_others(&[k]).await;
+        if managed {
+            self.park_unused().await;
+        } else if before != k {
+            for (i, other) in self.renditions().into_iter().enumerate() {
+                if i != k
+                    && let Some(p) = other.process.lock().await.take()
+                {
+                    p.stop().await;
+                }
             }
-            self.active.store(k as u32, Relaxed);
         }
         Ok((rendition, before))
     }
@@ -3319,8 +3345,7 @@ impl Job {
         let mut rt = self.runtime.lock();
         let start = segments.start;
         if self.plan.audio.as_ref().is_none_or(|au| au.copy) || rt.no_sound.contains(&start) {
-            rt.failures.insert(start, MAX_FAILURES);
-            rt.last_error = Some(format!("there is no sound from segment {start} on"));
+            rt.missing_sound.insert(start);
             return;
         }
         tracing::debug!(job = %self.id, "no sound in segments {start} to {}: silence", segments.end - 1);
@@ -4100,7 +4125,12 @@ impl Job {
             return self.own_status();
         }
         let renditions: Vec<&Job> = std::iter::once(self).chain(self.variants.iter().map(Arc::as_ref)).collect();
-        let k = (self.active.load(Relaxed) as usize).min(renditions.len() - 1);
+        // A cached switch can retire the last producer. Show a size
+        // still in use without moving the seek position used by init.
+        let mut k = (self.active.load(Relaxed) as usize).min(renditions.len() - 1);
+        if !renditions[k].admitted.load(SeqCst) {
+            k = renditions.iter().position(|r| r.admitted.load(SeqCst)).unwrap_or(k);
+        }
         JobStatus {
             id: self.id.clone(),
             last_access_ms: self.last_access_ms.load(Relaxed),
@@ -8888,6 +8918,30 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn changed_sizes_do_not_queue_a_cache_hit_or_a_release_behind_a_seek() {
+        let dir = crate::testing::tempdir();
+        let jobs = manager(dir.path());
+        let lower = Arc::new(job(dir.path(), vec![0, 4_000]));
+        let main = Arc::new(Job { variants: vec![lower.clone()], ..job(dir.path(), vec![0, 4_000]) });
+        lower.asked.store(true, Relaxed);
+        std::fs::write(lower.segment_path(0), b"ts").unwrap();
+        lower.mark_ready(0, Place::Disk);
+        let _turn = main.delivery.lock().await;
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(transcoder_api::RENDITIONS_HEADER, "[2,[1]]".parse().unwrap());
+        tokio::time::timeout(Duration::from_secs(1), async {
+            crate::http::select_sizes(&main, &headers, false).await.unwrap();
+            jobs.open_segment(&main, 1, 0, 1).await.unwrap();
+            crate::http::select_sizes(&main, &headers, true).await.unwrap();
+        })
+        .await
+        .unwrap();
+        assert!(!main.select(1, &[0]).unwrap());
+        assert_eq!(main.status().rendition, 1);
+        assert!(matches!(jobs.ensure_producing(&main, 0).await, Err(ApiError::Busy(_))));
+    }
+
+    #[tokio::test]
     async fn a_queued_reader_can_take_a_new_segment_before_the_producer_finishes() {
         let dir = crate::testing::tempdir();
         let job = job(dir.path(), vec![0, 4_000, 8_000]);
@@ -8981,7 +9035,7 @@ mod tests {
             stopped(&job).await;
             job.forget_from(1);
             let err = jobs.segment(&job, 7).await.unwrap_err();
-            assert!(matches!(&err, ApiError::Failed(m) if m == "there is no sound from segment 7 on"), "{err:?}");
+            assert!(matches!(&err, ApiError::NoSound(m) if m == "there is no sound from segment 7 on"), "{err:?}");
             let path = jobs.segment(&job, 1).await.unwrap();
             assert_eq!(decoded(&job, &path).0, 50);
             assert!(!job.runtime.lock().hardware_failed && job.status().warnings.is_empty());

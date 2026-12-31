@@ -146,13 +146,23 @@ async fn adaptive(service: &Transcoder, movie: &std::path::Path, limit: u32) {
     }
     segment(&b, "4.ts".into()).await;
     assert_eq!(p.conversions_now(), (1, 1));
-    let after = service.status().await.unwrap();
+    // A cached segment can arrive while the obsolete encoder stops.
+    let after = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let now = service.status().await.unwrap();
+            if now.running_processes <= 1 {
+                break now;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
     let starts = after.counters.processes_started - before.processes_started;
     eprintln!("adaptive slots {limit}, starts {starts}, peak {peak}, after convergence {}", after.running_processes);
     assert_eq!(after.counters.jobs_created - before.jobs_created, 1);
     assert_eq!(starts, u64::from(limit));
     assert_eq!(peak, limit);
-    assert!(after.running_processes <= 1);
     p.discard(SAM, b.session).await;
     segment(&a, "5.ts".into()).await;
     p.end_all().await;

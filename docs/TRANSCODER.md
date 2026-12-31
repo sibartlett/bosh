@@ -145,6 +145,7 @@ Errors are `{"code": "...", "message": "..."}`:
 | 403 | `forbidden` | no token, and the request is addressed to another host than this computer |
 | 404 | `job_not_found` | unknown job (expired, deleted, or the transcoder restarted) |
 | 404 | `not_found` | unknown file, or segment out of range |
+| 500 | `no_sound` | A seek past the usable sound. Other readers can keep playing. |
 | 500 | `no_picture` | A seek past the picture. Other readers can keep playing. |
 | 500 | `ffmpeg_failed` | FFmpeg or FFprobe could not process the file |
 | 500 | `unread` | the file can't be read now, or not to its end (its share dropped, a disk's read error, no permission): worth asking again later |
@@ -842,7 +843,9 @@ For adaptive streams the server sends `X-Bosh-Renditions` on segments
 and initialization files. Its value is a JSON pair of a revision and
 the selected rendition indexes, for example `[3,[0,1]]`. A smaller set
 also goes on a job touch so a departing reader releases its encoder
-even without another fetch. An older revision cannot restore it. Each
+even without another fetch. The touch waits for the encoder to stop.
+A cached file can go out immediately. An older revision cannot restore
+a size that was released. Each
 selected size can run its own process, within the transcoder's slots.
 Each additional size counts against the server's stream and video limits.
 A request over capacity gets the usual unavailable response without
