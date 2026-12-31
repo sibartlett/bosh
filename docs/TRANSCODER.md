@@ -1057,7 +1057,9 @@ Apple's players take HEVC, HDR and Dolby Vision this way, and not in MPEG-TS.
   anywhere with the same encoder and settings write the same init.
   `-movie_timescale 1000` is part of that: FFmpeg 9 otherwise counts the
   film's length in a unit so fine that processes late in a film write longer
-  boxes than those before.
+  boxes than those before. A copied track's own unit still can: at
+  10,000,000 a second, a process that starts more than 3½ minutes in writes
+  another init than one before that, and fails.
 - **An end that wasn't known.** Where a track ends is known before the job is
   made ([Where a film ends](#where-a-film-ends)), but for addresses and files
   whose packets say something else. Then a process finds out:
