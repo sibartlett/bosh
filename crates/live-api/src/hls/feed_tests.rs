@@ -18,11 +18,11 @@ use futures_util::StreamExt;
 use url::Url;
 
 use super::audio::{FAILURES, PAUSE, ROUND_BYTES, Rendition, SEGMENT_BYTES, SHORT_SEGMENTS, read_pts};
-use super::mpegts::TIME_MASK;
 use super::numbering::Numbering;
 use super::segments::{Of, Segments};
 use super::tests::by_a_still_clock;
 use super::{Fetch, Place, Segment, follow_with, read_segment};
+use crate::mpegts::TIME_MASK;
 use crate::ts::{self, fake};
 
 /// The lists each playlist gives, one a request, the last again and again;

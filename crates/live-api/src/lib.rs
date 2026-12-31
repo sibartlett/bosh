@@ -25,8 +25,10 @@ pub mod conformance;
 mod fuzz;
 pub mod hls;
 pub mod http;
+mod mpegts;
 mod names;
 pub mod origin;
+pub mod times;
 pub mod ts;
 
 use std::fmt;

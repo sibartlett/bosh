@@ -20,7 +20,6 @@ mod feed_tests;
 mod fmp4;
 #[cfg(test)]
 mod fmp4_feed_tests;
-mod mpegts;
 mod numbering;
 mod segments;
 

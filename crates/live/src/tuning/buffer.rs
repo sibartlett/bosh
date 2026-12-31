@@ -21,6 +21,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use context::Context;
+use live_api::times::Times;
 use live_api::ts::{Codecs, Scanner};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio::sync::watch;
@@ -134,7 +135,13 @@ impl Buffer {
             }),
             written: watch::channel(0).0,
         });
-        let writer = Writer { buffer: buffer.clone(), file: None, scanner: Scanner::default(), last_mark: None };
+        let writer = Writer {
+            buffer: buffer.clone(),
+            file: None,
+            times: Times::default(),
+            scanner: Scanner::default(),
+            last_mark: None,
+        };
         Ok((buffer, writer))
     }
 
@@ -274,19 +281,29 @@ pub struct Writer {
     buffer: Arc<Buffer>,
     /// The file being written, its number, and when it was opened.
     file: Option<(tokio::fs::File, u64, Duration)>,
+    /// Keeps what's written on one clock, whatever the provider's does.
+    times: Times,
     scanner: Scanner,
     last_mark: Option<Duration>,
 }
 
 impl Writer {
-    /// Another feed's stream follows from here (a failover, a reconnect):
-    /// its packets and tables are read afresh.
+    /// The same feed follows, connected to again: from a packet's start.
+    pub fn new_connection(&mut self) {
+        self.times.new_connection();
+    }
+
+    /// Another feed's stream follows from here (a failover): its packets and
+    /// tables are read afresh, and its times go on from the last feed's.
     pub fn new_stream(&mut self) {
+        self.times.new_stream();
         self.scanner = Scanner::default();
     }
 
-    /// Adds `chunk`, then lets go of what's past the buffer's time and size.
+    /// Adds `chunk`, its times following on from what's there, then lets go
+    /// of what's past the buffer's time and size.
     pub async fn write(&mut self, chunk: &[u8]) -> io::Result<()> {
+        let chunk = &self.times.follow_on(chunk);
         if chunk.is_empty() {
             return Ok(());
         }
@@ -480,13 +497,38 @@ impl Reader {
 mod tests {
     use std::time::SystemTime;
 
-    use live_api::ts::fake::{gop, keyframe};
+    use live_api::ts::fake::{SECOND, gop, keyframe, steps, timed};
 
     use super::*;
 
     fn clock() -> (Context, Arc<context::ManualClock>) {
         let clock = Arc::new(context::ManualClock::new(SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000)));
         (Context::new(clock.clone(), Arc::new(context::SeededRandom::new(1))), clock)
+    }
+
+    #[tokio::test]
+    async fn a_clock_that_starts_again_goes_on_in_what_its_viewers_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let (context, _) = clock();
+        let (buffer, mut writer) =
+            Buffer::new(dir.path().join("b"), context, Duration::from_secs(300), 1 << 30).await.unwrap();
+        let mut reader = buffer.reader(From::Live);
+        let hour = 3600 * SECOND;
+        // A break within a connection, another connection cut short in a
+        // packet, then another feed.
+        for t in [hour, hour + SECOND, 5 * SECOND, 6 * SECOND] {
+            writer.write(&timed(t)).await.unwrap();
+        }
+        writer.write(&timed(7 * SECOND)[..700]).await.unwrap();
+        writer.new_connection();
+        writer.write(&timed(20 * hour)).await.unwrap();
+        writer.new_stream();
+        writer.write(&timed(20 * hour + 30 * SECOND)).await.unwrap();
+        let end = buffer.state().end;
+        let read = read_all(&mut reader, end).await;
+        // Another feed's frames may last any time: it's a frame on, at 25 a second.
+        let second = SECOND as i64;
+        assert_eq!(steps(&read), [second, second, second, second, second, second / 25]);
     }
 
     async fn read_all(reader: &mut Reader, end: u64) -> Vec<u8> {

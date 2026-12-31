@@ -1,7 +1,9 @@
 // From Pley's apps/server/src/livetv/tuner/mpegts.rs, Copyright (c) 2026 the Pley authors.
 //! The MPEG-TS written into a feed's stream here: sound kept apart from its
-//! picture ([`super::audio`]), and segments that come as fragmented MP4
-//! ([`super::fmp4`]).
+//! picture (`hls::audio`), segments that come as fragmented MP4
+//! (`hls::fmp4`), and times that are moved ([`crate::times`]).
+
+use std::ops::Range;
 
 use crate::ts::{PACKET, SYNC};
 
@@ -31,6 +33,49 @@ pub(super) fn sample_rate_index(rate: u32) -> Option<u8> {
     SAMPLE_RATES.iter().position(|&r| r == rate).map(|index| index as u8)
 }
 
+/// The time in a PES packet's header.
+pub(super) fn read_time(p: [u8; 5]) -> u64 {
+    u64::from(p[0] & 0x0e) << 29
+        | u64::from(p[1]) << 22
+        | u64::from(p[2] & 0xfe) << 14
+        | u64::from(p[3]) << 7
+        | u64::from(p[4]) >> 1
+}
+
+/// `p`, a time in a PES packet's header, saying `t` instead: its marks stay.
+pub(super) fn write_time(p: [u8; 5], t: u64) -> [u8; 5] {
+    [
+        p[0] & 0xf1 | ((t >> 29) & 0x0e) as u8,
+        (t >> 22) as u8,
+        p[2] & 1 | ((t >> 14) & 0xfe) as u8,
+        (t >> 7) as u8,
+        p[4] & 1 | ((t << 1) & 0xfe) as u8,
+    ]
+}
+
+/// Where a packet has the program clock, but for its last 1/300ths.
+pub(super) fn clock_in(packet: &[u8]) -> Option<Range<usize>> {
+    (packet[3] & 0x20 != 0 && packet[4] >= 7 && packet[5] & 0x10 != 0).then_some(6..11)
+}
+
+/// The program clock in an adaptation field.
+pub(super) fn read_clock(p: [u8; 5]) -> u64 {
+    u64::from(u32::from_be_bytes([p[0], p[1], p[2], p[3]])) << 1 | u64::from(p[4] >> 7)
+}
+
+/// `p`, the program clock in an adaptation field, saying `t` instead.
+pub(super) fn write_clock(p: [u8; 5], t: u64) -> [u8; 5] {
+    let [a, b, c, d] = ((t >> 1) as u32).to_be_bytes();
+    [a, b, c, d, p[4] & 0x7f | ((t & 1) as u8) << 7]
+}
+
+/// How far on from `b` the time `a` is, below 0 when it's the earlier: they
+/// wrap, so it's the shorter way round.
+pub(super) fn apart(a: u64, b: u64) -> i64 {
+    let on = a.wrapping_sub(b) & TIME_MASK;
+    if on <= TIME_MASK / 2 { on as i64 } else { on as i64 - TIME_MASK as i64 - 1 }
+}
+
 /// Begins a PES packet of the stream `id` in `out`: shown at `pts`, and
 /// decoded at `dts` when that is another moment. `length` is that of what
 /// follows; `None`, for a picture alone, says none.
@@ -41,15 +86,7 @@ pub(super) fn pes_header(out: &mut Vec<u8>, id: u8, pts: u64, dts: Option<u64>, 
     out.extend_from_slice(&length.to_be_bytes());
     // Data aligned; which times follow, and their bytes.
     out.extend_from_slice(&[0x84, if dts.is_some() { 0xc0 } else { 0x80 }, times as u8]);
-    let mut time = |mark: u8, t: u64| {
-        out.extend_from_slice(&[
-            mark << 4 | 1 | ((t >> 29) & 0x0e) as u8,
-            (t >> 22) as u8,
-            0x01 | ((t >> 14) & 0xfe) as u8,
-            (t >> 7) as u8,
-            0x01 | ((t << 1) & 0xfe) as u8,
-        ]);
-    };
+    let mut time = |mark: u8, t: u64| out.extend_from_slice(&write_time([mark << 4 | 1, 0, 1, 0, 1], t));
     match dts {
         Some(dts) => {
             time(3, pts);
@@ -91,14 +128,8 @@ pub(super) fn cut<E>(
             said = 2;
             if let Some(t) = start.clock {
                 p[5] |= 0x10;
-                p[6..12].copy_from_slice(&[
-                    (t >> 25) as u8,
-                    (t >> 17) as u8,
-                    (t >> 9) as u8,
-                    (t >> 1) as u8,
-                    ((t & 1) as u8) << 7 | 0x7e,
-                    0,
-                ]);
+                p[6..11].copy_from_slice(&write_clock([0, 0, 0, 0, 0x7e], t));
+                p[11] = 0;
                 said = 8;
             }
         }

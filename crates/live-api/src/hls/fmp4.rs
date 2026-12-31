@@ -26,7 +26,7 @@ use crate::ts::PACKET;
 use super::ENCRYPTED;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-use super::mpegts::{self, Named, Packet, SECOND, Start, TIME_MASK};
+use crate::mpegts::{self, Named, Packet, SECOND, Start, TIME_MASK};
 
 /// The most tracks of an initialization section looked at.
 const TRACKS: usize = 32;
@@ -1028,8 +1028,7 @@ pub(super) mod tests {
 
     /// The packets with the program clock.
     fn with_clock(stream: &[u8]) -> impl Iterator<Item = &[u8; PACKET]> {
-        let with = |p: &&[u8; PACKET]| p[3] & 0x20 != 0 && p[4] > 0 && p[5] & 0x10 != 0;
-        stream.as_chunks::<PACKET>().0.iter().filter(with)
+        stream.as_chunks::<PACKET>().0.iter().filter(|p| mpegts::clock_in(*p).is_some())
     }
 
     /// The PIDs the program clock is on.
@@ -1039,14 +1038,7 @@ pub(super) mod tests {
 
     /// The program clock's times.
     fn clock(stream: &[u8]) -> Vec<u64> {
-        let at = |p: &[u8; PACKET]| {
-            u64::from(p[6]) << 25
-                | u64::from(p[7]) << 17
-                | u64::from(p[8]) << 9
-                | u64::from(p[9]) << 1
-                | u64::from(p[10] >> 7)
-        };
-        with_clock(stream).map(at).collect()
+        with_clock(stream).map(|p| mpegts::read_clock([p[6], p[7], p[8], p[9], p[10]])).collect()
     }
 
     fn made(init: &[u8], segment: &[u8]) -> Vec<u8> {

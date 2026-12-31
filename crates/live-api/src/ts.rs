@@ -216,8 +216,11 @@ pub(crate) fn is_video_stream(id: u8) -> bool {
 /// frames, as a feed's are.
 #[cfg(any(test, feature = "conformance"))]
 pub mod fake {
-    use super::{PACKET, SYNC};
+    use super::{PACKET, SYNC, packet_pid};
+    use crate::mpegts::{self, AUDIO_STREAM_ID, VIDEO_STREAM_ID, apart, pes_header, read_time};
 
+    /// What times count a second.
+    pub const SECOND: u64 = mpegts::SECOND;
     pub const PMT_PID: u16 = 0x100;
     pub const VIDEO_PID: u16 = 0x101;
     pub const AUDIO_PID: u16 = 0x102;
@@ -276,6 +279,24 @@ pub mod fake {
             out.extend(audio());
         }
         out
+    }
+
+    /// A second of a feed that has times: the tables, then a keyframe and
+    /// sound at `t`.
+    pub fn timed(t: u64) -> Vec<u8> {
+        let start = |pid, id| {
+            let mut pes = Vec::new();
+            pes_header(&mut pes, id, t, None, None);
+            packet(pid, true, Some(0x40), &pes)
+        };
+        [pat(), pmt(), start(VIDEO_PID, VIDEO_STREAM_ID), start(AUDIO_PID, AUDIO_STREAM_ID)].concat()
+    }
+
+    /// How long after the one before each keyframe of [`timed`] seconds is.
+    pub fn steps(data: &[u8]) -> Vec<i64> {
+        let keyframes = data.as_chunks::<PACKET>().0.iter().filter(|p| packet_pid(*p) == VIDEO_PID);
+        let times: Vec<u64> = keyframes.map(|p| read_time([p[15], p[16], p[17], p[18], p[19]])).collect();
+        times.windows(2).map(|t| apart(t[1], t[0])).collect()
     }
 }
 

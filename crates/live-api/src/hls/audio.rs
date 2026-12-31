@@ -39,10 +39,10 @@ use crate::ts::{
 };
 
 use super::fmp4::Written;
-use super::mpegts::{self, ADTS_AAC, AUDIO_STREAM_ID, Packet, SECOND, TIME_MASK, crc32};
 use super::numbering::{Contents, Numbering};
 use super::segments::{Of, Segments};
 use super::{Fetch, MediaPlaylist, Missed, NO_SEGMENTS, Segment, media_playlist};
+use crate::mpegts::{self, ADTS_AAC, AUDIO_STREAM_ID, Packet, SECOND, TIME_MASK, crc32};
 
 /// The most of an audio segment read: a few seconds of AAC are tens of
 /// kilobytes.
@@ -988,12 +988,9 @@ pub(super) fn picture_starts(video: &[u8]) -> Option<u64> {
     first_pts(&start[ts_sync(start)?..], is_video_stream)
 }
 
-/// The seconds from timestamp `b` to `a`, below 0 when `a` is the earlier:
-/// they wrap, so it's the shorter way round.
+/// The seconds from timestamp `b` to `a`, below 0 when `a` is the earlier.
 fn apart(a: u64, b: u64) -> f64 {
-    let on = a.wrapping_sub(b) & TIME_MASK;
-    let back = b.wrapping_sub(a) & TIME_MASK;
-    if on <= back { on as f64 / 90_000.0 } else { -(back as f64) / 90_000.0 }
+    mpegts::apart(a, b) as f64 / SECOND as f64
 }
 
 /// The first presentation timestamp in MPEG-TS of a stream whose id
@@ -1008,11 +1005,7 @@ fn first_pts(data: &[u8], wanted: impl Fn(u8) -> bool) -> Option<u64> {
 }
 
 pub(super) fn read_pts(p: &[u8]) -> u64 {
-    u64::from(p[0] & 0x0e) << 29
-        | u64::from(p[1]) << 22
-        | u64::from(p[2] & 0xfe) << 14
-        | u64::from(p[3]) << 7
-        | u64::from(p[4]) >> 1
+    mpegts::read_time([p[0], p[1], p[2], p[3], p[4]])
 }
 
 /// How long a request may take to be done by `by`: `wait`, or what is left

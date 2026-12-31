@@ -25,7 +25,7 @@ use live::recordings::{
 };
 use live::tuning::{Timings, Tuning, Watch};
 use live::{Filter, Live, ProviderChange, Seeing};
-use live_api::ts::fake;
+use live_api::ts::fake::{self, SECOND};
 use playback::Client;
 use uuid::Uuid;
 
@@ -41,6 +41,9 @@ struct Served {
     lists: Mutex<HashMap<String, String>>,
     guide: Mutex<String>,
     failing: Mutex<Vec<String>>,
+    /// The second each feed's clock is at when it's connected to, for those
+    /// that have one.
+    clocks: Mutex<HashMap<String, u64>>,
     asked: Mutex<HashMap<String, usize>>,
 }
 
@@ -60,6 +63,7 @@ async fn stream(State(s): State<Shared>, Path(name): Path<String>) -> Response {
     if s.failing.lock().unwrap().contains(&key) {
         return StatusCode::NOT_FOUND.into_response();
     }
+    let clock = s.clocks.lock().unwrap().get(&key).copied();
     let body = futures_util::stream::unfold(0u8, move |n| {
         let s = s.clone();
         let key = key.clone();
@@ -68,7 +72,8 @@ async fn stream(State(s): State<Shared>, Path(name): Path<String>) -> Response {
                 return None;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
-            Some((Ok::<_, std::io::Error>(bytes::Bytes::from(fake::gop(n, 3))), n.wrapping_add(1)))
+            let sent = clock.map_or_else(|| fake::gop(n, 3), |from| fake::timed((from + u64::from(n)) * SECOND));
+            Some((Ok::<_, std::io::Error>(bytes::Bytes::from(sent)), n.wrapping_add(1)))
         }
     });
     ([("content-type", "video/mp2t")], Body::from_stream(body)).into_response()
@@ -758,6 +763,46 @@ async fn a_recording_whose_every_feed_fails_tries_again_and_is_marked_incomplete
     s.at(40).await;
     s.until_state(id, RecordingState::Recorded).await;
     assert!(s.recordings.recording(&sam(), id).await.unwrap().incomplete);
+}
+
+#[tokio::test]
+async fn a_recordings_times_run_on_whatever_its_feeds_clock_does() {
+    let s = setup().await;
+    s.provider("a", &[("News", "news.uk")], 1).await;
+    s.guide(&[P("news.uk", 10, 30, "Evening News", "<category>News</category>")]).await;
+    let news = s.channel("News").await;
+    s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, news, 10, s.shows)).await.unwrap();
+    let id = s.schedule(&sam()).await[0].id;
+    let clock = |at: u64| s.served.clocks.lock().unwrap().insert("aNews".into(), at);
+    clock(50_000);
+    s.at(10).await;
+    s.until_written(id, 4_000).await;
+    // Its only feed fails, and when it's back its clock has started again.
+    s.feed_fails("aNews").await;
+    clock(3);
+    s.served.failing.lock().unwrap().clear();
+    let written = s.written(id);
+    s.until_tried_again("aNews", 12).await;
+    s.until_written(id, written + 4_000).await;
+    // The server stops, and takes it up again on another clock.
+    s.recordings.pause_all().await;
+    s.feed_fails("aNews").await;
+    clock(80_000);
+    s.served.failing.lock().unwrap().clear();
+    let written = s.written(id);
+    s.at(25).await;
+    s.until_written(id, written + 4_000).await;
+    s.at(40).await;
+    s.until_state(id, RecordingState::Recorded).await;
+    s.until_stopped().await;
+
+    let files = walk(&s.dir.path().join("recordings"));
+    let [file] = &files[..] else { panic!("{files:?}") };
+    let steps = fake::steps(&std::fs::read(file).unwrap());
+    assert!(steps.len() > 12, "{steps:?}");
+    // Each time it's another tuner's stream, which starts a frame on.
+    let (seconds, joins): (Vec<i64>, Vec<i64>) = steps.iter().partition(|step| **step == SECOND as i64);
+    assert_eq!((seconds.len() + 2, joins), (steps.len(), vec![SECOND as i64 / 25; 2]));
 }
 
 #[tokio::test]

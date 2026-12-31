@@ -2057,9 +2057,10 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
     which mpegts.js's live catch-up leaves alone. Either wait gives up
     after 6 s, for a channel sent slower than it plays. The spinner stays
     up while it waits.
-  - **A stream that starts over**: a stream read again from a provider
-    ([live.md](live.md#tuning)) can start its timestamps over, and
-    mpegts.js then freezes for good: it drops audio behind what it has,
+  - **A stream that starts over**: the server moves the times of a stream
+    whose clock starts again ([live.md](live.md#as-built-tuning)), but not a
+    step back of less than 10 s. Where the timestamps do go back,
+    mpegts.js can freeze for good: it drops audio behind what it has,
     and the new pictures land over what already played. When the picture
     hasn't moved and nothing more is buffered for 8 s while the stream
     keeps coming (bytes for at least 5 of those seconds, the last within
