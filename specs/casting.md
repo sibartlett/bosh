@@ -140,7 +140,7 @@ Contents: [Targets](#targets) · [Finding devices](#finding-devices) ·
   `volume` while what plays isn't that profile's to see). A profile can't cast what it can't see.
 - What's sent to one of the server's own players plays there as its own Play
   would: its pause, seek and place stay that player's, whether pressed there
-  or sent from a remote. (Channels aren't sent to one yet: [Live TV](#live-tv).)
+  or sent from a remote. A browser can also watch a [group channel](#live-tv).
 - The server's own players are listed to profiles of the same account
   only; casting to another account's player is never offered. Casting to a
   player on another profile of the same account switches it to the
@@ -313,6 +313,19 @@ A cast is a playback session like any other
   device's old one ended ends it first ([above](#casting-a-title)).
 
 ## Live TV
+
+A [live group](playback.md#live-tv-groups) uses the synchronized player
+on eligible Apple TVs and Bosh browsers. The TV receives an
+`insertPlayQueueItem` with a private HLS `Content-Location` and
+`Start-Position` relative to the load's origin. Each replacement uses
+a new URL and origin. Read `playbackInfo` position and rate, require
+`readyToPlay` and ignore duration as evidence of readiness or completion.
+The in-memory receiver verifies the binary commands with this timing
+model. Whether physical receivers honor these positions on rolling
+playlists remains a [hand check](hand-checks.md). A TV without usable
+timing cannot establish alignment. TV sound stays on the device.
+
+The following rules describe a cast to one device.
 
 - Casting a channel starts a viewer of the caller's, by Live TV's rules
   ([live.md](live.md#tuning)): it joins a tuner or takes a free connection,

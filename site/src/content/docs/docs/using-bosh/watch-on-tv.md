@@ -61,8 +61,8 @@ To play your next movie on your phone, choose **This browser** under
 ## Play on several devices in sync
 
 Open Bosh in each browser on the same account and profile. Leave the
-tabs open. You can play a movie or episode on up to 10 devices together.
-Live channels and offline downloads play separately.
+tabs open. You can play a movie, episode or [live channel](/docs/using-bosh/live-tv/#watch-together)
+on up to 10 devices together. Offline downloads play on their own.
 
 On servers with synchronized AirPlay playback, compatible Apple TVs
 appear in the same checklist. If a TV needs to pair, cast to it on its
@@ -71,7 +71,8 @@ own first. Use the TV’s controls for its sound.
 1. Open **Casting and remote control → Select multiple**.
 2. Choose at least two devices. Include **This browser** to play here too.
    Choose **Use 2 devices** for one session. The number follows your selection.
-3. Open the movie or episode and choose **Play** or **Resume**. If a
+3. Choose **Play** or **Resume** on a movie or episode, or choose
+   **Watch** in the live guide. If a
    browser asks you to start playback or turn on sound, do that there.
 4. In **Casting and remote control → Now playing**, check the device
    count. **Waiting** or **Catching up** changes to **In sync** when
@@ -83,7 +84,7 @@ time. **In sync** compares playback positions. A TV or speaker can
 still delay the sound.
 
 Pause, resume, skip or stop in Bosh to control the whole group.
-The players share one queue. Each browser keeps its own volume, quality,
+For movies and episodes, the players share one queue. Each browser keeps its own volume, quality,
 audio and subtitles. If several players need the same video conversion,
 Bosh converts the video once. A different quality, audio track or
 subtitles drawn into the picture can require another conversion.
@@ -95,7 +96,7 @@ To change who’s watching or mute one player, choose
 **Apply changes**. To join from an open player, choose **Watch on
 another device** and then **Join** beside the group name.
 
-If the group is paused, a browser already playing another title waits
+For a paused movie or episode, a browser already playing another title waits
 for you to resume before switching. If it’s showing a live channel,
 stop the channel first or add the browser once the group resumes.
 
