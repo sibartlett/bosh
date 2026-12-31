@@ -1215,6 +1215,11 @@ Against the Synology unless the results say otherwise.
   from another home account. Stop the group from the small player,
   then try a single-device cast. Check the live label and holds on a
   stream with widely spaced keyframes.
+- With two Apple TVs on a live channel, record each TV's offset from
+  the shared clock and its status for 30 minutes. Check **In sync**
+  after three seconds of fresh readings at normal speed within 20 ms
+  of each other and 100 ms of the clock. If either goes beyond 100 ms,
+  check that the pair loses that status and record the correction.
 - For an authorized idle Apple TV, compare the first segment actually
   loaded on each queue replacement with the requested start and reported
   position. Check readiness, pause and rate changes on the rolling HLS

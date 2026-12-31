@@ -1,8 +1,22 @@
 # Live TV drift on two Apple TVs, December 31, 2026
 
-- **Build** Local debug build of `d717ed3d5` on `fix/live-pair-drift`, before the rebase and status fix.
-- **Setup** Apple silicon Mac, one silent synthetic live channel with one-second keyframes, two paired Apple TVs over AirPlay. The run did not record tvOS versions.
-- **Hand check** [CLI-36](../specs/hand-checks.md), live startup and continuous playback only.
+- **Commit** `d717ed3d5` on `fix/live-pair-drift`, before the rebase and status fix
+- **Installed as** Local debug build with timing instrumentation
+- **Machine** Apple silicon Mac, macOS 27.2.1, M1 Max, 32 GB
+- **Media** One silent synthetic live channel with one-second keyframes, no library or share
+- **Clients** Two paired Apple TVs over AirPlay. The run did not record tvOS versions.
+
+| [CLI-36](../specs/hand-checks.md) · Synchronized playback in several rooms | Result | Notes |
+| --- | --- | --- |
+| Live startup | Fail | Both runs exceeded the three-second goal. |
+| Five minutes of playback | Fail | The steady median gap exceeded 5 ms. |
+| Thirty minutes of playback | Pass | Steady playback met all three timing goals. |
+| Pair status and 100 ms clock limit on hardware | Not run | The status fix came later. The TVs stayed inside the clock limit during steady playback. |
+| Display and speaker timing | Not run | The test recorded playheads only. |
+
+The [live pair pull request](https://github.com/sibartlett/bosh/pulls?q=is%3Apr+head%3Afix%2Flive-pair-drift)
+records the remaining startup and hardware checks. Repeat the shorter
+run to check whether the median stays below 5 ms across starts.
 
 ## Measured playback
 
