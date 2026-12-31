@@ -96,7 +96,7 @@ To change who’s watching or mute one player, choose
 **Apply changes**. To join from an open player, choose **Watch on
 another device** and then **Join** beside the group name. For a live
 channel, stop what’s playing here first. Add this browser under
-**Now playing → Devices** on a device in the group.
+**Now playing → Devices** in any Bosh browser using the same profile.
 
 For a paused movie or episode, a browser already playing another title waits
 for you to resume before switching. If it’s showing a live channel,

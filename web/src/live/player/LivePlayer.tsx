@@ -583,7 +583,7 @@ export default function LivePlayer(props: {
   const goTo = (
     to: { id: string; name: string; number?: string | null; logo?: boolean; group?: string | null } | null | undefined,
   ) => {
-    if (!to) return;
+    if (!to || stopped) return;
     setPanel(null);
     if (receiver) return command({ action: "channel", channel: to.id });
     props.onSwitch(to.id, { name: to.name, number: to.number, logo: to.logo, group: to.group });

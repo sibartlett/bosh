@@ -230,7 +230,7 @@ export function LiveRoute({ profile }: { profile: string }) {
     const open = () => {
       if (!opens()) return;
       const group = currentRemote().group;
-      if (group && !search.has("here") && !search.has("on") && watching?.channel !== channel) {
+      if (group && !search.has("here") && !search.has("on") && (watching?.channel !== channel || watching.stopped)) {
         setWaiting(true);
         void import("../remote/startGroup")
           .then(({ startGroup }) =>
@@ -253,6 +253,12 @@ export function LiveRoute({ profile }: { profile: string }) {
         return;
       }
       const on = whereToWatch(channel, search, watching);
+      // Reopening this receiver from the guide also needs a way back
+      // when the server stops it.
+      if (!on && watching?.receiver && watching.channel === channel) {
+        void navigate(location.pathname, { replace: true, state: { synchronized: true } satisfies WatchOpened });
+        return;
+      }
       openLive(channel, opened, on, on !== null ? null : search.has("here") ? "asked" : notSentTo());
     };
     if (!waitsForList(channel, search, watching)) {

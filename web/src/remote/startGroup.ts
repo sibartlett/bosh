@@ -206,5 +206,18 @@ async function launch(
       throw new UncertainStart((error as Error).message);
     }
     throw error;
+  } finally {
+    // A second Watch can take the selection before the first POST
+    // returns. Retire an abandoned live start even then, unless the
+    // new launch is using that same running session.
+    if (
+      play.channel &&
+      created &&
+      round === takingUp() &&
+      !owner.latest() &&
+      currentRemote().group?.session !== created.id &&
+      cancelled(created.id)
+    )
+      await control(client, created.id, { action: "stop" }).catch(() => {});
   }
 }

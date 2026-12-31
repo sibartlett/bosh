@@ -2858,7 +2858,7 @@ test("a refused group Watch offers a way back to the guide without starting here
   expect(sent.some((r) => r.route.endsWith("/watch") || r.route === "POST /api/v1/cast/channel")).toBe(false);
 });
 
-test.each(["full", "mini", "expanded"])(
+test.each(["full", "mini", "expanded", "guide"])(
   "a %s group receiver stays in its session until stopped or unavailable",
   async (size) => {
     const sockets = remoteSockets();
@@ -2919,8 +2919,9 @@ test.each(["full", "mini", "expanded"])(
     if (size !== "full") {
       await userEvent.keyboard("{Escape}");
       await waitFor(() => expect(at.current).toBe("/live"));
-      if (size === "expanded") {
-        await userEvent.click(await screen.findByRole("button", { name: /Open the player.*Match day/i }));
+      if (size === "expanded" || size === "guide") {
+        if (size === "guide") await userEvent.click(await screen.findByRole("link", { name: /^Watch 101 Seven/ }));
+        else await userEvent.click(await screen.findByRole("button", { name: /Open the player.*Match day/i }));
         await waitFor(() => expect(at.current).toBe("/live/watch/ch101"));
         act(() => socket.say({ type: "sync", plan: { ...plan, revision: 2, ticket: null, live: null, mode: "stop" } }));
         await waitFor(() => expect(at.current).toBe("/live"));
@@ -2932,6 +2933,9 @@ test.each(["full", "mini", "expanded"])(
       socket.say({ type: "sync", plan: { ...plan, revision: 2, ticket: null, live: null, mode: "unavailable" } }),
     );
     await screen.findByText("The channel stopped playing here.");
+    act(() => chooseGroup({ once: true, members: ["a", "b"] }));
+    await userEvent.keyboard("{PageUp}{PageDown}");
+    expect(at.current).toBe("/live/watch/ch101");
     const back = screen.getByRole("button", { name: "The guide" });
     expect(document.activeElement).toBe(back);
     await userEvent.click(back);
@@ -2955,12 +2959,16 @@ test("Watch here stays local across channel changes with a saved destination", a
   expect(sent.some((r) => r.route === sessionStart)).toBe(false);
 });
 
-test("leaving during a cold group tune retires only the requested session", async () => {
+test.each([false, true])("leaving a cold tune retires only that session with a second Watch: %s", async (again) => {
   const sockets = remoteSockets();
   const tuning = starting();
+  let attempts = 0;
   const sent = signedIn({
     ...groupDevices,
-    [sessionStart]: tuning.handler,
+    [sessionStart]: async () =>
+      ++attempts === 1
+        ? tuning.handler()
+        : { status: 409, body: { code: "no_connection_free", message: "No connection is free." } },
     [sessionStart + "/late"]: () => ({ status: 204 }),
   });
   start("/live");
@@ -2970,7 +2978,11 @@ test("leaving during a cold group tune retires only the requested session", asyn
   await waitFor(() => expect(sent.some((r) => r.route === sessionStart)).toBe(true));
   act(() => at.navigate("/live"));
   await waitFor(() => expect(at.current).toBe("/live"));
+  if (again) {
+    await userEvent.click(await screen.findByRole("link", { name: "Watch 102 Nine on 2 devices" }));
+    await screen.findByText("No connection is free.");
+  }
   await tuning.answer({ status: 201, body: { id: "late", members: [] } });
   await waitFor(() => expect(sent.find((r) => r.route === sessionStart + "/late")?.body).toEqual({ action: "stop" }));
-  expect(at.current).toBe("/live");
+  expect(at.current).toBe(again ? "/live/watch/ch102" : "/live");
 });
