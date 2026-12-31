@@ -108,6 +108,7 @@ pub(crate) struct Transport<S> {
     ready: bool,
     sought: bool,
     last_good: i64,
+    last_playing_position: i64,
     mismatch: Option<i64>,
     duration: Option<i64>,
     ended: bool,
@@ -142,6 +143,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             ready: false,
             sought: false,
             last_good: 0,
+            last_playing_position: position,
             mismatch: None,
             duration: None,
             ended: false,
@@ -165,12 +167,14 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         self.window = Some((live.first, live.origin_ms));
     }
 
-    fn item_url(&mut self) -> String {
+    fn prepare_item(&mut self, position: i64) -> (String, i64) {
         if let Some((first, origin)) = self.window {
             self.origin = origin;
-            format!("{}g{first}-{}.m3u8", self.url, uuid(&self.session.context))
+            let url = format!("{}g{first}-{}.m3u8", self.url, uuid(&self.session.context));
+            // Zero can select the receiver's own live edge.
+            (url, (position - origin).max(1))
         } else {
-            self.url.clone()
+            (self.url.clone(), position.max(0))
         }
     }
 
@@ -179,8 +183,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         // play a bit of the person's movie as a calibration signal.
         self.session.command(rate(0.995)).await?;
         self.session.command(rate(0.)).await?;
-        let url = self.item_url();
-        self.session.command(insert(&self.item, &url, Some((self.position - self.origin).max(0)))).await?;
+        let (url, start) = self.prepare_item(self.position);
+        self.session.command(insert(&self.item, &url, Some(start))).await?;
         for command in properties(&self.item) {
             self.session.command(command).await?;
         }
@@ -211,8 +215,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
     }
 
     async fn seek(&mut self, position: i64, kind: Start) -> io::Result<()> {
-        let url = self.item_url();
-        let next = self.session.replace_item(&self.item, &url, (position - self.origin).max(0)).await?;
+        let (url, start) = self.prepare_item(position);
+        let next = self.session.replace_item(&self.item, &url, start).await?;
         if self.retired.len() == 8 {
             self.retired.pop_front();
         }
@@ -247,7 +251,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             self.release.kind = Start::Resume;
         }
         let held = self.ready && (self.position - plan.position_ms).abs() <= 250;
-        if !held && self.position != plan.position_ms {
+        // The first millisecond is our request for the live origin.
+        // A revised plan can arrive before the second ready reading.
+        let at_origin =
+            self.window.is_some() && plan.position_ms == self.origin && self.position == self.origin.saturating_add(1);
+        if !held && !at_origin && self.position != plan.position_ms {
             self.seek(plan.position_ms, Start::Seek).await?;
         }
         self.ready = held && plan.mode == SyncMode::Play;
@@ -412,8 +420,41 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         }
         let previous = self.last;
         let stalled = at - self.changed > 1500;
-        let buffering = told.state == Some(State::Buffering);
-        if buffering || !ready || position.is_none() || rate != Some(self.rate) {
+        // A live TV may report an empty buffer while the playhead
+        // advances normally. Keep taking samples in that case. It still
+        // takes two matching intervals below to establish playback.
+        let matched = position.filter(|_| rate == Some(self.rate));
+        let moving = previous.zip(matched).is_some_and(|((t, p), position)| {
+            let dt = at - t;
+            let advance = position - p;
+            (45..=500).contains(&dt)
+                && advance > 40
+                && (advance - dt * i64::from(self.rate) / 1000).abs() <= 18.min(dt / 5)
+        });
+        // A noisy interval proves neither motion nor a stall. Allow
+        // progress briefly after confirmed playback. Even if a slow
+        // reply cleared last, position still holds the last reading.
+        let sample_live = self.window.is_some()
+            && told.ready == Some(true)
+            && self.rate > 0
+            && matched.is_some_and(|p| {
+                if !self.started {
+                    return previous.is_none() || moving;
+                }
+                if moving {
+                    return true;
+                }
+                // After lost replies, compare the whole gap at unchanged
+                // speed. This can restart sampling, never confirm playback.
+                let elapsed = at - self.last_good;
+                let on_time = self.changed <= self.last_good
+                    && (p - self.last_playing_position).abs_diff(elapsed * i64::from(self.rate) / 1000)
+                        <= MAX_ROUND_TRIP as u64;
+                p > self.position && (elapsed <= 1500 || on_time)
+            });
+        let buffering = told.state == Some(State::Buffering) && !sample_live;
+        let ready = ready || sample_live;
+        let Some(position) = matched.filter(|_| !buffering && ready) else {
             if buffering {
                 self.switch = None;
                 self.release.samples.clear();
@@ -446,9 +487,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
                 }));
             }
             return Ok(None);
-        }
+        };
         self.mismatch = None;
-        let Some(position) = position else { return Ok(None) };
         let rate = self.rate;
         self.position = position;
         self.last = Some((at, position));
@@ -472,11 +512,6 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             return Ok(None);
         }
         // An isolated jump to a seek target isn't evidence of playback.
-        let moving = previous.is_some_and(|(t, p)| {
-            let dt = at - t;
-            let advance = position - p;
-            (45..=500).contains(&dt) && advance > 40 && (advance - dt * i64::from(rate) / 1000).abs() <= 18.min(dt / 5)
-        });
         self.moving = if moving { self.moving.saturating_add(1) } else { 0 };
         if let Some(switch) = &mut self.switch {
             let elapsed = at - self.changed;
@@ -524,6 +559,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         self.started = true;
         self.ready = true;
         self.last_good = at;
+        self.last_playing_position = position;
         Ok(Some(Sample { at, position, rate, state: SyncState::Playing, delay: 0 }))
     }
 
@@ -565,6 +601,135 @@ mod tests {
             mode: SyncMode::Play,
             rate_per_mille: 1000,
         }
+    }
+
+    #[tokio::test]
+    async fn only_a_live_start_at_the_origin_needs_a_positive_position() {
+        let (session, _, _) = super::super::tests::session();
+        let mut tv = Transport::new(session, media(0));
+        assert_eq!(tv.prepare_item(0).1, 0);
+        tv.window = Some((20, 40000));
+        let (url, start) = tv.prepare_item(40000);
+        assert!(url.contains("g20-"));
+        assert_eq!(start, 1);
+        assert_eq!(tv.origin, 40000);
+        assert_eq!(tv.prepare_item(45300).1, 5300);
+
+        tv.position = 40001;
+        tv.apply(&SyncPlan { position_ms: 40000, ..plan() }).await.unwrap();
+        assert!(!tv.sought);
+    }
+
+    fn empty_buffer(position: i64) -> Told {
+        Told {
+            state: Some(State::Buffering),
+            ready: Some(true),
+            position_ms: Some(position),
+            rate: Some(1.),
+            ..Told::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn an_empty_live_buffer_needs_motion_to_keep_playing() {
+        let (session, _, _) = super::super::tests::session();
+        let mut tv = Transport::new(session, media(90000));
+        tv.window = Some((0, 0));
+        tv.rate = 1000;
+        let plan = plan();
+        for (at, pos) in [(2000, 90000), (2180, 90180)] {
+            assert!(tv.measure(&plan, empty_buffer(pos), false, at).unwrap().is_none());
+        }
+        let reading = tv.measure(&plan, empty_buffer(90360), false, 2360).unwrap().unwrap();
+        assert_eq!(reading.state, SyncState::Playing);
+        let stopped = tv.measure(&plan, empty_buffer(90360), false, 2540).unwrap().unwrap();
+        assert_eq!(stopped.state, SyncState::Buffering);
+
+        let not_ready = Told { ready: Some(false), ..empty_buffer(90720) };
+        assert_eq!(tv.measure(&plan, not_ready, false, 2720).unwrap().unwrap().state, SyncState::Buffering);
+        tv.window = None;
+        assert_eq!(tv.measure(&plan, empty_buffer(90900), false, 2900).unwrap().unwrap().state, SyncState::Buffering);
+    }
+
+    #[tokio::test]
+    async fn a_noisy_live_interval_does_not_hold_the_group_but_sustained_slow_playback_does() {
+        let (session, _, _) = super::super::tests::session();
+        let mut tv = Transport::new(session, media(90360));
+        tv.window = Some((0, 0));
+        tv.rate = 1000;
+        tv.started = true;
+        tv.last = Some((2360, 90360));
+        tv.last_good = 2360;
+        let plan = plan();
+        // A noisy advance is inconclusive. A creeping player cannot
+        // keep extending the time since the last confirmed playback.
+        for i in 1..=8 {
+            assert!(tv.measure(&plan, empty_buffer(90360 + 155 * i), false, 2360 + 180 * i).unwrap().is_none());
+        }
+        let creeping = tv.measure(&plan, empty_buffer(91755), false, 3980).unwrap().unwrap();
+        assert_eq!(creeping.state, SyncState::Buffering);
+    }
+
+    #[tokio::test]
+    async fn live_progress_across_a_poll_gap_can_restart_sampling_but_not_confirm_playback() {
+        let plan = plan();
+        for advance in [0, 500, 2000] {
+            let (session, _, _) = super::super::tests::session();
+            let mut tv = Transport::new(session, media(90000));
+            tv.window = Some((0, 0));
+            tv.rate = 1000;
+            for i in 0..=2 {
+                let _ = tv.measure(&plan, empty_buffer(90000 + 180 * i), false, 2000 + 180 * i).unwrap();
+            }
+            assert!(tv.started);
+            tv.last = None;
+            tv.moving = 0;
+            let sample = tv.measure(&plan, empty_buffer(90360 + advance), false, 4360).unwrap();
+            if advance != 2000 {
+                assert_eq!(sample.unwrap().state, SyncState::Buffering);
+                continue;
+            }
+            assert!(sample.is_none());
+            assert!(tv.measure(&plan, empty_buffer(92540), false, 4540).unwrap().is_none());
+            let resumed = tv.measure(&plan, empty_buffer(92720), false, 4720).unwrap().unwrap();
+            assert_eq!(resumed.state, SyncState::Playing);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_slow_reply_cannot_hide_a_frozen_live_player() {
+        let (mut session, tell, mut device) = super::super::tests::session();
+        let clock = Arc::new(context::ManualClock::at_unix_secs(1_795_000_000));
+        session.context = Context::new(clock.clone(), Arc::new(context::SeededRandom::new(5)));
+        let mut tv = Transport::new(session, media(90000));
+        tv.window = Some((0, 0));
+        tv.rate = 1000;
+        tv.started = true;
+        tv.last = Some((1820, 90000));
+        tv.last_good = 1820;
+        tv.feedback = 1820;
+        clock.advance(Duration::from_secs(2));
+        let server = async {
+            for delay in [40, 0] {
+                let _ = super::super::tests::next_command(&mut device).await;
+                clock.advance(Duration::from_millis(delay));
+                let mut reply = super::super::tests::info(90., 600., 1.);
+                reply
+                    .get_mut("info")
+                    .unwrap()
+                    .as_dictionary_mut()
+                    .unwrap()
+                    .insert("playbackBufferEmpty".into(), true.into());
+                tell.send(Some(reply)).await.unwrap();
+            }
+        };
+        let client = async {
+            assert!(tv.poll(&plan()).await.unwrap().is_none());
+            assert!(tv.last.is_none());
+            clock.advance(POLL);
+            assert_eq!(tv.poll(&plan()).await.unwrap().unwrap().state, SyncState::Buffering);
+        };
+        tokio::join!(server, client);
     }
 
     #[test]
