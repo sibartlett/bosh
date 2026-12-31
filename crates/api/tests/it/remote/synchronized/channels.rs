@@ -152,6 +152,135 @@ async fn two_live_tvs_share_a_connection_and_start_at_the_same_media_time() {
     assert_eq!(control(&s, "sam", id, json!({"action":"stop"})).await, 204);
 }
 
+async fn live_pair() -> (Server, Receivers, std::sync::mpsc::Sender<()>) {
+    let (s, screens, channel) = rooms().await;
+    let members = [cast::target_id("airplay:tv"), cast::target_id("airplay:den")];
+    let body = json!({"members":members,"channel":channel});
+    let (status, session) = call(&s, "sam", "POST", SESSIONS, Some(body)).await;
+    assert_eq!(status, 201, "{session}");
+    let id = session["id"].as_str().unwrap();
+    let clock = airplay::pause();
+    airplay::advance(&s, 20).await;
+    // Leave room for the experiment before the static playlist ends.
+    assert_eq!(control(&s, "sam", id, json!({"action":"seek","position_ms":8000})).await, 204);
+    airplay::advance(&s, 55).await;
+    (s, screens, clock)
+}
+
+async fn learn_switch_cost(s: &Server, screens: &Receivers) {
+    // First let both receivers measure the time they lose switching speeds.
+    for name in ["tv", "den"] {
+        screens.update(name, |t| {
+            t.delays = [0, 0, 0, 65, 65];
+            t.shift = -120;
+        });
+    }
+    airplay::advance(s, 95).await;
+    for name in ["tv", "den"] {
+        assert!(screens.screen(name).rates.iter().any(|&(_, rate)| rate == 1050));
+    }
+}
+
+async fn set_pair_offsets(s: &Server, screens: &Receivers, offsets: [i64; 2]) {
+    let at = sessions(s, "sam").await[0]["at_ms"].as_i64().unwrap();
+    for (name, gap) in ["tv", "den"].into_iter().zip(offsets) {
+        screens.update(name, |t| {
+            assert_eq!(t.rates.last().unwrap().1, 1000);
+            let &(time, position) = t.positions.last().unwrap();
+            t.shift = t.loads.last().unwrap() + time - at + gap - position;
+        });
+    }
+}
+
+#[tokio::test]
+async fn close_live_tvs_avoid_costly_rate_changes_across_the_clock_tolerance() {
+    let (s, screens, _clock) = live_pair().await;
+    learn_switch_cost(&s, &screens).await;
+    // The pair is only 2 ms apart. One TV has crossed 20 ms from the
+    // clock, but switching speeds would leave it much further behind.
+    set_pair_offsets(&s, &screens, [19, 21]).await;
+    let rates = || ["tv", "den"].map(|name| screens.screen(name).rates);
+    let before = rates();
+    airplay::advance(&s, 40).await;
+    assert_eq!(rates(), before);
+    expect_pair_status(&s, "in_sync").await;
+
+    // Let the readings expire without running either receiver. Returning
+    // at the same offsets still requires three new seconds of evidence.
+    s.clock.advance(Duration::from_millis(2100));
+    expect_pair_status(&s, "waiting").await;
+    airplay::advance(&s, 20).await;
+    expect_pair_status(&s, "catching_up").await;
+    airplay::advance(&s, 25).await;
+    expect_pair_status(&s, "in_sync").await;
+
+    // A real separation clears the shared status before the correction.
+    screens.update("den", |t| t.shift = -80);
+    airplay::advance(&s, 8).await;
+    expect_pair_status(&s, "catching_up").await;
+    assert_eq!(rates(), before);
+    airplay::advance(&s, 12).await;
+    assert_eq!(screens.screen("den").rates[before[1].len()].1, 1050);
+}
+
+#[tokio::test]
+async fn live_pair_respects_the_clock_limit_even_when_the_tvs_stay_close() {
+    let (s, screens, _clock) = live_pair().await;
+    learn_switch_cost(&s, &screens).await;
+    let before = screens.screen("den").rates;
+    set_pair_offsets(&s, &screens, [80, 100]).await;
+    airplay::advance(&s, 40).await;
+    expect_pair_status(&s, "in_sync").await;
+    assert_eq!(screens.screen("den").rates, before);
+
+    // Cross the clock limit while keeping the pair only 1 ms apart.
+    set_pair_offsets(&s, &screens, [100, 101]).await;
+    airplay::advance(&s, 6).await;
+    expect_pair_status(&s, "catching_up").await;
+    assert!(screens.screen("den").rates.len() > before.len());
+}
+
+#[tokio::test]
+async fn a_live_pair_still_corrects_during_the_first_three_seconds_after_a_seek() {
+    let (s, screens, _clock) = live_pair().await;
+    learn_switch_cost(&s, &screens).await;
+    let session = &sessions(&s, "sam").await[0];
+    let id = session["id"].as_str().unwrap();
+    assert_eq!(control(&s, "sam", id, json!({"action":"seek","position_ms":18000})).await, 204);
+    airplay::advance(&s, 15).await;
+    let at = sessions(&s, "sam").await[0]["at_ms"].as_i64().unwrap();
+    let before = screens.screen("den").rates.len();
+    set_pair_offsets(&s, &screens, [19, 21]).await;
+    airplay::advance(&s, 20).await;
+    let (time, speed) = screens.screen("den").rates[before];
+    assert!((at..at + 3000).contains(&time));
+    assert_eq!(speed, 1050);
+}
+
+#[tokio::test]
+async fn a_movie_keeps_both_tvs_on_the_clock() {
+    let (s, screens, _) = rooms().await;
+    let members = [cast::target_id("airplay:tv"), cast::target_id("airplay:den")];
+    let body = json!({"members":members,"work":s.films[0],"start_ms":8000});
+    let (status, session) = call(&s, "sam", "POST", SESSIONS, Some(body)).await;
+    assert_eq!(status, 201, "{session}");
+    let _clock = airplay::pause();
+    airplay::advance(&s, 55).await;
+    learn_switch_cost(&s, &screens).await;
+    let before = screens.screen("den").rates.len();
+    set_pair_offsets(&s, &screens, [19, 21]).await;
+    airplay::advance(&s, 20).await;
+    expect_pair_status(&s, "catching_up").await;
+    assert_eq!(screens.screen("den").rates[before].1, 1050);
+}
+
+async fn expect_pair_status(s: &Server, expected: &str) {
+    let list = sessions(s, "sam").await;
+    for i in 0..2 {
+        assert_eq!(list[0]["members"][i]["status"], expected, "{list}");
+    }
+}
+
 #[tokio::test]
 async fn browsers_require_live_support_and_get_separate_private_streams() {
     let (s, _, channel) = rooms().await;

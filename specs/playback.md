@@ -1569,11 +1569,18 @@ independent fallback starts for a channel.
 The group clock measures media time in the shared output. It starts
 six seconds behind the end of the completed segments, once that
 much media exists. Readiness, the scheduled release, the hold on a
-stall, the 20 ms spread goal and the evidence required for **In sync**
-are the same as for a title. [AirPlay](casting.md#live-tv) checks
-playhead motion before treating an empty live buffer as a stall.
-A live browser aims to close small gaps in
-half a second, still within 5% of normal speed. Leave 1 ms for rounding
+stall and the 20 ms spread goal are the same as for a title.
+
+When exactly two Apple TVs play a live channel, show **In sync** if
+their reported positions stay within 20 ms of each other for three
+seconds. Both must keep reporting at normal speed and stay within
+100 ms of the shared clock. Compare fresh readings at a common instant.
+Restart the three seconds when a reading expires, either player
+changes speed, or someone pauses or seeks. This comparison never moves the shared clock.
+
+[AirPlay](casting.md#live-tv) checks playhead motion before treating
+an empty live buffer as a stall. A live browser aims to close small
+gaps in half a second, still within 5% of normal speed. Leave 1 ms for rounding
 by correcting outside 9 ms. At normal speed, take extra readings every
 150 ms for the first two seconds after release. Report every 100 ms
 during correction. The clock never estimates speaker or broadcast delay.
@@ -1736,7 +1743,10 @@ it or **Edit** to rename it, change its devices or delete it.
   large or common error toward the clock itself. For small opposing
   errors, prefer the player that loses less time changing speed. Skip
   a change that would cost more than the gap when the room is already
-  within 20 ms. This never makes a player count as in sync.
+  within 20 ms. After three seconds of play on a pair of live TVs,
+  keep skipping such a change even if a TV moves more than 20 ms from
+  the clock, provided both have fresh readings at normal speed within
+  100 ms of the clock. Skipping a correction alone cannot establish sync.
 - A browser measures motion after play, resume, seeking and changes of
   speed. It uses three consistent readings at one speed. It keeps the
   last five delays of each kind for up to 30 minutes in the same tab,
@@ -1770,10 +1780,11 @@ order sets the duration and file for the group from its actual copy.
 If that changes the resume point, the players prepare again. A late
 player catches up on its own until it reports playback. The server
 accepts position readings up to two seconds old and allows a clock
-estimate up to 100 ms ahead. It requires fresh readings at normal
-speed within 10 ms of the clock on every device throughout three
-seconds before reporting the group in sync. A silent player
-leaves after 90 seconds. Closing the socket or switching profiles
+estimate up to 100 ms ahead. It reports the group in sync after
+three seconds of fresh readings at normal speed within 10 ms of the
+clock on every device. [Two Apple TVs playing a live channel](#live-tv-groups)
+can also establish sync with each other. A silent player leaves after
+90 seconds. Closing the socket or switching profiles
 ends that membership. The [attachment](api.md#attaching-to-a-running-browser)
 allows a brief socket interruption on the original browser. Rejoining
 after membership ends requires an explicit choice.
@@ -2032,8 +2043,9 @@ choices.
   for a new position on the same timeline.
 - Aim for **20 ms** between the earliest and latest reported positions
   at the same instant. Show **In sync** only after three seconds of
-  fresh readings from every player within 10 ms of the shared clock
-  at normal speed. Show **Catching up** while correcting and
+  fresh readings at normal speed. Each player must stay within 10 ms
+  of the shared clock unless [two live TVs](#live-tv-groups) qualify
+  by their relative positions. Show **Catching up** while correcting and
   **Waiting** when a member stops reporting. A missing reading can't
   establish sync. A lost player can rejoin at the current place.
   This measures player positions. Sound processing in a TV, receiver or
