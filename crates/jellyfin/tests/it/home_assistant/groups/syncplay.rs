@@ -122,13 +122,17 @@ impl Room {
         self.post("Pause", json!({}), 409).await;
         self.post("Ready", self.sample(&queue, 66_000, true), 409).await;
         self.s.clock.advance(Duration::from_millis(300));
-        self.post("Ready", self.sample(&queue, 66_300, false), 204).await;
-        let release = command(&mut self.socket, "Unpause").await;
-        assert_eq!(release["PositionTicks"], 663_000_000);
-        self.s.clock.advance(Duration::from_millis(1000));
-        assert_eq!(release["When"], self.sample(&queue, 0, false)["When"]);
-        self.post("Ready", self.sample(&queue, 66_300, true), 204).await;
+        self.confirm_start(&queue, 66_300, 1000).await;
         (queue, play)
+    }
+
+    async fn confirm_start(&mut self, queue: &Value, position: i64, notice_ms: u64) {
+        self.post("Ready", self.sample(queue, position, false), 204).await;
+        let release = command(&mut self.socket, "Unpause").await;
+        assert_eq!(release["PositionTicks"], position * TICKS_PER_MS);
+        self.s.clock.advance(Duration::from_millis(notice_ms));
+        assert_eq!(release["When"], self.sample(queue, 0, false)["When"]);
+        self.post("Ready", self.sample(queue, position, true), 204).await;
     }
 }
 
@@ -472,8 +476,9 @@ impl Room {
 }
 
 #[tokio::test]
-async fn chrome_web_gets_a_decoder_lead_after_a_hold_but_not_on_first_load() {
-    // Exercise both the minimum 500 ms notice and a start with room to spare.
+async fn chrome_web_gets_longer_to_load_and_a_decoder_lead_only_after_a_hold() {
+    // A 750 ms load leaves exactly 500 ms of notice. At 600 ms there
+    // is room to advance the release, but only a hold should do that.
     for (device, prepare, load, lead) in
         [("Chrome", 1250, 750, 35), ("Chrome", 1250, 600, 35), ("Chrome Android", 1000, 300, 0)]
     {
@@ -497,12 +502,7 @@ async fn chrome_web_gets_a_decoder_lead_after_a_hold_but_not_on_first_load() {
         assert_eq!(queue["StartPositionTicks"], position * TICKS_PER_MS);
         r.load().await;
         r.s.clock.advance(Duration::from_millis(load));
-        r.post("Ready", r.sample(&queue, position, false), 204).await;
-        let first = command(&mut r.socket, "Unpause").await;
-        assert_eq!(first["PositionTicks"], position * TICKS_PER_MS);
-        r.s.clock.advance(Duration::from_millis(prepare as u64 - load));
-        assert_eq!(first["When"], r.sample(&queue, 0, false)["When"]);
-        r.post("Ready", r.sample(&queue, position, true), 204).await;
+        r.confirm_start(&queue, position, prepare as u64 - load).await;
         r.s.clock.advance(Duration::from_millis(100));
         r.post("Buffering", r.sample(&queue, position + 100, false), 204).await;
         command(&mut r.socket, "Seek").await;

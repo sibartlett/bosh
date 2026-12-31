@@ -30,8 +30,8 @@ fn player(c: &Connection) -> Who {
     Who { profile: c.who.profile, device: c.device }
 }
 
-// Leave the original one-second target in place when the extra preparation
-// would put the first frame at the end of the title.
+// Skip the extra preparation if it would put the first frame at the
+// end of the title.
 fn join_position(position: i64, duration: Option<i64>, extra_ms: u8) -> i64 {
     let start = position.saturating_add(1000);
     let extended = start.saturating_add(i64::from(extra_ms));

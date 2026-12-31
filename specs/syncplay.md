@@ -142,7 +142,7 @@ occurrence. A stopped report alone never skips a title.
   1.25 seconds so it can load and still have 500 ms of notice without
   another seek. Keep one second if the extra time would reach the end
   of the title. Cap the position at the end. This changes only the
-  first target. Release when the source reaches the measured position.
+  first target.
   Ready and Buffering report the app's **measured** `When`,
   `PositionTicks` and `IsPlaying`. Require the exact `PlaylistItemId`.
   Reject stale or future samples using the [clock limits](playback.md#playing-devices)
