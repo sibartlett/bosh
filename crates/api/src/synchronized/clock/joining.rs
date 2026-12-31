@@ -167,6 +167,7 @@ impl Group {
         member: Membership,
         ticket: Uuid,
         now: i64,
+        start: i64,
     ) {
         let (plans, receive) = watch::channel(None);
         let who = Who { profile: caller.who.profile, device: caller.device };
@@ -183,7 +184,7 @@ impl Group {
             confirm_by: None,
             admitted: false,
         });
-        p.instruct(SyncMode::Prepare, self.position(now + 1000), now, now);
+        p.instruct(SyncMode::Prepare, start, now, now);
         self.players.push(p);
         self.epoch += 1;
     }

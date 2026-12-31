@@ -144,6 +144,7 @@ async fn home_assistant_and_two_independent_joiners_share_the_clock() {
         who: targets::Who { account, profile },
         sign_in,
         device: Uuid::from_u128(555),
+        extra_prepare_ms: 0,
         resume_ms: 0,
         changed,
     };
@@ -472,7 +473,10 @@ impl Room {
 
 #[tokio::test]
 async fn chrome_web_gets_a_decoder_lead_after_a_hold_but_not_on_first_load() {
-    for (device, lead) in [("Chrome", 35), ("Chrome Android", 0)] {
+    // Exercise both the minimum 500 ms notice and a start with room to spare.
+    for (device, prepare, load, lead) in
+        [("Chrome", 1250, 750, 35), ("Chrome", 1250, 600, 35), ("Chrome Android", 1000, 300, 0)]
+    {
         let mut r = Room::new().await;
         // Keep the device id the fixture sends on every subsequent request.
         let auth = HOME_ASSISTANT
@@ -488,12 +492,22 @@ async fn chrome_web_gets_a_decoder_lead_after_a_hold_but_not_on_first_load() {
         assert_eq!(response.status(), 200);
         r.token = json(response).await["AccessToken"].as_str().unwrap().to_owned();
         r.socket = socket(&r.s, &r.token).await;
-        let (queue, _) = r.start().await;
+        let queue = r.join().await;
+        let position = 65_000 + prepare;
+        assert_eq!(queue["StartPositionTicks"], position * TICKS_PER_MS);
+        r.load().await;
+        r.s.clock.advance(Duration::from_millis(load));
+        r.post("Ready", r.sample(&queue, position, false), 204).await;
+        let first = command(&mut r.socket, "Unpause").await;
+        assert_eq!(first["PositionTicks"], position * TICKS_PER_MS);
+        r.s.clock.advance(Duration::from_millis(prepare as u64 - load));
+        assert_eq!(first["When"], r.sample(&queue, 0, false)["When"]);
+        r.post("Ready", r.sample(&queue, position, true), 204).await;
         r.s.clock.advance(Duration::from_millis(100));
-        r.post("Buffering", r.sample(&queue, 66_400, false), 204).await;
+        r.post("Buffering", r.sample(&queue, position + 100, false), 204).await;
         command(&mut r.socket, "Seek").await;
         r.ready_peers().await;
-        r.post("Ready", r.sample(&queue, 66_400, false), 204).await;
+        r.post("Ready", r.sample(&queue, position + 100, false), 204).await;
         let release = command(&mut r.socket, "Unpause").await;
         let anchor = r.a.plan("play").await;
         let now = context::ms(r.s.clock.elapsed());

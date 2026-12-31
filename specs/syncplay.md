@@ -137,7 +137,12 @@ occurrence. A stopped report alone never skips a title.
   after the `SetIgnoreWait` response. Use the group's current place
   for the stream even if the app projects past the end. Let it load
   once, then use `Seek` to align it. Reject loads for old entries.
-- Set `StartPositionTicks` to the projected place at a future start.
+- Set `StartPositionTicks` to the projected place one second ahead on
+  join. Jellyfin Web 12.4 with the exact device name `Chrome` gets
+  1.25 seconds so it can load and still have 500 ms of notice without
+  another seek. Keep one second if the extra time would reach the end
+  of the title. Cap the position at the end. This changes only the
+  first target. Release when the source reaches the measured position.
   Ready and Buffering report the app's **measured** `When`,
   `PositionTicks` and `IsPlaying`. Require the exact `PlaylistItemId`.
   Reject stale or future samples using the [clock limits](playback.md#playing-devices)

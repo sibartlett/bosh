@@ -13,6 +13,8 @@ pub struct Connection {
     pub who: Who,
     pub sign_in: Uuid,
     pub device: Uuid,
+    /// Extra time to load the first frame before a running play reaches it.
+    pub extra_prepare_ms: u8,
     /// Measured decoder delay for a known application resuming a held frame.
     pub resume_ms: u8,
     pub changed: watch::Sender<()>,

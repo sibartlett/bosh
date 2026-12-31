@@ -18,6 +18,7 @@ async fn caller(s: &Server, device: u128, name: &str, viewer: Viewer) -> (Connec
             who: targets::Who { account: viewer.account, profile: viewer.profile },
             sign_in,
             device: Uuid::from_u128(device),
+            extra_prepare_ms: 0,
             resume_ms: 0,
             changed,
         },
@@ -58,8 +59,12 @@ async fn play_here(s: &Server, mut socket: Socket) -> (Socket, Value) {
 }
 
 async fn sample(socket: &mut Socket, at: i64) {
+    sample_position(socket, at, 90000 + at).await;
+}
+
+async fn sample_position(socket: &mut Socket, at: i64, position: i64) {
     let mut query = next_of(socket, "sample").await;
-    query["position_ms"] = json!(90000 + at);
+    query["position_ms"] = json!(position);
     query["at_ms"] = json!(at);
     say(socket, query).await;
 }
@@ -98,6 +103,23 @@ async fn attach(s: &Server, socket: &mut Socket, c: &Connection) -> (Membership,
 }
 
 #[tokio::test]
+async fn extra_preparation_does_not_move_the_first_frame_to_the_end() {
+    // The source is 600 seconds long. Keep the normal one-second
+    // projection if the extra time would skip its last frames.
+    for (position, expected) in [(598_749, 599_999), (598_750, 599_750), (599_100, 600_000)] {
+        let s = setup().await;
+        let (mut socket, _) = ordinary(&s).await;
+        let (mut c, _rx) = caller(&s, 21, "sam-too", SAM).await;
+        c.extra_prepare_ms = 250;
+        let api = s.api.joining();
+        let offer = api.list(&c).await.unwrap().remove(0);
+        let (joined, ()) = tokio::join!(api.join(&c, offer.id), sample_position(&mut socket, 0, position));
+        let current = api.current(&c, joined.unwrap()).await.unwrap();
+        assert_eq!(current.plan.position_ms, expected);
+    }
+}
+
+#[tokio::test]
 async fn concurrent_joins_share_one_queue_and_return_the_active_stream() {
     let s = setup().await;
     let (mut socket, play) = ordinary(&s).await;
@@ -106,7 +128,8 @@ async fn concurrent_joins_share_one_queue_and_return_the_active_stream() {
     let before = up_next(&s, old).await;
     let api = s.api.joining();
     let (a, _a) = caller(&s, 21, "sam-too", SAM).await;
-    let (b, _b) = caller(&s, 22, "sam-too", SAM).await;
+    let (mut b, _b) = caller(&s, 22, "sam-too", SAM).await;
+    b.extra_prepare_ms = 250;
     let (child, _child) = caller(&s, 23, "child", SAMS_CHILD).await;
     assert!(api.list(&child).await.unwrap().is_empty());
     let mut own = a.clone();
@@ -128,7 +151,9 @@ async fn concurrent_joins_share_one_queue_and_return_the_active_stream() {
     let p = api.current(&a, one).await.unwrap();
     assert_eq!(p.plan.mode, SyncMode::Prepare);
     assert_eq!(p.plan.position_ms, 91000);
-    assert_eq!(p.plan.session, api.current(&b, two).await.unwrap().plan.session);
+    let second = api.current(&b, two).await.unwrap();
+    assert_eq!(second.plan.position_ms, 91250);
+    assert_eq!(p.plan.session, second.plan.session);
     let list = sessions(&s, "sam").await;
     assert_eq!(list.as_array().unwrap().len(), 1);
     assert_eq!(list[0]["members"].as_array().unwrap().len(), 3);

@@ -30,6 +30,17 @@ fn player(c: &Connection) -> Who {
     Who { profile: c.who.profile, device: c.device }
 }
 
+// Leave the original one-second target in place when the extra preparation
+// would put the first frame at the end of the title.
+fn join_position(position: i64, duration: Option<i64>, extra_ms: u8) -> i64 {
+    let start = position.saturating_add(1000);
+    let extended = start.saturating_add(i64::from(extra_ms));
+    match duration {
+        Some(end) if extended >= end => start.min(end),
+        _ => extended,
+    }
+}
+
 struct Access {
     rights: catalog::Access,
     streams: usize,
@@ -324,8 +335,9 @@ impl Joining for Coordinator {
                     return Err(Error::Changed);
                 }
                 let id = state.context.new_id();
+                let start = join_position(position, Some(source.duration), c.extra_prepare_ms);
                 let adopt = || {
-                    let (ticket, original) = reserve(id, position.saturating_add(1000), Some((source, position)))?;
+                    let (ticket, original) = reserve(id, start, Some((source, position)))?;
                     Some((ticket, original?))
                 };
                 let (receiver, ticket, original, attachment) = match source_link {
@@ -350,7 +362,7 @@ impl Joining for Coordinator {
                 let mut g = Group::new(id, c.who.account, source.who, work, Some(source.duration), position, at);
                 g.offer = offer;
                 g.adopt(source, target, receiver, original, attachment);
-                g.catch_up(c, m, ticket, at);
+                g.catch_up(c, m, ticket, at, start);
                 groups.insert(id, g);
                 run(&state, id);
                 tick(&mut groups, playback, id, at);
@@ -359,8 +371,9 @@ impl Joining for Coordinator {
                     .values_mut()
                     .find(|g| g.offer == offer && rights.group(c, g) && g.advancing(playback, at))
                     .ok_or(Error::Changed)?;
-                let (ticket, _) = reserve(g.id, g.position(at + 1000), None).ok_or(Error::Changed)?;
-                g.catch_up(c, m, ticket, at);
+                let start = join_position(g.position(at), g.duration, c.extra_prepare_ms);
+                let (ticket, _) = reserve(g.id, start, None).ok_or(Error::Changed)?;
+                g.catch_up(c, m, ticket, at, start);
                 g.membership(playback);
                 g.tick(playback, at);
             }

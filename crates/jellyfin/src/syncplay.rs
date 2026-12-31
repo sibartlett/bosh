@@ -118,14 +118,16 @@ fn connection(j: &Jellyfin, token: &TokenViewer) -> (Connection, watch::Receiver
     let (changed, receive) = watch::channel(());
     let who = targets::Who { account: token.account, profile: token.profile };
     let device = j.inner.keys.device(token.id, &token.device_id);
-    // In Web 12.4 on Chrome, Ready precedes sustained motion by about
-    // 40 ms after a hold. First loads vary too much for this adjustment.
-    let resume_ms = if token.app == "Jellyfin Web" && token.version.starts_with("12.4.") && token.device == "Chrome" {
-        35
-    } else {
-        0
-    };
-    (Connection { who, sign_in: token.id, device, changed, resume_ms }, receive)
+    // Web 12.4 on Chrome can spend over 500 ms loading the first frame.
+    // Give it time to load without a second seek. Only a held frame has
+    // a repeatable decoder delay worth advancing the release for.
+    let (extra_prepare_ms, resume_ms) =
+        if token.app == "Jellyfin Web" && token.version.starts_with("12.4.") && token.device == "Chrome" {
+            (250, 35)
+        } else {
+            (0, 0)
+        };
+    (Connection { who, sign_in: token.id, device, changed, extra_prepare_ms, resume_ms }, receive)
 }
 
 impl Players {
