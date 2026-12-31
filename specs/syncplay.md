@@ -161,7 +161,8 @@ occurrence. A stopped report alone never skips a title.
   Ready within 100 ms of it. On resume, reuse confirmed readiness
   for the same paused stream and place if nothing has buffered,
   moved or changed since. Otherwise request it with `Seek` again.
-  Never let a late Ready undo a pause. For Jellyfin Web 12.4 on Chrome,
+  Never let a late Ready undo a pause. For Jellyfin Web 12.4
+  reporting the exact device name `Chrome`,
   send the confirmed player a release time 35 ms before the common start
   after a hold. Allow at least 500 ms of notice for that player too.
   This accounts for motion starting after Ready. First loads and local

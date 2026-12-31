@@ -472,33 +472,35 @@ impl Room {
 
 #[tokio::test]
 async fn chrome_web_gets_a_decoder_lead_after_a_hold_but_not_on_first_load() {
-    let mut r = Room::new().await;
-    // Keep the device id the fixture sends on every subsequent request.
-    let auth = HOME_ASSISTANT
-        .replace("Home Assistant", "Jellyfin Web")
-        .replace("'Home'", "Chrome")
-        .replace("2026.11.4", "12.4.0");
-    let request = Request::post("/Users/AuthenticateByName")
-        .header("authorization", auth)
-        .header("content-type", "application/json")
-        .body(Body::from(json!({"Username":"sam","Pw":PASSWORD}).to_string()))
-        .unwrap();
-    let response = r.s.router.clone().oneshot(request).await.unwrap();
-    assert_eq!(response.status(), 200);
-    r.token = json(response).await["AccessToken"].as_str().unwrap().to_owned();
-    r.socket = socket(&r.s, &r.token).await;
-    let (queue, _) = r.start().await;
-    r.s.clock.advance(Duration::from_millis(100));
-    r.post("Buffering", r.sample(&queue, 66_400, false), 204).await;
-    command(&mut r.socket, "Seek").await;
-    r.ready_peers().await;
-    r.post("Ready", r.sample(&queue, 66_400, false), 204).await;
-    let release = command(&mut r.socket, "Unpause").await;
-    let anchor = r.a.plan("play").await;
-    let now = context::ms(r.s.clock.elapsed());
-    assert_eq!(anchor["at_ms"], now + 535);
-    r.s.clock.advance(Duration::from_millis(500));
-    assert_eq!(release["When"], r.sample(&queue, 0, false)["When"]);
+    for (device, lead) in [("Chrome", 35), ("Chrome Android", 0)] {
+        let mut r = Room::new().await;
+        // Keep the device id the fixture sends on every subsequent request.
+        let auth = HOME_ASSISTANT
+            .replace("Home Assistant", "Jellyfin Web")
+            .replace("'Home'", device)
+            .replace("2026.11.4", "12.4.0");
+        let request = Request::post("/Users/AuthenticateByName")
+            .header("authorization", auth)
+            .header("content-type", "application/json")
+            .body(Body::from(json!({"Username":"sam","Pw":PASSWORD}).to_string()))
+            .unwrap();
+        let response = r.s.router.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 200);
+        r.token = json(response).await["AccessToken"].as_str().unwrap().to_owned();
+        r.socket = socket(&r.s, &r.token).await;
+        let (queue, _) = r.start().await;
+        r.s.clock.advance(Duration::from_millis(100));
+        r.post("Buffering", r.sample(&queue, 66_400, false), 204).await;
+        command(&mut r.socket, "Seek").await;
+        r.ready_peers().await;
+        r.post("Ready", r.sample(&queue, 66_400, false), 204).await;
+        let release = command(&mut r.socket, "Unpause").await;
+        let anchor = r.a.plan("play").await;
+        let now = context::ms(r.s.clock.elapsed());
+        assert_eq!(anchor["at_ms"], now + 500 + lead);
+        r.s.clock.advance(Duration::from_millis(500));
+        assert_eq!(release["When"], r.sample(&queue, 0, false)["When"]);
+    }
 }
 
 #[tokio::test]
