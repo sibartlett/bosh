@@ -325,8 +325,10 @@ readiness or completion. A TV can report an empty live buffer while
 playing. Accept motion only after two consecutive intervals agree
 with the requested speed. After playback starts, an advancing but
 inconsistent reading with an empty buffer can wait up to 1.5 seconds
-from the last confirmed motion. A stationary playhead still signals a
-stall, even if the previous reply was too slow to measure speed.
+from the last confirmed motion. After missing replies at unchanged
+speed, an advance consistent with the full gap can restart sampling.
+It still takes two matching intervals to confirm playback. A stationary
+playhead still signals a stall, even after a slow reply.
 The in-memory receiver verifies the binary commands with this timing
 model. In a [five-minute check](../bench-results/2026-12-31-live-airplay.md),
 both TVs loaded the first segment. Starts later in a rolling playlist

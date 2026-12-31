@@ -108,6 +108,7 @@ pub(crate) struct Transport<S> {
     ready: bool,
     sought: bool,
     last_good: i64,
+    last_playing_position: i64,
     mismatch: Option<i64>,
     duration: Option<i64>,
     ended: bool,
@@ -142,6 +143,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             ready: false,
             sought: false,
             last_good: 0,
+            last_playing_position: position,
             mismatch: None,
             duration: None,
             ended: false,
@@ -436,9 +438,19 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             && told.ready == Some(true)
             && self.rate > 0
             && matched.is_some_and(|p| {
-                moving
-                    || (!self.started && previous.is_none())
-                    || (self.started && p > self.position && at - self.last_good <= 1500)
+                if !self.started {
+                    return previous.is_none() || moving;
+                }
+                if moving {
+                    return true;
+                }
+                // After lost replies, compare the whole gap at unchanged
+                // speed. This can restart sampling, never confirm playback.
+                let elapsed = at - self.last_good;
+                let on_time = self.changed <= self.last_good
+                    && (p - self.last_playing_position).abs_diff(elapsed * i64::from(self.rate) / 1000)
+                        <= MAX_ROUND_TRIP as u64;
+                p > self.position && (elapsed <= 1500 || on_time)
             });
         let buffering = told.state == Some(State::Buffering) && !sample_live;
         let ready = ready || sample_live;
@@ -547,6 +559,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         self.started = true;
         self.ready = true;
         self.last_good = at;
+        self.last_playing_position = position;
         Ok(Some(Sample { at, position, rate, state: SyncState::Playing, delay: 0 }))
     }
 
@@ -655,6 +668,32 @@ mod tests {
         }
         let creeping = tv.measure(&plan, empty_buffer(91755), false, 3980).unwrap().unwrap();
         assert_eq!(creeping.state, SyncState::Buffering);
+    }
+
+    #[tokio::test]
+    async fn live_progress_across_a_poll_gap_can_restart_sampling_but_not_confirm_playback() {
+        let plan = plan();
+        for advance in [0, 500, 2000] {
+            let (session, _, _) = super::super::tests::session();
+            let mut tv = Transport::new(session, media(90000));
+            tv.window = Some((0, 0));
+            tv.rate = 1000;
+            for i in 0..=2 {
+                let _ = tv.measure(&plan, empty_buffer(90000 + 180 * i), false, 2000 + 180 * i).unwrap();
+            }
+            assert!(tv.started);
+            tv.last = None;
+            tv.moving = 0;
+            let sample = tv.measure(&plan, empty_buffer(90360 + advance), false, 4360).unwrap();
+            if advance != 2000 {
+                assert_eq!(sample.unwrap().state, SyncState::Buffering);
+                continue;
+            }
+            assert!(sample.is_none());
+            assert!(tv.measure(&plan, empty_buffer(92540), false, 4540).unwrap().is_none());
+            let resumed = tv.measure(&plan, empty_buffer(92720), false, 4720).unwrap().unwrap();
+            assert_eq!(resumed.state, SyncState::Playing);
+        }
     }
 
     #[tokio::test]
