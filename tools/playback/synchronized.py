@@ -59,15 +59,16 @@ def summarize(samples, seconds, target=None):
         ):
             start = previous = None
             continue
-        if (
-            previous is None
-            or elapsed - previous[0] > 0.2
-            or any(x[1] <= old[1] for x, old in zip(row, previous[1]))
+        if previous is None or any(
+            not 0 < x[0] - old[0] <= 200 or x[1] <= old[1]
+            for x, old in zip(row, previous)
         ):
-            start = elapsed
-        previous = elapsed, row
-        if recovered is None and elapsed - start >= 1:
-            recovered = round(start, 3)
+            start = elapsed, row
+        previous = row
+        if recovered is None and all(
+            x[0] - first[0] >= 1000 for x, first in zip(row, start[1])
+        ):
+            recovered = round(start[0], 3)
     out = {
         "samples": len(gaps),
         "total": len(samples),
