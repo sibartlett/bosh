@@ -57,12 +57,14 @@ jobs:
       - if: runner.os == 'Windows'
         shell: pwsh
         run: New-Item -ItemType Directory -Force -Path $env:TMP
-      - run: cargo clippy --locked -p db --all-targets --features test-util -- -D warnings
-      - run: cargo clippy --locked -p db -- -D warnings
-      - name: Says whether it passed
-        run: cargo test --locked -p db --test it
-      - name: Build
+      - name: Build as now
         run: cargo test --locked -p schedulesdirect --test it --no-run
+      - name: Build with the library loaded on first use
+        shell: bash
+        run: |
+          flags="-Clink-arg=/DELAYLOAD:crypt32.dll -Clink-arg=delayimp.lib"
+          export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="$flags" CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS="$flags"
+          CARGO_TARGET_DIR="$CARGO_TARGET_DIR-after" cargo test --locked -p schedulesdirect --test it --no-run
       - name: Compare
         shell: pwsh
         run: ./trial.ps1

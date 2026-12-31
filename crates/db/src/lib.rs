@@ -16,8 +16,6 @@
 //! migrations would change ([`Db::copy_to`], the before-upgrade backup),
 //! then calls [`Db::migrate`].
 
-#![cfg_attr(not(all(windows, feature = "test-util")), forbid(unsafe_code))]
-
 mod library;
 
 use std::path::{Path, PathBuf};

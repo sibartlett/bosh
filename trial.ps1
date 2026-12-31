@@ -1,7 +1,20 @@
-$exe = (Get-ChildItem "$env:CARGO_TARGET_DIR\debug\deps\it-*.exe" | Where-Object { (& $_.FullName --list --ignored) -match "trial_ends" } | Select-Object -First 1).FullName
-Write-Host $exe
-$arg = @("--exact", "--ignored", "schedulesdirect::trial_ends_while_threads_allocate")
-function Measure-Ends([string]$name, [int]$runs) {
+$ErrorActionPreference = "Stop"
+$test = "schedulesdirect::trial_ends_while_threads_allocate"
+function Find-Exe([string]$dir) {
+  $exe = (Get-ChildItem "$dir\debug\deps\it-*.exe" | Where-Object { (& $_.FullName --list --ignored) -match "trial_ends" } | Select-Object -First 1).FullName
+  if (-not $exe) { throw "no trial program in $dir" }
+  $exe
+}
+$before = Find-Exe $env:CARGO_TARGET_DIR
+$after = Find-Exe "$env:CARGO_TARGET_DIR-after"
+$arg = @("--exact", "--ignored", $test)
+function Show-Modules([string]$name, [string]$exe) {
+  $p = Start-Process $exe -ArgumentList $arg -PassThru -WindowStyle Hidden
+  $seen = @()
+  while (-not $p.HasExited) { try { $p.Refresh(); $seen += $p.Modules.ModuleName } catch {} }
+  Write-Host "RESULT $name loads: $(($seen | Sort-Object -Unique) -join ' ')"
+}
+function Measure-Ends([string]$name, [string]$exe, [int]$runs) {
   $clock = [Diagnostics.Stopwatch]::StartNew(); $hung = 0; $bad = 0; $done = 0; $live = @()
   while ($done -lt $runs -or $live.Count) {
     while ($done -lt $runs -and $live.Count -lt 4) {
@@ -15,11 +28,13 @@ function Measure-Ends([string]$name, [int]$runs) {
       else { $next += $l }
     }
     $live = $next
-    if ($clock.Elapsed.TotalMinutes -gt 12) { break }
+    if ($clock.Elapsed.TotalMinutes -gt 6) { break }
   }
   Write-Host "RESULT $name : started $done, hung $hung, other exit codes $bad, $([int]$clock.Elapsed.TotalSeconds)s"
 }
-$env:BOSH_TRIAL_NO_HOOK = "1"; Measure-Ends "without the fix" 600
-Remove-Item Env:BOSH_TRIAL_NO_HOOK; Measure-Ends "with the fix" 600
-$env:BOSH_TRIAL_NO_HOOK = "1"; Measure-Ends "without the fix, again" 300
-Remove-Item Env:BOSH_TRIAL_NO_HOOK; Measure-Ends "with the fix, again" 2000
+Show-Modules "before" $before
+Show-Modules "after" $after
+Measure-Ends "before" $before 400
+Measure-Ends "after" $after 400
+Measure-Ends "before, again" $before 200
+Measure-Ends "after, again" $after 1200

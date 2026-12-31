@@ -19,24 +19,11 @@ db = { path = ".", features = ["test-util"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 
-[target.'cfg(windows)'.dependencies]
-# For test-util alone.
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"], optional = true }
-
-# The workspace's lints, but for `unsafe_code`: denied, not forbidden, so
-# that src/test_util.rs, on Windows alone, may end a test's process itself.
-# src/lib.rs forbids it again elsewhere, and in the server. The rest are the
-# workspace's, as scripts/check-boundaries.mjs checks.
-[lints.rust]
-unsafe_code = "deny"
-
-[lints.clippy]
-unwrap_used = "deny"
-expect_used = "deny"
-disallowed_methods = "deny"
+[lints]
+workspace = true
 
 [features]
 # `migrated`, an empty database for tests, this crate's and others' (as a
 # dev-dependency feature); never in the server.
 # `Db::waiting_to_write`, for tests of changes made at once, likewise.
-test-util = ["dep:tempfile", "dep:windows-sys"]
+test-util = ["dep:tempfile"]
