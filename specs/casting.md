@@ -323,7 +323,10 @@ Each replacement uses a new URL and origin. Read `playbackInfo` position
 and rate, require `readyToPlay` and ignore duration as evidence of
 readiness or completion. A TV can report an empty live buffer while
 playing. Accept motion only after two consecutive intervals agree
-with the requested speed. A stationary playhead still signals a stall.
+with the requested speed. After playback starts, an advancing but
+inconsistent reading with an empty buffer can wait up to 1.5 seconds
+from the last confirmed motion. A stationary playhead still signals a
+stall, even if the previous reply was too slow to measure speed.
 The in-memory receiver verifies the binary commands with this timing
 model. In a [five-minute check](../bench-results/2026-12-31-live-airplay.md),
 both TVs loaded the first segment. Starts later in a rolling playlist

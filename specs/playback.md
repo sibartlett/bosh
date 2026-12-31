@@ -1570,7 +1570,9 @@ The group clock measures media time in the shared output. It starts
 six seconds behind the end of the completed segments, once that
 much media exists. Readiness, the scheduled release, the hold on a
 stall, the 20 ms spread goal and the evidence required for **In sync**
-are the same as for a title. A live browser aims to close small gaps in
+are the same as for a title. [AirPlay](casting.md#live-tv) checks
+playhead motion before treating an empty live buffer as a stall.
+A live browser aims to close small gaps in
 half a second, still within 5% of normal speed. Leave 1 ms for rounding
 by correcting outside 9 ms. At normal speed, take extra readings every
 150 ms for the first two seconds after release. Report every 100 ms
