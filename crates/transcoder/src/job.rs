@@ -3231,7 +3231,7 @@ impl Job {
             if !rendition.admitted.load(SeqCst) {
                 return Err(ApiError::Busy("this rendition is no longer selected".into()));
             }
-            (self.active.swap(k as u32, Relaxed) as usize, *revision != 0)
+            (self.active.load(Relaxed) as usize, *revision != 0)
         };
         if managed {
             self.park_unused().await;
@@ -3244,6 +3244,7 @@ impl Job {
                 }
             }
         }
+        self.active.store(k as u32, Relaxed);
         Ok((rendition, before))
     }
 
@@ -8915,6 +8916,19 @@ mod tests {
         let path = jobs.segment(&job, 2).await.unwrap();
         assert_eq!(decoded(&job, &path).0, 50);
         jobs.remove(&created.id).await;
+    }
+
+    #[tokio::test]
+    async fn a_canceled_headerless_switch_has_not_moved_the_active_size() {
+        let dir = crate::testing::tempdir();
+        let lower = Arc::new(job(dir.path(), vec![0, 4_000]));
+        let main = Arc::new(Job { variants: vec![lower], ..job(dir.path(), vec![0, 4_000]) });
+        let guard = main.process.lock().await;
+        assert!(futures::poll!(Box::pin(main.activate(1))).is_pending());
+        assert_eq!(main.active.load(Relaxed), 0);
+        drop(guard);
+        assert_eq!(main.activate(1).await.unwrap().1, 0);
+        assert_eq!(main.active.load(Relaxed), 1);
     }
 
     #[tokio::test]
