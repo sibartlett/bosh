@@ -19,6 +19,11 @@ pub struct Screen {
     pub ignore_play: bool,
     pub basic: Vec<bool>,
     pub seek_ms: i64,
+    /// Holds the playhead after Play, resume, seek, entering a correction
+    /// and returning to normal speed, respectively.
+    pub delays: [i64; 5],
+    /// The simulated screen, independent of the positions the server polls.
+    pub motion: (i64, i64, i64),
     pub stopped: usize,
     pub loads: Vec<i64>,
     pub rates: Vec<(i64, i32)>,
@@ -48,11 +53,14 @@ impl Receivers {
             let mut position = 0;
             let mut speed = 0;
             let mut ready_at = 0;
+            let mut moving_at = 0;
+            let mut inserted = false;
+            let mut release = 0;
             while let Ok(request) = device.read().await {
                 let now = context::ms(clock.clock().elapsed());
                 screens.update(&id, |s| {
                     if !s.frozen {
-                        position += (now - last) * speed;
+                        position += (now - last.max(moving_at)).max(0) * speed;
                     }
                 });
                 last = now;
@@ -71,6 +79,8 @@ impl Receivers {
                                 break;
                             }
                             position = start * 1000;
+                            release = if inserted { 2 } else { 0 };
+                            inserted = true;
                             screens.update(&id, |s| {
                                 if !s.loads.is_empty() {
                                     ready_at = now + s.seek_ms;
@@ -80,9 +90,21 @@ impl Receivers {
                         }
                         Some("setRate") => {
                             let Some(rate) = cmd.get("rate").and_then(Value::as_real) else { break };
+                            let old = speed;
                             speed = (rate * 1000.).round() as i64;
                             screens.update(&id, |s| {
                                 s.rates.push((now, speed as i32));
+                                if inserted && speed > 0 && speed != old {
+                                    let kind = if old == 0 {
+                                        release
+                                    } else if speed == 1000 {
+                                        4
+                                    } else {
+                                        3
+                                    };
+                                    moving_at = now + s.delays[kind];
+                                    release = 1;
+                                }
                                 if s.ignore_play {
                                     speed = 0;
                                 }
@@ -112,6 +134,7 @@ impl Receivers {
                         _ => {}
                     }
                 }
+                screens.update(&id, |s| s.motion = (now.max(moving_at), position, speed));
                 // A canceled poll can leave an unread reply. The sender
                 // may close before we answer, but the TV received Stop.
                 if request.first.starts_with("TEARDOWN") {

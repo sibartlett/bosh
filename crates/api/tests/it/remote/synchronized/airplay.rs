@@ -446,3 +446,117 @@ async fn a_browser_catching_up_does_not_hold_the_tv_waiting_for_its_replacement(
     let original = list.as_array().unwrap().iter().find(|g| g["id"] == first["id"]).unwrap();
     assert_eq!(original["mode"], "play", "{list}");
 }
+
+/// Repeatable, silent timing trial. Read the simulated screens directly,
+/// including the time each rate command leaves the picture motionless.
+#[tokio::test]
+#[ignore = "timing experiment on the manual clock"]
+async fn measure_room_spread() {
+    for mixed in [false, true] {
+        let (s, screens, tv, den) = rooms().await;
+        screens.update("tv", |s| s.delays = [260, 67, 270, 83, 75]);
+        screens.update("den", |s| s.delays = [120, 42, 90, 0, 0]);
+        for run in 0..2 {
+            let mut members = json!([tv, den]);
+            let mut browser = if mixed {
+                let web = Player::open(&s, "sam", 11 + run).await;
+                members.as_array_mut().unwrap().push(json!(web.id));
+                Some(web)
+            } else {
+                None
+            };
+            let start = json!({"members":members,"work":s.films[0],"start_ms":90000});
+            let (status, group) = call(&s, "sam", "POST", SESSIONS, Some(start)).await;
+            assert_eq!(status, 201, "{group}");
+            let id = group["id"].as_str().unwrap();
+            if let Some(web) = &mut browser {
+                web.load(&s).await;
+                web.read("ready", context::ms(s.clock.elapsed()), 90000).await;
+            }
+            until(|| !screens.screen("tv").loads.is_empty() && !screens.screen("den").loads.is_empty()).await;
+            let clock = pause();
+            for (action, position) in [("start", 90000), ("resume", 0), ("seek", 180000), ("seek", 48000)] {
+                if action == "resume" {
+                    assert_eq!(control(&s, "sam", id, json!({"action":"pause"})).await, 204);
+                    advance(&s, 10).await;
+                    assert_eq!(control(&s, "sam", id, json!({"action":"resume"})).await, 204);
+                } else if action == "seek" {
+                    assert_eq!(control(&s, "sam", id, json!({"action":"seek","position_ms":position})).await, 204);
+                }
+                if action != "start"
+                    && let Some(web) = &mut browser
+                {
+                    web.expect("prepare").await;
+                    web.read("ready", context::ms(s.clock.elapsed()), web.plan["position_ms"].as_i64().unwrap()).await;
+                }
+                let mut gaps = Vec::new();
+                let mut web_position = 0;
+                let mut web_rate = 1000;
+                let mut rates = 0;
+                for tick in 1..=400 {
+                    advance(&s, 1).await;
+                    let now = context::ms(s.clock.elapsed());
+                    if tick == 5
+                        && let Some(web) = &mut browser
+                    {
+                        web.until("mode", json!("play")).await;
+                    }
+                    let mut positions = vec![];
+                    if let Some(web) = &mut browser {
+                        if tick < 5 || now < web.plan["at_ms"].as_i64().unwrap() {
+                            continue;
+                        }
+                        if web_position == 0 {
+                            web_position = (web.plan["position_ms"].as_i64().unwrap() + now
+                                - web.plan["at_ms"].as_i64().unwrap()
+                                - 35)
+                                * 1000;
+                        } else {
+                            web_position += web_rate * 100;
+                        }
+                        if tick % 10 == 0 {
+                            web.read_at_rate("playing", now, web_position / 1000, web_rate).await;
+                            let next = web.plan["rate_per_mille"].as_i64().unwrap();
+                            rates += i32::from(next != web_rate);
+                            web_rate = next;
+                        }
+                        positions.push(web_position / 1000);
+                    }
+                    for name in ["tv", "den"] {
+                        screens.update(name, |screen| {
+                            let (at, pos, rate) = screen.motion;
+                            if rate > 0 {
+                                positions.push((pos + (now - at).max(0) * rate) / 1000);
+                            }
+                        });
+                    }
+                    if positions.len() == if mixed { 3 } else { 2 } {
+                        gaps.push((tick, positions.iter().max().unwrap() - positions.iter().min().unwrap()));
+                    }
+                }
+                let recovery = gaps.windows(11).find(|w| w.iter().all(|(_, gap)| *gap <= 20)).map(|w| w[0].0);
+                let first = gaps[0].0;
+                gaps.sort_by_key(|(_, gap)| *gap);
+                println!(
+                    "mixed={mixed} session={run} {action} first={first} recovery={recovery:?} samples={} outside={} median={} p95={} max={} web_changes={rates}",
+                    gaps.len(),
+                    gaps.iter().filter(|(_, g)| *g > 20).count(),
+                    gaps[gaps.len() / 2].1,
+                    gaps[gaps.len() * 95 / 100].1,
+                    gaps.last().unwrap().1
+                );
+            }
+            assert_eq!(control(&s, "sam", id, json!({"action":"stop"})).await, 204);
+            advance(&s, 2).await;
+            drop(clock);
+            tokio::time::resume();
+            for name in ["tv", "den"] {
+                screens.update(name, |screen| {
+                    println!("{name} {:?}", screen.rates);
+                    screen.rates.clear();
+                    screen.loads.clear();
+                });
+            }
+        }
+    }
+}

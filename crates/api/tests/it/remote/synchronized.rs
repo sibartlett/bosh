@@ -66,11 +66,15 @@ impl Player {
     }
 
     async fn read(&mut self, state: &str, at: i64, position: i64) {
+        self.read_at_rate(state, at, position, 1000).await;
+    }
+
+    async fn read_at_rate(&mut self, state: &str, at: i64, position: i64, rate: i64) {
         say(
             &mut self.socket,
             json!({"type":"sync","reading":{
                 "ticket":self.plan["ticket"],"session":self.plan["session"],"revision":self.plan["revision"],"playback":self.playback,
-                "state":state,"at_ms":at,"position_ms":position,"delay_ms":700,"rate_per_mille":1000
+                "state":state,"at_ms":at,"position_ms":position,"delay_ms":700,"rate_per_mille":rate
             }}),
         )
         .await;
