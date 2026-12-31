@@ -804,7 +804,7 @@ fn kind_of(path: &str) -> &'static str {
 /// own ([`listed_title`]).
 #[derive(Deserialize)]
 struct ListPage {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "whole_entries")]
     results: Vec<Value>,
     /// How many pages the list has, for those that are paged.
     #[serde(default)]
@@ -881,9 +881,9 @@ struct TmdbPersonWithTitles {
 /// A person's credits in movies and shows, each entry read on its own.
 #[derive(Deserialize, Default)]
 struct CombinedCredits {
-    #[serde(default, deserialize_with = "whole_credits")]
+    #[serde(default, deserialize_with = "whole_entries")]
     cast: Vec<Value>,
-    #[serde(default, deserialize_with = "whole_credits")]
+    #[serde(default, deserialize_with = "whole_entries")]
     crew: Vec<Value>,
 }
 
@@ -954,13 +954,13 @@ pub fn is_imdb(id: &str) -> bool {
 /// A page of search results.
 #[derive(Deserialize)]
 struct Page {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "whole_entries")]
     results: Vec<SearchResult>,
 }
 
 #[derive(Deserialize)]
 struct Found {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "whole_entries")]
     movie_results: Vec<SearchResult>,
 }
 
@@ -1031,11 +1031,11 @@ struct TmdbMovie {
     release_date: Option<String>,
     #[serde(default)]
     runtime: Option<u32>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "whole_entries")]
     genres: Vec<Named>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "whole_entries")]
     production_companies: Vec<Named>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "whole_entries")]
     production_countries: Vec<Country>,
     #[serde(default)]
     vote_average: Option<f64>,
@@ -1064,7 +1064,7 @@ struct TmdbMovie {
 /// for its id is passed over.
 #[derive(Deserialize, Default)]
 pub(crate) struct RelatedPage {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "whole_entries")]
     results: Vec<Value>,
 }
 
@@ -1126,10 +1126,10 @@ struct TmdbBoxSet {
     poster_path: Option<String>,
     #[serde(default)]
     backdrop_path: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "whole_entries")]
     parts: Vec<TmdbBoxSetPart>,
     #[serde(default)]
-    images: Images,
+    images: Option<Images>,
 }
 
 /// One of a collection's films.
@@ -1146,8 +1146,8 @@ struct TmdbBoxSetPart {
 
 impl TmdbBoxSet {
     fn into_box_set(self, primary: &str) -> BoxSetFound {
-        let pictures =
-            work_pictures(self.poster_path.as_ref(), self.backdrop_path.as_ref(), self.images, primary, None);
+        let images = self.images.unwrap_or_default();
+        let pictures = work_pictures(self.poster_path.as_ref(), self.backdrop_path.as_ref(), images, primary, None);
         let urls = |kind: &str| pictures.iter().filter(|p| p.kind == kind).map(|p| p.url.clone()).collect();
         BoxSetFound {
             // None given: empty, and the set keeps the name its films gave.
@@ -1179,19 +1179,20 @@ struct Collection {
 
 #[derive(Deserialize, Default)]
 struct Credits {
-    #[serde(default, deserialize_with = "whole_credits")]
+    #[serde(default, deserialize_with = "whole_entries")]
     cast: Vec<CastMember>,
-    #[serde(default, deserialize_with = "whole_credits")]
+    #[serde(default, deserialize_with = "whole_entries")]
     crew: Vec<CrewMember>,
 }
 
-/// A list of TMDB's credits without those that can't be read. A few lack
-/// their person's id and name, and one of them must not cost a title, or a
-/// whole season, the rest of its details.
-fn whole_credits<'de, D: Deserializer<'de>, T: DeserializeOwned>(deserializer: D) -> Result<Vec<T>, D::Error> {
+/// One of TMDB's lists without the entries that can't be read, and empty
+/// where it says `null`. One such entry must not cost the rest: a few credits
+/// lack their person's id and name, and a search can find a film without its
+/// id.
+fn whole_entries<'de, D: Deserializer<'de>, T: DeserializeOwned>(deserializer: D) -> Result<Vec<T>, D::Error> {
     let listed = Option::<Vec<Value>>::deserialize(deserializer)?.unwrap_or_default();
-    let read = |credit| {
-        serde_json::from_value(credit).inspect_err(|err| tracing::debug!("a credit from TMDB left out: {err}")).ok()
+    let read = |entry| {
+        serde_json::from_value(entry).inspect_err(|err| tracing::debug!("an entry from TMDB left out: {err}")).ok()
     };
     Ok(listed.into_iter().filter_map(read).collect())
 }
@@ -1222,7 +1223,7 @@ struct CrewMember {
 
 #[derive(Deserialize, Default)]
 struct ReleaseDates {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "whole_entries")]
     results: Vec<CountryReleases>,
 }
 
@@ -1230,7 +1231,7 @@ struct ReleaseDates {
 struct CountryReleases {
     #[serde(default)]
     iso_3166_1: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "whole_entries")]
     release_dates: Vec<Release>,
 }
 
@@ -1245,11 +1246,11 @@ struct Release {
 
 #[derive(Deserialize, Default)]
 pub(crate) struct Images {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "whole_entries")]
     posters: Vec<Image>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "whole_entries")]
     backdrops: Vec<Image>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "whole_entries")]
     pub(crate) logos: Vec<Image>,
 }
 
@@ -1825,6 +1826,53 @@ mod tests {
         assert!(none.into_credits().is_empty());
         let none: CombinedCredits = serde_json::from_value(serde_json::json!({"cast": null, "crew": null})).unwrap();
         assert!(none.into_titles().is_empty());
+    }
+
+    #[test]
+    fn found_movies_and_a_box_sets_films_without_an_id_are_left_out() {
+        let films = serde_json::json!([
+            {"original_title": "No Number"},
+            {"id": null, "original_title": "Null"},
+            {"id": 603, "original_title": "The Matrix", "release_date": "1999-03-30"},
+        ]);
+        let ids = |found: Vec<SearchResult>| found.into_iter().map(|r| r.id).collect::<Vec<_>>();
+        let page: Page = serde_json::from_value(serde_json::json!({"results": films})).unwrap();
+        assert_eq!(ids(page.results), [603]);
+        let found: Found = serde_json::from_value(serde_json::json!({"movie_results": films})).unwrap();
+        assert_eq!(ids(found.movie_results), [603]);
+        let set = serde_json::json!({"name": "The Matrix Collection", "parts": films});
+        let set = serde_json::from_value::<TmdbBoxSet>(set).unwrap().into_box_set("en");
+        assert_eq!(set.parts, [("603".to_owned(), "The Matrix".to_owned(), Some("1999-03-30".to_owned()))]);
+    }
+
+    #[test]
+    fn a_null_list_is_an_empty_one() {
+        let none: Page = serde_json::from_value(serde_json::json!({"results": null})).unwrap();
+        assert!(none.results.is_empty());
+        let none: Found = serde_json::from_value(serde_json::json!({"movie_results": null})).unwrap();
+        assert!(none.movie_results.is_empty());
+        let none: ListPage = serde_json::from_value(serde_json::json!({"results": null})).unwrap();
+        assert!(titles_listed(Some(none), None).is_empty());
+        let set = serde_json::json!({"name": "The Matrix Collection", "parts": null, "images": null});
+        let set = serde_json::from_value::<TmdbBoxSet>(set).unwrap().into_box_set("en");
+        assert_eq!((set.name.as_str(), set.parts.len()), ("The Matrix Collection", 0));
+
+        let movie: TmdbMovie = serde_json::from_value(serde_json::json!({
+            "id": 603, "original_title": "The Matrix",
+            "genres": null, "production_companies": null, "production_countries": null,
+            "release_dates": {"results": [
+                {"iso_3166_1": "DE", "release_dates": null},
+                {"iso_3166_1": "US", "release_dates": [{"certification": "R", "type": 3}]},
+            ]},
+            "images": {"posters": null, "backdrops": null, "logos": null},
+            "recommendations": {"results": null}, "similar": {"results": null},
+        }))
+        .unwrap();
+        let movie = movie.into_movie("en", None);
+        assert_eq!(movie.title, "The Matrix");
+        assert!(movie.genres.is_empty() && movie.pictures.is_empty());
+        let none: ReleaseDates = serde_json::from_value(serde_json::json!({"results": null})).unwrap();
+        assert!(none.results.is_empty());
     }
 
     #[test]

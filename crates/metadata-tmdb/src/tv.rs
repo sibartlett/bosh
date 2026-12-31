@@ -16,14 +16,14 @@ use crate::{
 /// A page of shows found.
 #[derive(Deserialize)]
 pub(crate) struct ShowPage {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::whole_entries")]
     pub results: Vec<ShowResult>,
 }
 
 /// What `/find` gives of shows.
 #[derive(Deserialize)]
 pub(crate) struct FoundShows {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::whole_entries")]
     pub tv_results: Vec<ShowResult>,
 }
 
@@ -82,13 +82,13 @@ pub(crate) struct TmdbShow {
     last_air_date: Option<String>,
     #[serde(default)]
     status: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::whole_entries")]
     episode_run_time: Vec<u32>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::whole_entries")]
     genres: Vec<Named>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::whole_entries")]
     networks: Vec<Named>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::whole_entries")]
     origin_country: Vec<String>,
     #[serde(default)]
     vote_average: Option<f64>,
@@ -98,8 +98,10 @@ pub(crate) struct TmdbShow {
     poster_path: Option<String>,
     #[serde(default)]
     backdrop_path: Option<String>,
-    #[serde(default, deserialize_with = "crate::whole_credits")]
+    #[serde(default, deserialize_with = "crate::whole_entries")]
     created_by: Vec<Creator>,
+    /// One that can't be read makes the show unreadable, and isn't left out:
+    /// the catalog lets go of the episodes of one that isn't listed.
     #[serde(default)]
     seasons: Vec<SeasonEntry>,
     #[serde(default)]
@@ -135,7 +137,7 @@ struct SeasonEntry {
 
 #[derive(Deserialize, Default)]
 struct ContentRatings {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "crate::whole_entries")]
     results: Vec<ContentRating>,
 }
 
@@ -330,6 +332,8 @@ pub(crate) struct TmdbSeason {
     air_date: Option<String>,
     #[serde(default)]
     poster_path: Option<String>,
+    /// One that can't be read makes the season unreadable, and isn't left
+    /// out: the catalog lets go of one that isn't listed.
     #[serde(default)]
     episodes: Vec<TmdbEpisode>,
 }
@@ -354,9 +358,9 @@ struct TmdbEpisode {
     vote_count: Option<u32>,
     #[serde(default)]
     still_path: Option<String>,
-    #[serde(default, deserialize_with = "crate::whole_credits")]
+    #[serde(default, deserialize_with = "crate::whole_entries")]
     guest_stars: Vec<CastMember>,
-    #[serde(default, deserialize_with = "crate::whole_credits")]
+    #[serde(default, deserialize_with = "crate::whole_entries")]
     crew: Vec<CrewMember>,
 }
 
@@ -595,5 +599,45 @@ mod tests {
         let season = season.into_season(1);
         assert_eq!(people(&season.episodes[0].credits), [("guest", "14".to_owned()), ("director", "13".to_owned())]);
         assert_eq!(season.episodes[1].title.as_deref(), Some("Rain on Paper"));
+    }
+
+    #[test]
+    fn found_shows_without_an_id_are_left_out() {
+        let shows = serde_json::json!([{"name": "No Number"}, {"id": 9003, "name": "Paper Lanterns"}]);
+        let ids = |found: Vec<ShowResult>| found.into_iter().map(|r| r.id).collect::<Vec<_>>();
+        let page: ShowPage = serde_json::from_value(serde_json::json!({"results": shows})).unwrap();
+        assert_eq!(ids(page.results), [9003]);
+        let found: FoundShows = serde_json::from_value(serde_json::json!({"tv_results": shows})).unwrap();
+        assert_eq!(ids(found.tv_results), [9003]);
+        let none: ShowPage = serde_json::from_value(serde_json::json!({"results": null})).unwrap();
+        assert!(none.results.is_empty());
+        let none: FoundShows = serde_json::from_value(serde_json::json!({"tv_results": null})).unwrap();
+        assert!(none.tv_results.is_empty());
+    }
+
+    #[test]
+    fn a_shows_null_lists_are_empty_ones() {
+        let show: TmdbShow = serde_json::from_value(serde_json::json!({
+            "id": 9003, "name": "Paper Lanterns",
+            "episode_run_time": null, "genres": null, "networks": null, "origin_country": null,
+            "content_ratings": {"results": null},
+        }))
+        .unwrap();
+        let show = show.into_show("en", None);
+        assert_eq!(show.title, "Paper Lanterns");
+        assert!(show.genres.is_empty());
+    }
+
+    /// The catalog deletes the episodes a show's provider doesn't list.
+    #[test]
+    fn seasons_and_episodes_that_cant_be_read_are_not_left_out() {
+        for seasons in [serde_json::json!(null), serde_json::json!([{"season_number": 1}, {"season_number": "2"}])] {
+            let show = serde_json::json!({"id": 9003, "name": "Paper Lanterns", "seasons": seasons});
+            assert!(serde_json::from_value::<TmdbShow>(show).is_err(), "{seasons}");
+        }
+        for episodes in [serde_json::json!(null), serde_json::json!([{"episode_number": 1}, {"episode_number": "2"}])] {
+            let season = serde_json::json!({"season_number": 1, "episodes": episodes});
+            assert!(serde_json::from_value::<TmdbSeason>(season).is_err(), "{episodes}");
+        }
     }
 }
