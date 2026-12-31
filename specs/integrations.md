@@ -374,7 +374,8 @@ integration says it was set up with. A system proxy isn't used, as it
 would bypass these checks. Redirects are followed by the client itself, at
 most five: one from https to plain http fails, and one to another origin
 goes without the headers the call set (an API key in a header stays with
-its own service).
+its own service), but for `Range`, which says only what part of a file is
+wanted.
 
 For [notification destinations](notifications.md#security), only a
 confirmed administrator can grant reach through the configured ntfy
