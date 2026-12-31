@@ -295,6 +295,17 @@ impl Player {
         }
     }
 
+    fn stale(&mut self) {
+        // Silence interrupted this attempt. We don't know whether it
+        // would have worked, so allow another when fresh readings resume.
+        if self.plan.rate_per_mille != NORMAL && self.tv.is_none() {
+            self.browser_attempts = self.browser_attempts.saturating_sub(1);
+        }
+        self.reset_correction();
+        self.plan.rate_per_mille = NORMAL;
+        self.aligned_since = None;
+    }
+
     // A browser may ignore fractional speeds or lose the entire gain
     // when returning to normal. Wait for a new plan or sustained recovery.
     fn can_adjust(&self) -> bool {
@@ -333,7 +344,7 @@ impl Player {
             if error.abs() <= 5
                 || error.signum() != self.direction
                 || elapsed >= 45_000
-                || (elapsed >= 1000 && reading.rate_per_mille != Some(current))
+                || (reading.at_ms - self.adjusted_at >= 1000 && reading.rate_per_mille != Some(current))
             {
                 self.plan.rate_per_mille = NORMAL;
                 self.direction = 0;
@@ -669,10 +680,7 @@ impl Group {
             return Reading::Refused;
         }
         if !p.fresh(now) {
-            p.aligned_since = None;
-            if p.plan.rate_per_mille == NORMAL {
-                p.reset_correction();
-            }
+            p.stale();
         }
         let aim = if r.state == SyncState::Playing && p.plan.rate_per_mille == NORMAL {
             p.switch_cost = i64::from(r.delay_ms.filter(|ms| *ms <= 100).unwrap_or(0));
@@ -906,8 +914,7 @@ impl Group {
             .collect();
         for p in &mut self.players {
             if !p.fresh(now) {
-                p.reset_correction();
-                p.plan.rate_per_mille = NORMAL;
+                p.stale();
             }
             // The group is in sync when every player is. An unmeasured
             // joiner mustn't hide the measurements on the other players.

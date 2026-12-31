@@ -200,6 +200,54 @@ async fn a_browser_that_loses_the_gain_on_each_switch_gets_two_attempts_until_re
 }
 
 #[tokio::test]
+async fn an_unsettled_browser_confirms_play_without_starting_a_correction_or_counting_as_aligned() {
+    let s = setup().await;
+    let (mut a, mut b, _) = pair(&s, "sam").await;
+    ready(&mut a, &mut b, 0).await;
+    for (at, gap) in [(1000, 0), (2000, 150), (3000, 0), (4000, 0)] {
+        s.clock.advance(Duration::from_secs(1));
+        say(
+            &mut b.socket,
+            json!({"type":"sync","reading":{
+                "ticket":b.plan["ticket"],"session":b.plan["session"],"revision":b.plan["revision"],
+                "playback":b.playback,"state":"playing","at_ms":at,"position_ms":89200 + at - gap
+            }}),
+        )
+        .await;
+        if at == 1000 {
+            b.until("status", json!("catching_up")).await;
+            assert_eq!(sessions(&s, "sam").await[0]["members"][1]["confirmed"], true);
+        }
+    }
+    s.clock.advance(Duration::from_secs(1));
+    b.read("playing", 5000, 94200).await;
+    assert_eq!(b.plan["status"], "catching_up");
+    assert_eq!(b.plan["rate_per_mille"], 1000);
+}
+
+#[tokio::test]
+async fn delayed_reports_and_silence_are_not_evidence_that_the_browser_ignored_a_correction() {
+    let s = setup().await;
+    let (mut a, mut b, _) = pair(&s, "sam").await;
+    ready(&mut a, &mut b, 0).await;
+    s.clock.advance(Duration::from_secs(2));
+    b.read("playing", 1800, 89500).await;
+    b.until("rate_per_mille", json!(1050)).await;
+    // The report was sampled before the command but arrived a second later.
+    s.clock.advance(Duration::from_secs(1));
+    b.read("playing", 1900, 89600).await;
+    b.read_at_rate("playing", 3000, 90750, 1050).await;
+    assert_eq!(b.plan["rate_per_mille"], 1050);
+    for at in [6000, 9000] {
+        s.clock.advance(Duration::from_secs(3));
+        a.read("playing", at, 89200 + at).await;
+        b.until("rate_per_mille", json!(1000)).await;
+        b.read("playing", at, 88000 + at).await;
+        b.until("rate_per_mille", json!(1050)).await;
+    }
+}
+
+#[tokio::test]
 async fn a_browser_that_reports_the_requested_rate_without_closing_the_gap_times_out() {
     let s = setup().await;
     let (mut a, mut b, _) = pair(&s, "sam").await;

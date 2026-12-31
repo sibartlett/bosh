@@ -264,8 +264,9 @@ test("a stall interrupts the timing observation", () => {
   screen.receiver.close();
 });
 
-test("a slow cold release finishes measuring before it requests a correction", async () => {
+test("a slow cold release confirms a staged handoff before reporting a settled speed", async () => {
   const screen = player();
+  screen.receiver.staged = true;
   const play = screen.play.getMockImplementation()!;
   screen.play.mockImplementationOnce(async () => {
     await new Promise((resolve) => setTimeout(resolve, 150));
@@ -273,12 +274,16 @@ test("a slow cold release finishes measuring before it requests a correction", a
   });
   screen.update({ mode: "play", revision: 2, at_ms: 1500 });
   await vi.advanceTimersByTimeAsync(650);
-  expect(screen.readings.some((r) => r.state === "playing")).toBe(false);
+  expect(screen.started).toHaveBeenCalledOnce();
+  expect(screen.readings.at(-1)).toMatchObject({ state: "playing", at_ms: 1650 });
+  expect(screen.readings.at(-1)?.rate_per_mille).toBeUndefined();
   for (const advance of [50, 150, 250, 350]) {
     screen.video.currentTime = (1234 + advance) / 1000;
     vi.advanceTimersByTime(advance === 50 ? 50 : 100);
   }
-  expect(screen.readings.at(-1)?.state).toBe("playing");
+  // The last observation shares a millisecond with the heartbeat.
+  vi.advanceTimersByTime(150);
+  expect(screen.readings.at(-1)).toMatchObject({ state: "playing", rate_per_mille: 1000 });
   expect(timingFor("device").startup.estimate()).toBe(150);
   screen.update({ rate_per_mille: 1050 });
   expect(screen.video.playbackRate).toBe(1.05);
@@ -304,5 +309,32 @@ test("late release waits cannot train startup, and a play-to-play seek has its o
   }
   expect(delays.seek.estimate()).toBe(40);
   expect(delays.startup.estimate()).toBeUndefined();
+  screen.receiver.close();
+});
+
+test("a browser ignoring a fractional rate stops fast reporting on the normal plan", () => {
+  const screen = player();
+  Object.defineProperty(screen.video, "playbackRate", { get: () => 1, set: () => {} });
+  screen.update({ mode: "play", revision: 2, at_ms: 1500 });
+  vi.advanceTimersByTime(500);
+  screen.update({ rate_per_mille: 1050 });
+  vi.advanceTimersByTime(1000);
+  screen.update({ rate_per_mille: 1000 });
+  const count = screen.readings.length;
+  vi.advanceTimersByTime(2000);
+  expect(screen.readings.length - count).toBe(2);
+  screen.receiver.close();
+});
+
+test("neither aligned nor drifting readings establish speed during release", () => {
+  const screen = player();
+  screen.update({ mode: "play", revision: 2, at_ms: 1500 });
+  vi.advanceTimersByTime(500);
+  for (const position of [1234, 1264, 1434]) {
+    screen.video.currentTime = position / 1000;
+    screen.emit("playing");
+    expect(screen.readings.at(-1)?.rate_per_mille).toBeUndefined();
+    vi.advanceTimersByTime(100);
+  }
   screen.receiver.close();
 });

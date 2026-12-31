@@ -215,6 +215,8 @@ export class Receiver {
     if (!this.media) return;
     const { video } = this.media;
     const rate = this.plan.rate_per_mille / 1000;
+    // The element may already be at normal speed if it ignored the change.
+    if (rate === 1) clearInterval(this.correction);
     if (Math.round(video.playbackRate * 1000) === this.plan.rate_per_mille) return;
     clearInterval(this.correction);
     if (this.running && !video.paused) {
@@ -488,12 +490,6 @@ export class Receiver {
             : "ready";
     if (state === "ready") this.loading ??= Math.min(4900, Math.round(performance.now() - this.began));
     const position = Math.max(0, Math.round(this.media?.position() ?? this.plan.position_ms));
-    if (state === "playing" && this.settling) {
-      // A correction would interrupt the three readings that teach the
-      // next release. Still pass through large gaps that need a seek.
-      const gap = Math.abs(position - this.plan.position_ms - (at_ms - this.plan.at_ms));
-      if (gap > 10 && gap < 2000) return;
-    }
     this.last = at_ms;
     this.send({
       session,
@@ -503,7 +499,9 @@ export class Receiver {
       state,
       at_ms,
       position_ms: position,
-      rate_per_mille: Math.round((video?.playbackRate ?? 1) * 1000),
+      // Confirm the handoff immediately. Until motion settles the
+      // requested speed can't establish alignment or guide a correction.
+      rate_per_mille: state === "playing" && this.settling ? undefined : Math.round((video?.playbackRate ?? 1) * 1000),
       delay_ms:
         state === "ready"
           ? Math.max(this.delay() + Math.min(1000, this.timing.network.slowest()), this.loading ?? 0)
