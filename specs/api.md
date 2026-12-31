@@ -1145,7 +1145,8 @@ browser announcing `synchronized`, `live_sync` and all four capabilities
 `play`, `pause`, `seek`, `stop` can receive a live plan. Include
 `screen_height` in pixels when known. The server uses the socket's
 network and sign-in. It checks Live TV access on this profile and the
-household's eligible Apple TVs. No common stream answers 503. Exceeding
+household's eligible Apple TVs. A browser sharing a tuner id with a
+selected TV gets 409. No common stream answers 503. Exceeding
 the profile stream limit on start or join answers 429.
 
 For a channel, the session list uses the channel id in `work`, with

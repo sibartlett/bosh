@@ -373,3 +373,58 @@ async fn a_shared_tv_can_leave_before_readiness_or_during_a_channel_change() {
         assert_eq!(control(&s, "sam", id, json!({"action":"stop"})).await, 204);
     }
 }
+
+#[tokio::test]
+async fn a_browser_and_a_tv_with_the_same_tuner_id_cannot_replace_each_other() {
+    let (s, screens, channel) = rooms().await;
+    let tv = cast::target_id("airplay:tv");
+    let mut a = Player::announce(&s, "sam", tv.as_u128(), true).await;
+    let b = Player::announce(&s, "sam", 12, true).await;
+    let limits = limits::ProfileLimits::new(Context::system(), s.db.clone());
+    limits.set(SAM.profile, limits::Limits { streams: 2, ..Default::default() }).await.unwrap();
+    let body = json!({"members":[a.id,b.id],"channel":channel});
+    let (status, group) = call(&s, "sam", "POST", SESSIONS, Some(body)).await;
+    assert_eq!(status, 201, "{group}");
+    a.expect("prepare").await;
+    let load = format!("{}g40-{}.m3u8", a.plan["live"]["stream"].as_str().unwrap(), Uuid::from_u128(55));
+    // First a collision within the selection, then with the older viewer.
+    for members in [json!([a.id, tv]), json!([b.id, tv]), json!([tv, b.id])] {
+        let body = json!({"members":members,"channel":channel});
+        let (status, answer) = call(&s, "sam", "POST", SESSIONS, Some(body)).await;
+        assert_eq!(status, 409, "{answer}");
+        let list = sessions(&s, "sam").await;
+        assert_eq!(list[0]["id"], group["id"]);
+        assert_eq!(list[0]["members"].as_array().unwrap().len(), 2);
+        assert_eq!(call(&s, "sam", "GET", &load, None).await.0, 200);
+        assert!(screens.screen("tv").loads.is_empty());
+    }
+    assert_eq!(control(&s, "sam", group["id"].as_str().unwrap(), json!({"action":"stop"})).await, 204);
+}
+
+#[tokio::test]
+async fn a_tv_does_not_discount_a_browser_title_on_its_tuner_id() {
+    let (s, screens, channel) = rooms().await;
+    let tv = cast::target_id("airplay:tv");
+    let a = Player::announce(&s, "sam", tv.as_u128(), true).await;
+    let b = Player::announce(&s, "sam", 12, true).await;
+    let limits = limits::ProfileLimits::new(Context::system(), s.db.clone());
+    limits.set(SAM.profile, limits::Limits { streams: 2, ..Default::default() }).await.unwrap();
+    let body = json!({"device":tv,"work":s.films[0],"profile":crate::queue::browser()});
+    let (status, movie) = call(&s, "sam", "POST", "/api/v1/play", Some(body)).await;
+    assert_eq!(status, 200, "{movie}");
+    let playback = &s.receiver.as_ref().unwrap().1;
+    for members in [json!([b.id, tv]), json!([tv, b.id])] {
+        let body = json!({"members":members,"channel":channel});
+        let (status, answer) = call(&s, "sam", "POST", SESSIONS, Some(body)).await;
+        assert_eq!(status, 429, "{answer}");
+        assert_eq!(json!(playback.device_titles(SAM.profile, &[tv])), json!([movie["session"]]));
+        assert_eq!(sessions(&s, "sam").await, json!([]));
+        assert!(screens.screen("tv").loads.is_empty());
+    }
+    // The browser that owns the title can still replace it at the cap.
+    let body = json!({"members":[b.id,a.id],"channel":channel});
+    let (status, group) = call(&s, "sam", "POST", SESSIONS, Some(body)).await;
+    assert_eq!(status, 201, "{group}");
+    assert!(playback.device_titles(SAM.profile, &[tv]).is_empty());
+    assert_eq!(control(&s, "sam", group["id"].as_str().unwrap(), json!({"action":"stop"})).await, 204);
+}

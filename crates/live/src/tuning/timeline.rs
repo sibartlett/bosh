@@ -154,14 +154,24 @@ impl Session {
 impl Tuning {
     /// The old viewers a successful start would replace. Only these ids
     /// can be left out of the count while both sets are still present.
-    pub fn group_replacements(&self, profile: Uuid, devices: &[Uuid], zap: u64) -> Vec<Uuid> {
-        self.0
-            .state()
-            .sessions
-            .values()
-            .filter(|s| s.viewer.profile == profile && devices.contains(&s.device) && s.zap < zap)
-            .map(|s| s.id)
-            .collect()
+    /// A browser and a TV with the same tuner id cannot replace one another.
+    pub fn group_replacements(
+        &self,
+        profile: Uuid,
+        devices: &[(Uuid, playback::ClientKind)],
+        zap: u64,
+    ) -> Option<Vec<Uuid>> {
+        let state = self.0.state();
+        let mut replaced = Vec::new();
+        for s in state.sessions.values().filter(|s| s.viewer.profile == profile && s.zap < zap) {
+            if let Some((_, kind)) = devices.iter().find(|(id, _)| *id == s.device) {
+                if *kind != s.client.kind {
+                    return None;
+                }
+                replaced.push(s.id);
+            }
+        }
+        Some(replaced)
     }
 
     /// Recheck every reservation together before ending any older viewer.
@@ -169,42 +179,39 @@ impl Tuning {
         &self,
         profile: Uuid,
         ids: &[Uuid],
-        joining: bool,
         most: usize,
         replaced: &[Uuid],
         replace_titles: impl FnOnce() -> bool,
     ) -> bool {
         let count = self.0.plays.get().and_then(|plays| plays.counting());
         let _counting = count.as_ref().map(playback::StreamsCount::hold);
-        let mut devices = Vec::new();
         {
             let state = self.0.state();
+            let mut devices = std::collections::HashSet::new();
             for id in ids {
                 let Some(s) = state.sessions.get(id).filter(|s| s.viewer.profile == profile && s.bound.is_some())
                 else {
                     return false;
                 };
-                if state.overtaken(profile, s.device, s.zap)
-                    || (joining
-                        && state.sessions.values().any(|other| {
-                            other.viewer.profile == profile && other.device == s.device && other.id != *id
-                        }))
+                if !devices.insert(s.device)
+                    || state.overtaken(profile, s.device, s.zap)
+                    || state.sessions.values().any(|other| {
+                        other.viewer.profile == profile
+                            && other.device == s.device
+                            && other.id != *id
+                            && !replaced.contains(&other.id)
+                    })
                 {
                     return false;
                 }
-                devices.push((s.device, s.zap));
             }
-            let Some(&(device, _)) = devices.first() else { return false };
-            // Count the first viewer as the one being added. All other
-            // prepared viewers already count, along with unrelated plays.
-            if self.0.fits(&state, (profile, device), None, replaced, most).is_err() || !replace_titles() {
+            // All prepared viewers are in the count already. A TV's
+            // tuner id must never discount an unrelated browser title.
+            if ids.is_empty() || self.0.group_streams(&state, profile, replaced).len() > most || !replace_titles() {
                 return false;
             }
         }
-        self.0.end_where(
-            |s| s.viewer.profile == profile && devices.iter().any(|&(device, zap)| s.device == device && s.zap < zap),
-            &EndReason::Replaced,
-        );
+        self.0.end_where(|s| s.viewer.profile == profile && replaced.contains(&s.id), &EndReason::Replaced);
         true
     }
 

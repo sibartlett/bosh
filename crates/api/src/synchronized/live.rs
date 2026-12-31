@@ -90,9 +90,17 @@ pub(crate) async fn allowed(state: &AppState, viewer: Viewer, channel: Uuid) -> 
     Ok(effective)
 }
 
+fn tuner_device(target: Uuid, choice: &receivers::Choice) -> (Uuid, ClientKind) {
+    if choice.tv.is_some() { (target, ClientKind::AirPlay) } else { (choice.link.device, ClientKind::Browser) }
+}
+
 fn check(state: &AppState, viewer: Viewer, selection: &Selection) -> Result<(), ApiError> {
+    let mut tuners = HashSet::new();
     for (target, choice) in selection {
         choice.check(state, viewer, *target)?;
+        if !tuners.insert(tuner_device(*target, choice).0) {
+            return Err(conflict());
+        }
         let caster = cast::Caster { account: viewer.account, profile: viewer.profile };
         if choice.tv.is_some() && !state.casting.get().is_some_and(|c| c.available_for_live(caster, *target)) {
             return Err(conflict());
@@ -143,10 +151,9 @@ async fn prepare(
     // A TV uses the target id for a channel and a playback device id
     // for a title. Each replacement is scoped to this profile.
     let devices: Vec<_> = selection.iter().map(|(_, choice)| choice.link.device).collect();
-    let watching: Vec<_> =
-        selection.iter().map(|(target, c)| if c.tv.is_some() { *target } else { c.link.device }).collect();
+    let watching: Vec<_> = selection.iter().map(|(target, c)| tuner_device(*target, c)).collect();
     let mut replaced = playback.device_titles(profile, &devices);
-    replaced.extend(tuning.group_replacements(profile, &watching, zap));
+    replaced.extend(tuning.group_replacements(profile, &watching, zap).ok_or_else(conflict)?);
     if existing.is_some() && !replaced.is_empty() {
         return Err(conflict());
     }
@@ -168,7 +175,7 @@ async fn prepare(
     let mut viewers = Vec::new();
     for (target, choice) in selection {
         let tv = choice.tv.is_some();
-        let device = if tv { *target } else { choice.link.device };
+        let (device, _) = tuner_device(*target, choice);
         let browser = choice.link.live.as_ref();
         let client = if tv {
             Client { kind: ClientKind::AirPlay, cast_by: Some(profile), ..Default::default() }
@@ -257,14 +264,9 @@ fn install(
         generation,
     };
     let ids: Vec<_> = streams.iter().map(|s| s.watching.session).collect();
-    if !state.tuning.get().ok_or_else(unavailable)?.commit_group(
-        group.owner.profile,
-        &ids,
-        false,
-        most,
-        &replaced,
-        || playback.replace_titles(group.owner.profile, &devices, &replaced),
-    ) {
+    if !state.tuning.get().ok_or_else(unavailable)?.commit_group(group.owner.profile, &ids, most, &replaced, || {
+        playback.replace_titles(group.owner.profile, &devices, &replaced)
+    }) {
         return Err(conflict());
     }
     group.abort(playback, at);
@@ -408,7 +410,7 @@ pub(super) async fn act(
         Control::Join { target } => {
             let (choice, stream, most) = joining.ok_or_else(conflict)?;
             choice.check(state, viewer, target)?;
-            if !stream.tuning.commit_group(viewer.profile, &[stream.watching.session], true, most, &[], || {
+            if !stream.tuning.commit_group(viewer.profile, &[stream.watching.session], most, &[], || {
                 playback.device_titles(viewer.profile, &[choice.link.device]).is_empty()
             }) {
                 return Err(conflict());

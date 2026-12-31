@@ -68,7 +68,7 @@ impl Tuning {
         let channel = inner.live.channel_row(watch.channel).await?.ok_or(TuneError::NotFound)?;
         // Within the profile's streams, before anything ends for it.
         if let Some(most) = watch.streams {
-            inner.check_streams(&inner.state(), &watch, most)?;
+            inner.check_streams(&inner.state(), &watch, most, group)?;
         }
         // One thing at a time on a device: the channel it watched ends,
         // once this one plays, so a zap that fails leaves it playing.
@@ -152,7 +152,7 @@ impl Tuning {
                 } else if state.later_zap(watch.viewer.profile, watch.device, zap) {
                     Some(TuneError::Ended(EndReason::Replaced))
                 } else {
-                    watch.streams.and_then(|most| inner.check_streams(&state, &watch, most).err())
+                    watch.streams.and_then(|most| inner.check_streams(&state, &watch, most, group).err())
                 }
             };
             if let Some(err) = refused {
@@ -247,7 +247,7 @@ impl Tuning {
                 // A later zap on the device played first: it stays.
                 Some(TuneError::Ended(EndReason::Replaced))
             } else {
-                watch.streams.and_then(|most| inner.check_streams(&state, &watch, most).err())
+                watch.streams.and_then(|most| inner.check_streams(&state, &watch, most, group).err())
             };
             if let Some(err) = refused {
                 drop(state);
@@ -632,16 +632,35 @@ impl Inner {
             .collect()
     }
 
+    /// A group replaces only captured plays. Count every other viewer,
+    /// including reservations and plays on a matching device id.
+    pub(super) fn group_streams(&self, state: &State, profile: Uuid, replaced: &[Uuid]) -> Vec<Uuid> {
+        let mut holding: Vec<_> = state
+            .sessions
+            .values()
+            .filter(|s| s.viewer.profile == profile && !replaced.contains(&s.id))
+            .map(|s| s.id)
+            .collect();
+        if let Some(plays) = self.plays.get() {
+            holding.extend(plays.streams_except(profile, None, replaced));
+        }
+        holding
+    }
+
     /// Whether one more session of `watch`'s fits its profile's `most`
     /// streams, its plays read now.
-    fn check_streams(&self, state: &State, watch: &Watch, most: usize) -> Result<(), TuneError> {
+    fn check_streams(&self, state: &State, watch: &Watch, most: usize, group: bool) -> Result<(), TuneError> {
+        if group {
+            let holding = self.group_streams(state, watch.viewer.profile, &watch.uncounted);
+            return if holding.len() < most { Ok(()) } else { Err(TuneError::StreamsLimit(holding)) };
+        }
         self.fits(state, (watch.viewer.profile, watch.device), watch.replaces, &watch.uncounted, most)
     }
 
     /// Whether one more session of `profile`'s on `device`, taking the
     /// place of `replaces`, fits its `most` streams, its plays read now,
     /// but those `uncounted`.
-    pub(super) fn fits(
+    fn fits(
         &self,
         state: &State,
         (profile, device): (Uuid, Uuid),
@@ -652,7 +671,7 @@ impl Inner {
         let mut holding = self.streams_of(state, profile, device, replaces);
         holding.retain(|id| !uncounted.contains(id));
         if let Some(plays) = self.plays.get() {
-            holding.extend(plays.streams_except(profile, device, uncounted));
+            holding.extend(plays.streams_except(profile, Some(device), uncounted));
         }
         if holding.len() >= most {
             return Err(TuneError::StreamsLimit(holding));

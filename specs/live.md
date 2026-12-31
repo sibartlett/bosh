@@ -598,8 +598,11 @@ A [live group](playback.md#live-tv-groups) requests HLS for every viewer.
 Count each device against its profile's stream limit, including other
 playback. For a replacement, set aside only the plays on selected
 devices that this profile will replace. Check the count and the plays
-again together before ending any of them. Count a shared movie once if
-any player keeps it. A late join needs a free device.
+again together before ending any of them. Count every reserved viewer
+and any shared movie once if a player keeps it. A late join needs a
+free device. Reject duplicate tuner ids. A browser and a TV using the
+same tuner id cannot replace each other's viewers. A TV's tuner id
+does not identify a title the TV can replace.
 Choose a common size from the selected browsers' screens and
 network estimates. Use the ordinary provider, tuner, recording reservation
 and conversion rules. Never ask to take over a connection. Reuse a
