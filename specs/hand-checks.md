@@ -1189,9 +1189,14 @@ Against the Synology unless the results say otherwise.
   players. Check Dashboard counts one conversion. Change one player's
   quality, check for two, then stop that player. Verify the first keeps
   playing and stopping the last leaves no conversion running.
-- Record the share of playing time within 20 ms, time to recover after
-  each interruption and audible delay separately. Check a sleeping TV,
-  a profile that can't see the next movie and an older player that
+- Repeat with cold and recent timing estimates. For 30 continuous minutes
+  compare the earliest and latest playheads at the same instant. Aim for
+  99% of steady playback within 20 ms, a median of at most 5 ms and a
+  95th percentile of at most 15 ms. Record coverage, uncertainty, time
+  outside 20 ms, corrections and changes of speed. Measure each recovery
+  from the control, including the wait for media. Aim for two seconds
+  after resume or seek. Check rendered output and sound separately.
+- Check a sleeping TV, a profile that can't see the next movie and an older player that
   cannot join. The older player must never start on its own.
 - Check a second home account sees only the shared TV and can stop
   it without stopping the group. Stop from the original account
