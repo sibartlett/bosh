@@ -33,7 +33,7 @@ def summarize(samples, seconds, target=None):
     """Account for the whole window. Don't count a paused or missing pair as aligned."""
     gaps = []
     covered = outside = skew = longest = 0
-    start = recovered = None
+    start = recovered = previous = None
     for i, (elapsed, _, row) in enumerate(samples):
         until = samples[i + 1][0] if i + 1 < len(samples) else seconds
         dt = max(0, min(seconds, until) - elapsed)
@@ -41,7 +41,7 @@ def summarize(samples, seconds, target=None):
         t = max(x[0] for x in row)
         skew = max(skew, t - min(x[0] for x in row))
         if not all(x[3] for x in row):
-            start = None
+            start = previous = None
             continue
         positions = [x[1] + (t - x[0]) * x[2] for x in row]
         gap = max(positions) - min(positions)
@@ -49,23 +49,25 @@ def summarize(samples, seconds, target=None):
         covered += dt
         if gap > 20:
             outside += dt
-        # Count every spread. Don't declare recovery while still seeing
-        # the previous position or an entire second without advancement.
+        # Recovery needs a continuous second at the requested place.
+        # A missed poll or a stationary playhead breaks the interval.
         if gap > 20 or (
             target is not None
             and any(
                 p < target - 100 or p > target + elapsed * 1000 + 100 for p in positions
             )
         ):
-            start = None
-        elif start is None:
-            start = elapsed, positions
-        elif (
-            recovered is None
-            and elapsed - start[0] >= 1
-            and all(p > old for p, old in zip(positions, start[1]))
+            start = previous = None
+            continue
+        if (
+            previous is None
+            or elapsed - previous[0] > 0.2
+            or any(x[1] <= old[1] for x, old in zip(row, previous[1]))
         ):
-            recovered = round(start[0], 3)
+            start = elapsed
+        previous = elapsed, row
+        if recovered is None and elapsed - start >= 1:
+            recovered = round(start, 3)
     out = {
         "samples": len(gaps),
         "total": len(samples),

@@ -540,7 +540,10 @@ async fn measure_room_spread() {
                         gaps.push((tick, positions.iter().max().unwrap() - positions.iter().min().unwrap()));
                     }
                 }
-                let recovery = gaps.windows(11).find(|w| w.iter().all(|(_, gap)| *gap <= 20)).map(|w| w[0].0);
+                let recovery = gaps
+                    .windows(11)
+                    .find(|w| w[10].0 - w[0].0 == 10 && w.iter().all(|(_, gap)| *gap <= 20))
+                    .map(|w| w[0].0);
                 let first = gaps[0].0;
                 gaps.sort_by_key(|(_, gap)| *gap);
                 println!(
