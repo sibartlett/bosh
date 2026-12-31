@@ -104,6 +104,10 @@ stream checks again to resume. A failed initial load releases the
 reservation. Ignore end reports until the member confirms playback
 on the current plan. Allow 100 ms on either side of the copy's duration for rounding.
 A verified end near that duration follows the usual end-of-item rules.
+A joined stream can [share a video conversion](playback.md#shared-video-conversions)
+with compatible players. Each app keeps its own token, play session,
+media source and stream URLs. Canceling an encoding releases only that
+app's stream, even when the app started the conversion.
 If the app cancels a conversion, accept its stopped report until
 a replacement opens. Allow the canceled source to select its copy
 on a `PlaybackInfo` retry while the same reservation is vacant.

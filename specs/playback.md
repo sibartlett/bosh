@@ -62,6 +62,7 @@ and converted copies for offline playback. [Moonfin](jellyfin.md#smaller-copies-
 receives a copy as it converts. The web client collects verified chunks during conversion or the finished file later.
 The server keeps each account's [saved device groups](#saved-device-groups)
 and coordinates [synchronized playback](#synchronized-playback) for players that opt in.
+Players in one session can share a [video conversion](#shared-video-conversions).
 
 Not yet: stored device profiles and failing
 decoders, the edition last chosen, a language order for subtitles,
@@ -1642,9 +1643,8 @@ it or **Edit** to rename it, change its devices or delete it.
   would be, however many of its devices are in the group, so their
   reports never race.
 - **Streams**: a profile's devices in one group count as one stream
-  against its limit, being one person watching one thing; each still
-  counts against the server's conversions where it converts
-  ([Sessions](#sessions)).
+  against its limit. The server counts each [shared video
+  conversion](#shared-video-conversions) once, even across profiles.
 - **Sound** can play in every room. Each device keeps its volume and
   mute setting. Offer mute and unmute for each player that supports
   them. If a browser blocks sound, offer to turn it on there. For a TV
@@ -1713,6 +1713,46 @@ leaves after 90 seconds. Closing the socket or switching profiles
 ends that membership. The [attachment](api.md#attaching-to-a-running-browser)
 allows a brief socket interruption on the original browser. Rejoining
 after membership ends requires an explicit choice.
+
+### Shared video conversions
+
+A browser, a synchronized AirPlay player and a joined Jellyfin app
+can use one video conversion in the same session. Each first passes
+its own profile's checks and chooses its copy, tracks and quality as
+usual. Bosh compares the source files and the output requested for
+every part, including the sound, subtitles drawn into the picture,
+segment format and available video sizes. Text sent beside the
+picture may differ. A direct play needs no conversion. A remux or
+audio conversion still has its own stream. If a requested remux needs
+video encoding after all, matching players share that conversion.
+
+- A player joining later starts at the group's position. It can use a
+  conversion the first player started before the group formed. Neither
+  another group nor a repeat of the same queue item inherits it.
+- Matching requests arriving together start one conversion. It counts
+  once from startup against the server's stream and video limits, as
+  one stream even for a [copy of several parts](#streams). The
+  transcoder also limits running processes, including those started
+  later by a seek. Keeping a different conversion running during a
+  handoff still uses its slot.
+- When a player tries another copy and there is no room, a peer
+  may still be starting a copy the player already tried. Wait once
+  for those starts in the same group and queue entry to finish,
+  then check again for a matching conversion or a free slot.
+- With Automatic, two players may choose different sizes from the
+  same stream. Each active size needs a conversion slot. If there is
+  no room for another, that size is unavailable and the current one
+  keeps playing. When players converge on one size or leave, the
+  unused encoder stops. A profile still counts one group stream.
+- Each player gets its own key. A quality or track change can move it
+  to another conversion. Ending a stream, canceling an encoding or
+  losing access ends only that player's use of the conversion. After
+  the last player leaves, the server deletes the jobs and segments.
+- A lost job makes the player ask to play again. Bosh stops offering
+  a failed conversion to new players. A retry needs room for a new
+  conversion while other players are still using the old one. The
+  [transcoder](../docs/TRANSCODER.md#shared-readers) keeps recent
+  segments and checks the end of the picture separately for each reader.
 
 ### Joining a running play
 

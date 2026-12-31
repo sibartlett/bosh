@@ -4,8 +4,8 @@
 // b1699ddf1, #301; CUDA and Metal from commit 280997b26, #468), Copyright (c) 2026 the Pley authors.
 //! HLS transcode jobs.
 //!
-//! A job owns a fixed segment layout (its VOD playlist never changes) and at
-//! most one ffmpeg process producing a window of segments. Segment requests
+//! A job owns a fixed segment layout (its VOD playlist never changes) and
+//! at most one FFmpeg process per active rendition. Segment requests
 //! are served from disk (or memory, see [`crate::memory`]) when ready;
 //! otherwise the running process is awaited when it is about to produce the
 //! segment, or a new process is started right at the requested segment
@@ -75,8 +75,9 @@ const MAX_STILL: u64 = 8 << 20;
 const LOG_WAIT: Duration = Duration::from_millis(50);
 /// Give up on a segment after this many failed process starts at it.
 const MAX_FAILURES: u32 = 2;
-/// How many of the segments players were given last are kept: several
-/// players' of one job, each fetching a few at a time.
+/// Remember a short run of segments per reader. Allow room for the
+/// ten group members and some retries without growing with every join.
+const READERS: usize = 16;
 const GIVEN: usize = 16;
 /// A process younger than this is not killed for a far-away request while
 /// another request is waiting for it (prevents two requests from restarting
@@ -430,9 +431,26 @@ const FASTEST_PLAYBACK: f64 = 2.0;
 const HELD_WITHIN_MS: i64 = 10_000;
 
 /// What a job's players were given, to tell one that plays on past the end
-/// of the media from one that seeks there ([`Job::hand_out`]).
+/// of the media from one that seeks there ([`Job::hand_out_to`]).
+#[derive(Default)]
+struct Readers(VecDeque<(u128, Given)>);
+
+impl Readers {
+    fn reader(&mut self, id: u128) -> &mut Given {
+        let recent = self.0.iter().position(|(key, _)| *key == id).and_then(|i| self.0.remove(i));
+        if self.0.len() == READERS {
+            self.0.pop_front();
+        }
+        self.0.push_back(recent.unwrap_or_default());
+        let (key, given) = self.0.back_mut().expect("just inserted");
+        *key = id;
+        given
+    }
+}
+
 #[derive(Default)]
 struct Given {
+    at: Option<Instant>,
     /// The last [`GIVEN`] segments with a picture.
     last: VecDeque<u32>,
     /// The furthest one past the end.
@@ -463,9 +481,6 @@ pub struct Job {
     /// How many times its init made ahead was made again as it went stale
     /// (at most [`MAX_REMADE`]).
     remade: AtomicU32,
-    /// Held while the player's first request stops the inits made ahead:
-    /// requests at the same time wait for it.
-    stopping: tokio::sync::Mutex<()>,
     /// Where each segment made is: `None` until it is.
     ready: Mutex<Vec<Option<Place>>>,
     ready_count: AtomicU32,
@@ -476,8 +491,16 @@ pub struct Job {
     /// Its first segment has been handed out (and its wait logged).
     started: AtomicBool,
     /// What its players were given, in whichever rendition: its variants
-    /// share it ([`Job::hand_out`]).
-    given: Arc<Mutex<Given>>,
+    /// share it ([`Job::hand_out_to`]).
+    given: Arc<Mutex<Readers>>,
+    // A seek or rendition switch waits its turn instead of
+    // interrupting a pending miss. Ready files bypass the queue.
+    delivery: tokio::sync::Mutex<()>,
+    /// Server-admitted active sizes. Revision zero is a single player.
+    revision: Mutex<u64>,
+    /// Updated together under the parent revision lock. Each producer
+    /// checks its own admission under its process lock before starting.
+    admitted: AtomicBool,
     notify: Notify,
     process: tokio::sync::Mutex<Option<Proc>>,
     runtime: Mutex<Runtime>,
@@ -490,8 +513,8 @@ pub struct Job {
     /// What the segments are named with: "" for a job's own, "v1-"… for its
     /// variants'.
     prefix: String,
-    /// The rendition its player asked for last: 0 for its own, 1 for its
-    /// first variant…
+    /// The rendition activated by the latest miss, used for status and
+    /// the position to make a new init at.
     active: AtomicU32,
     /// Its folder in RAM, when it asked for memory and may have it.
     memory: Option<JobMemory>,
@@ -819,6 +842,10 @@ struct Runtime {
     /// in software before.
     rkmpp_decode_guessed: Option<bool>,
     failures: HashMap<u32, u32>,
+    /// MPEG-TS segments tried past the picture without an encoder error.
+    no_picture: HashSet<u32>,
+    /// Segments that cannot be made with copied sound.
+    missing_sound: HashSet<u32>,
     /// An fMP4 job's segments with a picture and no sound, though its sound
     /// is converted, as a process that started at one found: a process
     /// starting at one makes them with silence.
@@ -1258,7 +1285,7 @@ impl JobManager {
         let start_ms = req.start_ms.filter(|at| *at < plan.duration_ms).unwrap_or(0);
         let start_segment = plan.segment_for(start_ms);
         let mut variants = Vec::new();
-        let given = Arc::<Mutex<Given>>::default();
+        let given = Arc::<Mutex<Readers>>::default();
         for (k, (variant, mut plan)) in self.variant_plans(&req, &media, &plan).into_iter().enumerate() {
             let k = k + 1;
             plan.use_fonts(fonts.clone());
@@ -1464,29 +1491,50 @@ impl JobManager {
         made
     }
 
-    /// Segment `n` of rendition `k` of `job` ([`JobFile`]), the rendition
-    /// its player takes from now on: the others stop making segments (those
-    /// made stay, for when it comes back).
-    pub async fn rendition_segment(
+    /// Keep a requested segment through opening it. After that the
+    /// handle survives pruning. A cache hit never switches the encoder.
+    pub async fn open_segment(
         self: &Arc<Self>,
         job: &Arc<Job>,
         k: usize,
         n: u32,
-    ) -> ApiResult<(Arc<Job>, PathBuf)> {
-        job.rendition(k)?;
-        self.stop_ahead(job, k).await;
-        let (rendition, _) = job.activate(k)?;
-        let path = self.segment(&rendition, n).await?;
-        // Asked for before its player moved on: made, and stopped again.
-        if job.active.load(Relaxed) as usize != k {
-            park(rendition.clone());
+        reader: u128,
+    ) -> ApiResult<(Arc<Job>, PathBuf, tokio::fs::File)> {
+        let rendition = job.rendition(k)?;
+        if n >= rendition.plan.segment_count() {
+            return Err(ApiError::NotFound(format!("segment {n} out of range")));
         }
+        job.touch();
+        rendition.touch();
+        rendition.last_requested.store(n, Relaxed);
+        let pin = Waiting::register(&rendition, n);
+        // A speculative init can still be discarded with its segments.
+        // Only serve a cache hit directly after the rendition is settled.
+        let deadline = Instant::now() + SEGMENT_WAIT;
+        let path = if let Some(_turn) = job.turn(&rendition, || rendition.is_ready(n), deadline).await? {
+            self.stop_ahead(job, k).await;
+            self.settle_ahead(&rendition).await;
+            if !rendition.is_ready(n) {
+                job.activate(k).await?;
+            }
+            self.segment_for(&rendition, n, reader, deadline).await?
+        } else {
+            rendition.hand_out_to(n, reader)?
+        };
+        let handle = tokio::fs::File::open(&path).await?;
+        drop(pin);
+        Ok((rendition, path, handle))
+    }
+
+    #[cfg(test)]
+    async fn rendition_segment(self: &Arc<Self>, job: &Arc<Job>, k: usize, n: u32) -> ApiResult<(Arc<Job>, PathBuf)> {
+        let (rendition, path, _) = self.open_segment(job, k, n, 0).await?;
         Ok((rendition, path))
     }
 
     /// The initialization segment of fMP4 rendition `k` of `job`
     /// ([`JobFile::Init`]). Once made, it is there at once; before, the
-    /// rendition is taken as by [`JobManager::rendition_segment`] for the
+    /// rendition is taken as by [`JobManager::open_segment`] for the
     /// segment its player asked for last, and the answer waits for the
     /// process that makes it.
     pub async fn rendition_init(self: &Arc<Self>, job: &Arc<Job>, k: usize) -> ApiResult<(Arc<Job>, PathBuf)> {
@@ -1494,6 +1542,11 @@ impl JobManager {
         if !rendition.fmp4() {
             return Err(ApiError::NotFound("its segments are MPEG-TS: it has no init.mp4".into()));
         }
+        job.touch();
+        let deadline = Instant::now() + SEGMENT_WAIT;
+        let Some(_turn) = job.turn(&rendition, || rendition.has_init(), deadline).await? else {
+            return Ok((rendition.clone(), rendition.init_path()));
+        };
         self.stop_ahead(job, k).await;
         self.settle_ahead(&rendition).await;
         if rendition.has_init() {
@@ -1502,12 +1555,11 @@ impl JobManager {
         }
         // Asked: a process making it ahead carries on for this player.
         rendition.asked.store(true, Relaxed);
-        let (rendition, before) = job.activate(k)?;
+        let (rendition, before) = job.activate(k).await?;
         // Where the player is, in whichever rendition it took last.
         let mut n = job.rendition(before)?.last_requested.load(Relaxed).min(rendition.plan.segment_count() - 1);
         rendition.touch();
         let mut waiting = Waiting::register(&rendition, n);
-        let deadline = Instant::now() + SEGMENT_WAIT;
         let made = loop {
             let notified = rendition.notify.notified();
             tokio::pin!(notified);
@@ -1537,9 +1589,6 @@ impl JobManager {
             }
         };
         drop(waiting);
-        if job.active.load(Relaxed) as usize != k {
-            park(rendition.clone());
-        }
         Ok((rendition, made?))
     }
 
@@ -1730,11 +1779,10 @@ impl JobManager {
     /// rendition `k`: they'd hold slots, and count in what its process
     /// gets. One whose init wasn't made yet isn't made ahead after all;
     /// one made stays, to be settled if its player moves to it.
-    /// Requests at the same time wait for the first to have stopped them.
+    /// The caller holds the parent job's delivery lock until this is done.
     /// The rendition it came to is asked: a process making its init ahead
     /// carries on for it.
     async fn stop_ahead(&self, job: &Arc<Job>, k: usize) {
-        let _stopping = job.stopping.lock().await;
         if let Ok(rendition) = job.rendition(k) {
             rendition.asked.store(true, Relaxed);
         }
@@ -1884,26 +1932,28 @@ impl JobManager {
     }
 
     /// Path of segment `n`, waiting for or (re)starting ffmpeg as needed.
+    #[cfg(test)]
     pub async fn segment(self: &Arc<Self>, job: &Arc<Job>, n: u32) -> ApiResult<PathBuf> {
-        if n >= job.plan.segment_count() {
-            return Err(ApiError::NotFound(format!("segment {n} out of range")));
-        }
-        job.touch();
-        job.last_requested.store(n, Relaxed);
-        job.asked.store(true, Relaxed);
-        self.settle_ahead(job).await;
-        let _waiting = Waiting::register(job, n);
-        let deadline = Instant::now() + SEGMENT_WAIT;
+        Ok(self.rendition_segment(job, 0, n).await?.1)
+    }
+
+    async fn segment_for(
+        self: &Arc<Self>,
+        job: &Arc<Job>,
+        n: u32,
+        reader: u128,
+        deadline: Instant,
+    ) -> ApiResult<PathBuf> {
         loop {
             let notified = job.notify.notified();
             tokio::pin!(notified);
             notified.as_mut().enable();
             if job.is_ready(n) || job.past_the_end(n) {
-                return job.hand_out(n);
+                return job.hand_out_to(n, reader);
             }
             self.ensure_producing(job, n).await?;
             if job.is_ready(n) || job.past_the_end(n) {
-                return job.hand_out(n);
+                return job.hand_out_to(n, reader);
             }
             let now = Instant::now();
             if now >= deadline {
@@ -1927,6 +1977,9 @@ impl JobManager {
         if job.is_ready(n) || job.past_the_end(n) {
             return Ok(());
         }
+        if !job.admitted.load(SeqCst) {
+            return Err(ApiError::Busy("this rendition is no longer selected".into()));
+        }
         if let Some(p) = guard.as_ref().filter(|p| p.running()) {
             // A segment the player waits for: a paused process goes on at once.
             p.set_paused(false);
@@ -1947,6 +2000,12 @@ impl JobManager {
         }
         {
             let rt = job.runtime.lock();
+            if rt.no_picture.contains(&n) {
+                return Err(no_picture(n));
+            }
+            if rt.missing_sound.contains(&n) {
+                return Err(ApiError::NoSound(format!("there is no sound from segment {n} on")));
+            }
             if rt.failures.get(&n).copied().unwrap_or(0) >= MAX_FAILURES {
                 return Err(ApiError::Failed(rt.last_error.clone().unwrap_or_else(|| "transcode failed".into())));
             }
@@ -3036,16 +3095,6 @@ impl JobManager {
     }
 }
 
-/// Stops the job's process, if it runs: what it made stays.
-fn park(job: Arc<Job>) {
-    tokio::spawn(async move {
-        if let Some(p) = job.process.lock().await.take() {
-            p.stop().await;
-            tracing::debug!(job = %job.id, "stopped: its player took another rendition");
-        }
-    });
-}
-
 /// Registers a request as waiting for a segment for as long as it lives.
 struct Waiting<'a> {
     job: &'a Job,
@@ -3098,13 +3147,15 @@ impl Job {
             ahead: AtomicBool::new(false),
             came: AtomicBool::new(false),
             remade: AtomicU32::new(0),
-            stopping: tokio::sync::Mutex::new(()),
             ready: Mutex::new(vec![None; count]),
             ready_count: AtomicU32::new(0),
             waiting: Mutex::default(),
             closed: AtomicBool::new(false),
             started: AtomicBool::new(false),
             given: Arc::default(),
+            delivery: tokio::sync::Mutex::new(()),
+            revision: Mutex::default(),
+            admitted: AtomicBool::new(true),
             notify: Notify::new(),
             process: tokio::sync::Mutex::new(None),
             runtime: Mutex::new(Runtime::default()),
@@ -3134,22 +3185,99 @@ impl Job {
         }
     }
 
-    /// Rendition `k`, the one its player takes from now on: the others stop
-    /// making segments (those made stay, for when it comes back). With the
-    /// one it took before.
-    fn activate(self: &Arc<Self>, k: usize) -> ApiResult<(Arc<Job>, usize)> {
-        let rendition = self.rendition(k)?;
-        self.touch();
-        let before = self.active.swap(k as u32, Relaxed) as usize;
-        if before != k {
-            tracing::info!(job = %self.id, "the player moved from rendition {before} to {k}");
-            for (i, other) in self.renditions().into_iter().enumerate() {
-                if i != k {
-                    park(other);
+    /// A stream may switch sizes while another request is in flight.
+    /// A delayed update cannot restore a size its last reader left.
+    pub fn select(self: &Arc<Self>, revision: u64, sizes: &[usize]) -> ApiResult<bool> {
+        let mut current = self.revision.lock();
+        if revision <= *current {
+            return Ok(false);
+        }
+        if sizes.len() > self.variants.len() + 1 || sizes.iter().any(|&k| k > self.variants.len()) {
+            return Err(ApiError::BadRequest("invalid rendition selection".into()));
+        }
+        *current = revision;
+        let mut retired = false;
+        for (i, rendition) in self.renditions().iter().enumerate() {
+            let keep = sizes.contains(&i);
+            if rendition.admitted.swap(keep, SeqCst) && !keep {
+                retired = true;
+            }
+        }
+        Ok(retired)
+    }
+
+    /// Never wait for a different rendition's seek. Recheck under the
+    /// process lock in case the size was selected again while we waited.
+    pub async fn park_unused(self: &Arc<Self>) {
+        for other in self.renditions() {
+            if !other.admitted.load(SeqCst) {
+                let mut guard = other.process.lock().await;
+                if !other.admitted.load(SeqCst)
+                    && let Some(p) = guard.take()
+                {
+                    p.stop().await;
+                    other.notify.notify_waiters();
                 }
             }
         }
+    }
+
+    /// Activate a cache miss without stopping another reader's encoder.
+    async fn activate(self: &Arc<Self>, k: usize) -> ApiResult<(Arc<Job>, usize)> {
+        let rendition = self.rendition(k)?;
+        self.touch();
+        let (before, managed) = {
+            let revision = self.revision.lock();
+            if !rendition.admitted.load(SeqCst) {
+                return Err(ApiError::Busy("this rendition is no longer selected".into()));
+            }
+            (self.active.load(Relaxed) as usize, *revision != 0)
+        };
+        if managed {
+            self.park_unused().await;
+        } else if before != k {
+            for (i, other) in self.renditions().into_iter().enumerate() {
+                if i != k
+                    && let Some(p) = other.process.lock().await.take()
+                {
+                    p.stop().await;
+                }
+            }
+        }
+        self.active.store(k as u32, Relaxed);
         Ok((rendition, before))
+    }
+
+    fn settled(&self) -> bool {
+        self.asked.load(Relaxed) && !self.ahead.load(Relaxed)
+    }
+
+    /// Keep queue position while watching for the running process to
+    /// produce our file. A hit needs no turn, even behind a stalled seek.
+    async fn turn(
+        &self,
+        rendition: &Job,
+        ready: impl Fn() -> bool,
+        deadline: Instant,
+    ) -> ApiResult<Option<tokio::sync::MutexGuard<'_, ()>>> {
+        let turn = self.delivery.lock();
+        tokio::pin!(turn);
+        loop {
+            let notified = rendition.notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if rendition.settled() && ready() {
+                return Ok(None);
+            }
+            if rendition.closed.load(Relaxed) {
+                return Err(ApiError::JobNotFound("job removed".into()));
+            }
+            tokio::select! {
+                guard = &mut turn => return Ok(Some(guard)),
+                _ = &mut notified => {},
+                _ = tokio::time::sleep_until(deadline.into()) => return Err(ApiError::Timeout("another segment is still being made".into())),
+            }
+        }
     }
 
     /// Whether its segments are fragmented MP4 (see [`crate::fmp4`]).
@@ -3218,8 +3346,7 @@ impl Job {
         let mut rt = self.runtime.lock();
         let start = segments.start;
         if self.plan.audio.as_ref().is_none_or(|au| au.copy) || rt.no_sound.contains(&start) {
-            rt.failures.insert(start, MAX_FAILURES);
-            rt.last_error = Some(format!("there is no sound from segment {start} on"));
+            rt.missing_sound.insert(start);
             return;
         }
         tracing::debug!(job = %self.id, "no sound in segments {start} to {}: silence", segments.end - 1);
@@ -3249,6 +3376,9 @@ impl Job {
         let mut rt = self.runtime.lock();
         let failures = rt.failures.entry(n).or_insert(0);
         *failures = if error.is_some() { *failures + 1 } else { MAX_FAILURES };
+        if error.is_none() {
+            rt.no_picture.insert(n);
+        }
         rt.last_error = Some(error.unwrap_or_else(|| no_picture_from(n)));
     }
 
@@ -3512,14 +3642,20 @@ impl Job {
         self.runtime.lock().media_ends.is_some_and(|end| n >= end)
     }
 
+    #[cfg(test)]
+    fn hand_out(&self, n: u32) -> ApiResult<PathBuf> {
+        self.hand_out_to(n, 0)
+    }
+
     /// [`Self::first_out`]. Past the end of the media, a player that had one
     /// of the last two before it, and those since, plays on to the end: it
     /// gets one that holds nothing. (One that fetches two at once may ask
     /// for the later first.) One that seeks there would wait without end for
     /// a picture: it is told so.
-    fn hand_out(&self, n: u32) -> ApiResult<PathBuf> {
+    fn hand_out_to(&self, n: u32, reader: u128) -> ApiResult<PathBuf> {
         let ends = self.runtime.lock().media_ends.filter(|&end| n >= end && !self.is_ready(n));
-        let mut given = self.given.lock();
+        let mut readers = self.given.lock();
+        let given = readers.reader(reader);
         if let Some(end) = ends {
             let plays_on =
                 given.last.iter().any(|&before| before + 2 >= end) && n <= given.empty.max(end.saturating_sub(1)) + 2;
@@ -3529,11 +3665,12 @@ impl Job {
             given.empty = given.empty.max(n);
             return Ok(self.empty_path());
         }
+        given.at = Some(Instant::now());
         given.last.push_back(n);
         if given.last.len() > GIVEN {
             given.last.pop_front();
         }
-        drop(given);
+        drop(readers);
         Ok(self.first_out(n))
     }
 
@@ -3847,13 +3984,28 @@ impl Job {
     /// its file is gone.
     fn prune(&self) {
         let last = self.last_requested.load(Relaxed) as usize;
-        let behind = |keep: Duration| last.saturating_sub(self.segments_in(keep) as usize);
-        let disk_from = behind(KEEP_BEHIND);
-        let (memory_from, memory_to) =
-            (behind(memory::KEEP_BEHIND), last + self.segments_in(memory::KEEP_AHEAD) as usize);
-        let stale = |n: usize, place: Place| match place {
-            Place::Disk => n < disk_from,
-            Place::Memory => n < memory_from || n > memory_to,
+        // A seek by one player must not evict another's working set.
+        // Idle readers stop protecting old segments after a minute.
+        let recent: Vec<_> = self
+            .given
+            .lock()
+            .0
+            .iter()
+            .filter_map(|(_, g)| (g.at?.elapsed() < Duration::from_secs(60)).then_some(*g.last.back()? as usize))
+            .collect();
+        let ahead = self.segments_in(memory::KEEP_AHEAD) as usize;
+        let disk = self.segments_in(KEEP_BEHIND) as usize;
+        let ram = self.segments_in(memory::KEEP_BEHIND) as usize;
+        let disk_from = last.saturating_sub(disk);
+        let (memory_from, memory_to) = (last.saturating_sub(ram), last + ahead);
+        let stale = |n: usize, place: Place| {
+            let keep = match place {
+                Place::Disk if n < disk_from => disk,
+                Place::Memory if n < memory_from || n > memory_to => ram,
+                _ => return false,
+            };
+            !recent.iter().any(|&at| (at.saturating_sub(keep)..=at + ahead).contains(&n))
+                && !self.is_awaited(|m| m as usize == n)
         };
         let mut n = 0;
         loop {
@@ -3974,7 +4126,12 @@ impl Job {
             return self.own_status();
         }
         let renditions: Vec<&Job> = std::iter::once(self).chain(self.variants.iter().map(Arc::as_ref)).collect();
-        let k = (self.active.load(Relaxed) as usize).min(renditions.len() - 1);
+        // A cached switch can retire the last producer. Show a size
+        // still in use without moving the seek position used by init.
+        let mut k = (self.active.load(Relaxed) as usize).min(renditions.len() - 1);
+        if !renditions[k].admitted.load(SeqCst) {
+            k = renditions.iter().position(|r| r.admitted.load(SeqCst)).unwrap_or(k);
+        }
         JobStatus {
             id: self.id.clone(),
             last_access_ms: self.last_access_ms.load(Relaxed),
@@ -4229,7 +4386,7 @@ fn is_error(line: &str) -> bool {
 
 /// The answer for segment `n`, past the end of the media.
 fn no_picture(n: u32) -> ApiError {
-    ApiError::Failed(no_picture_from(n))
+    ApiError::NoPicture(no_picture_from(n))
 }
 
 fn no_picture_from(n: u32) -> String {
@@ -8596,7 +8753,7 @@ mod tests {
         let job = jobs.get(&created.id).unwrap();
         for _ in 0..3 {
             let err = jobs.segment(&job, 8).await.unwrap_err();
-            assert!(matches!(&err, ApiError::Failed(m) if m == "there is no picture from segment 8 on"), "{err:?}");
+            assert!(matches!(&err, ApiError::NoPicture(m) if m == "there is no picture from segment 8 on"), "{err:?}");
         }
         assert_eq!(job.status().restarts, 1, "one process at the start, one for all of these");
         stopped(&job).await;
@@ -8718,7 +8875,7 @@ mod tests {
             for n in [8, 8, 7] {
                 let err = jobs.segment(&job, n).await.unwrap_err();
                 let told = format!("there is no picture from segment {n} on");
-                assert!(matches!(&err, ApiError::Failed(m) if *m == told), "{err:?}");
+                assert!(matches!(&err, ApiError::NoPicture(m) if *m == told), "{err:?}");
             }
             // One that plays on to the end has nothing more to wait for.
             let path = jobs.segment(&job, 5).await.unwrap();
@@ -8731,7 +8888,7 @@ mod tests {
             // Back to where there is something.
             let path = jobs.segment(&job, 3).await.unwrap();
             assert_eq!(decoded(&job, &path).0, 50);
-            *job.given.lock() = Given::default();
+            *job.given.lock() = Readers::default();
         }
         stopped(&job).await;
         assert_eq!(std::fs::read(job.init_path()).unwrap(), init_bytes, "the same init");
@@ -8750,7 +8907,7 @@ mod tests {
         let created = jobs.create(taken_whole(&jobs, request).await).await.unwrap();
         let job = jobs.get(&created.id).unwrap();
         let err = jobs.segment(&job, 8).await.unwrap_err();
-        assert!(matches!(&err, ApiError::Failed(m) if m.contains("no picture from segment 8 on")), "{err:?}");
+        assert!(matches!(&err, ApiError::NoPicture(m) if m.contains("no picture from segment 8 on")), "{err:?}");
         assert!(!job.init_path().exists());
         // Its player asks for the init before it can seek back.
         let init = tokio::time::timeout(Duration::from_secs(20), jobs.rendition_init(&job, 0)).await.unwrap();
@@ -8761,8 +8918,86 @@ mod tests {
         jobs.remove(&created.id).await;
     }
 
-    /// Two players of a job, or one that changes its rendition, have had the
-    /// segment before from another.
+    #[tokio::test]
+    async fn a_canceled_headerless_switch_has_not_moved_the_active_size() {
+        let dir = crate::testing::tempdir();
+        let lower = Arc::new(job(dir.path(), vec![0, 4_000]));
+        let main = Arc::new(Job { variants: vec![lower], ..job(dir.path(), vec![0, 4_000]) });
+        let guard = main.process.lock().await;
+        assert!(futures::poll!(Box::pin(main.activate(1))).is_pending());
+        assert_eq!(main.active.load(Relaxed), 0);
+        drop(guard);
+        assert_eq!(main.activate(1).await.unwrap().1, 0);
+        assert_eq!(main.active.load(Relaxed), 1);
+    }
+
+    #[tokio::test]
+    async fn changed_sizes_do_not_queue_a_cache_hit_or_a_release_behind_a_seek() {
+        let dir = crate::testing::tempdir();
+        let jobs = manager(dir.path());
+        let lower = Arc::new(job(dir.path(), vec![0, 4_000]));
+        let main = Arc::new(Job { variants: vec![lower.clone()], ..job(dir.path(), vec![0, 4_000]) });
+        lower.asked.store(true, Relaxed);
+        std::fs::write(lower.segment_path(0), b"ts").unwrap();
+        lower.mark_ready(0, Place::Disk);
+        let _turn = main.delivery.lock().await;
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert(transcoder_api::RENDITIONS_HEADER, "[2,[1]]".parse().unwrap());
+        tokio::time::timeout(Duration::from_secs(1), async {
+            crate::http::select_sizes(&main, &headers, false).await.unwrap();
+            jobs.open_segment(&main, 1, 0, 1).await.unwrap();
+            crate::http::select_sizes(&main, &headers, true).await.unwrap();
+        })
+        .await
+        .unwrap();
+        assert!(!main.select(1, &[0]).unwrap());
+        assert_eq!(main.status().rendition, 1);
+        assert!(matches!(jobs.ensure_producing(&main, 0).await, Err(ApiError::Busy(_))));
+    }
+
+    #[tokio::test]
+    async fn a_queued_reader_can_take_a_new_segment_before_the_producer_finishes() {
+        let dir = crate::testing::tempdir();
+        let job = job(dir.path(), vec![0, 4_000, 8_000]);
+        job.asked.store(true, Relaxed);
+        let _turn = job.delivery.lock().await;
+        let wait = job.turn(&job, || job.is_ready(0), Instant::now() + Duration::from_secs(1));
+        let (turn, ()) = tokio::join!(wait, async {
+            tokio::task::yield_now().await;
+            job.mark_ready(0, Place::Disk);
+            job.notify.notify_waiters();
+        });
+        assert!(turn.unwrap().is_none());
+    }
+
+    #[test]
+    fn a_seek_by_one_reader_keeps_anothers_segments_and_end_history() {
+        let dir = crate::testing::tempdir();
+        let job = job(dir.path(), (0..=400).map(|i| i * 4_000).collect());
+        for n in [0, 60, 200, 299] {
+            std::fs::write(job.segment_path(n), b"ts").unwrap();
+            job.mark_ready(n, Place::Disk);
+        }
+        job.runtime.lock().media_ends = Some(300);
+        job.hand_out_to(0, 1).unwrap();
+        job.hand_out_to(299, 2).unwrap();
+        assert!(job.hand_out_to(300, 1).is_err());
+        assert_eq!(job.hand_out_to(300, 2).unwrap(), job.empty_path());
+        job.last_requested.store(299, Relaxed);
+        let waiting = Waiting::register(&job, 200);
+        job.prune();
+        assert!(job.is_ready(0) && job.is_ready(200) && !job.is_ready(60));
+        drop(waiting);
+        for id in 3..=20 {
+            job.hand_out_to(299, id).unwrap();
+        }
+        job.prune();
+        assert!(!job.is_ready(0) && !job.is_ready(200));
+        assert_eq!(job.given.lock().0.len(), READERS);
+    }
+
+    /// A player that changes rendition may have taken the preceding
+    /// segment from another one.
     #[test]
     fn segments_past_the_end_are_for_players_that_play_on() {
         let dir = crate::testing::tempdir();
@@ -8814,7 +9049,7 @@ mod tests {
             stopped(&job).await;
             job.forget_from(1);
             let err = jobs.segment(&job, 7).await.unwrap_err();
-            assert!(matches!(&err, ApiError::Failed(m) if m == "there is no sound from segment 7 on"), "{err:?}");
+            assert!(matches!(&err, ApiError::NoSound(m) if m == "there is no sound from segment 7 on"), "{err:?}");
             let path = jobs.segment(&job, 1).await.unwrap();
             assert_eq!(decoded(&job, &path).0, 50);
             assert!(!job.runtime.lock().hardware_failed && job.status().warnings.is_empty());
@@ -9145,7 +9380,10 @@ mod tests {
         for (k, n) in [(0, 6), (2, 7)] {
             job.renditions()[k].forget_from(n);
             jobs.rendition_segment(&job, k, n).await.unwrap();
-            assert_eq!(jobs.rendition_init(&job, k).await.unwrap().1, inits[k].0);
+            // A different reader's miss cannot block a settled init.
+            let _busy = job.delivery.lock().await;
+            let cached = tokio::time::timeout(Duration::from_secs(1), jobs.rendition_init(&job, k)).await.unwrap();
+            assert_eq!(cached.unwrap().1, inits[k].0);
         }
         for (path, bytes) in &inits {
             assert_eq!(&std::fs::read(path).unwrap(), bytes, "{}", path.display());

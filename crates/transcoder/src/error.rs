@@ -25,6 +25,10 @@ pub enum ApiError {
     /// Capacity exhausted (too many concurrent transcodes).
     Busy(String),
     Timeout(String),
+    /// A reader sought past the last picture of a working job.
+    NoPicture(String),
+    /// A reader sought past the last usable sound of a working job.
+    NoSound(String),
     /// ffmpeg failed.
     Failed(String),
     Internal(anyhow::Error),
@@ -44,6 +48,8 @@ impl ApiError {
             ApiError::Conflict(_) => "conflict",
             ApiError::Busy(_) => "busy",
             ApiError::Timeout(_) => "timeout",
+            ApiError::NoPicture(_) => "no_picture",
+            ApiError::NoSound(_) => "no_sound",
             ApiError::Failed(_) => "ffmpeg_failed",
             ApiError::Internal(err) if err.is::<Unread>() => "unread",
             ApiError::Internal(_) => "internal",
@@ -62,6 +68,8 @@ impl ApiError {
             Self::Conflict(m) => Self::Conflict(m.clone()),
             Self::Busy(m) => Self::Busy(m.clone()),
             Self::Timeout(m) => Self::Timeout(m.clone()),
+            Self::NoPicture(m) => Self::NoPicture(m.clone()),
+            Self::NoSound(m) => Self::NoSound(m.clone()),
             Self::Failed(m) => Self::Failed(m.clone()),
             Self::Internal(err) if err.is::<Unread>() => Self::Internal(Unread::again(err).into()),
             Self::Internal(err) => Self::Internal(anyhow::anyhow!("{err:#}")),
@@ -96,7 +104,9 @@ impl IntoResponse for ApiError {
             ApiError::Conflict(m) => (StatusCode::CONFLICT, m),
             ApiError::Busy(m) => (StatusCode::SERVICE_UNAVAILABLE, m),
             ApiError::Timeout(m) => (StatusCode::GATEWAY_TIMEOUT, m),
-            ApiError::Failed(m) => (StatusCode::INTERNAL_SERVER_ERROR, m),
+            ApiError::NoPicture(m) | ApiError::NoSound(m) | ApiError::Failed(m) => {
+                (StatusCode::INTERNAL_SERVER_ERROR, m)
+            }
             ApiError::Internal(e) => {
                 tracing::error!(error = ?e, "internal error");
                 // With its causes: "probe failed: ffprobe: Access is denied".
@@ -130,6 +140,8 @@ mod tests {
             (ApiError::JobNotFound("gone".into()), 404, "job_not_found"),
             (ApiError::Busy("full".into()), 503, "busy"),
             (ApiError::Timeout("slow".into()), 504, "timeout"),
+            (ApiError::NoPicture("past end".into()), 500, "no_picture"),
+            (ApiError::NoSound("past sound".into()), 500, "no_sound"),
             (ApiError::Failed("unreadable".into()), 500, "ffmpeg_failed"),
             (ApiError::Internal(anyhow::anyhow!("boom")), 500, "internal"),
             (

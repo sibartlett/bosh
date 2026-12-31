@@ -12,7 +12,7 @@ use futures_util::stream::BoxStream;
 use tokio::sync::watch;
 use uuid::Uuid;
 
-use super::ending::{Ended, end, end_jobs};
+use super::ending::{Ended, end};
 use super::{Playback, Sending, Session};
 use crate::live::LiveChange;
 
@@ -155,14 +155,14 @@ impl Playback {
         // In a task of its own, as `discard`: a caller gone meanwhile
         // doesn't leave positions unwritten or jobs running.
         let this = self.clone();
-        tokio::spawn(async move {
+        super::ending::spawn_cleanup(async move {
             let mut jobs = Vec::new();
             for ended in ended {
                 let _ = this.inner.changes.send(LiveChange::Ended { session: ended.id, profile: ended.profile });
                 this.write_now(ended.id).await;
-                jobs.extend(ended.jobs);
+                jobs.push(ended.cleanup());
             }
-            futures_util::future::join_all(jobs.iter().map(|(transcoder, jobs)| end_jobs(transcoder, jobs))).await;
+            futures_util::future::join_all(jobs).await;
         });
         count
     }

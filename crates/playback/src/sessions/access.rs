@@ -8,7 +8,7 @@ use std::time::Duration;
 use catalog::CatalogError;
 use uuid::Uuid;
 
-use super::registering::{NotHeld, Unheld};
+use super::registering::NotHeld;
 use super::{PlayError, PlayRequest, Playback, Played, Session, Unplayable, Who};
 use crate::limits_changes::{LimitsChange, LimitsChanging};
 
@@ -114,8 +114,6 @@ impl Playback {
         from: &Option<crate::queue::StartedFrom>,
         waits: &LimitsWait,
     ) -> Result<Played, NotWithin> {
-        // Until it's held, its jobs end if it's dropped.
-        let mut unheld = Unheld::of(&session);
         // The work's libraries, which ratings written there may touch;
         // `None`, any library's may.
         let mut libraries = self.libraries_of(work).await;
@@ -126,7 +124,7 @@ impl Playback {
             // Read again after the mark: a change since that adds the work
             // to a library is then either seen here or told after it.
             libraries = self.libraries_of(work).await;
-            // Unreadable, they refuse it; dropped, `unheld` ends its jobs.
+            // Unreadable, they refuse it; dropping it releases its conversion.
             let access = self.limits_now(who.profile).await.map_err(LimitsUnread::refused)?;
             // As the copy's work now: the work asked for may have been
             // merged into another meanwhile. A catalog that can't be read
@@ -134,7 +132,12 @@ impl Playback {
             if let Some(access) = access {
                 match self.reaches_else(&access, work, session.copy).await {
                     Ok(None) => {}
-                    Ok(Some(others)) => return Err(NotWithin::Refused(others)),
+                    Ok(Some(others)) => {
+                        if let Some(job) = session.conversion.take() {
+                            job.refused().await;
+                        }
+                        return Err(NotWithin::Refused(others));
+                    }
                     Err(err) => {
                         tracing::warn!(%work, "a session can't be checked against its limits: {err}");
                     }
@@ -144,7 +147,7 @@ impl Playback {
             // held as it is, then checked once it runs.
             let last = read == LIMITS_READ_AT_MOST;
             let mark = (!last).then_some(Mark { at: seen, libraries: libraries.as_deref() });
-            match self.register(who, request, session, from.clone(), mark, &mut unheld).await {
+            match self.register(who, request, session, from.clone(), mark).await {
                 Ok(played) => {
                     if last {
                         self.still_allowed(who, work, &played).await?;

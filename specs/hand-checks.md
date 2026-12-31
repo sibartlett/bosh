@@ -1185,6 +1185,10 @@ Against the Synology unless the results say otherwise.
   Start a movie, pause and resume several times, seek both ways,
   buffer one player for over ten seconds and let it catch up. Remove
   one device and join again. Check the others keep their sound choices.
+- Force video conversion at the same quality and tracks on compatible
+  players. Check Dashboard counts one conversion. Change one player's
+  quality, check for two, then stop that player. Verify the first keeps
+  playing and stopping the last leaves no conversion running.
 - Record the share of playing time within 20 ms, time to recover after
   each interruption and audible delay separately. Check a sleeping TV,
   a profile that can't see the next movie and an older player that

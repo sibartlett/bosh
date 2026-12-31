@@ -287,13 +287,22 @@ impl Transcoder {
     /// A job's file (a playlist, a segment, an fMP4 init), as it comes:
     /// the caller reads its body. `file` is one of the names a job's
     /// playlists give, checked by the caller.
-    pub async fn job_file(&self, id: &str, file: &str) -> Result<reqwest::Response, TranscoderError> {
+    pub async fn job_file(
+        &self,
+        id: &str,
+        file: &str,
+        reader: Uuid,
+        sizes: Option<&str>,
+    ) -> Result<reqwest::Response, TranscoderError> {
         let url = self.job_url(id, Some(file))?;
-        let response = self
-            .client
-            .get(url)
+        let mut request = self.client.get(url);
+        if let Some(sizes) = sizes {
+            request = request.header(transcoder_api::RENDITIONS_HEADER, sizes);
+        }
+        let response = request
             .bearer_auth(&*self.token)
             .headers(carried())
+            .header(transcoder_api::READER_HEADER, reader.simple().to_string())
             .timeout(FILE_TIMEOUT)
             .send()
             .await
@@ -434,12 +443,19 @@ impl Transcoder {
     /// Keeps a job from expiring while its player is paused and asks for
     /// nothing.
     pub async fn touch_job(&self, id: &str) -> Result<(), TranscoderError> {
+        self.touch_sizes(id, None).await
+    }
+
+    pub(crate) async fn touch_sizes(&self, id: &str, sizes: Option<&str>) -> Result<(), TranscoderError> {
         if !is_job_id(id) {
             return Err(TranscoderError::Unreadable("a job's id isn't a name".into()));
         }
         let url = self.url(&format!("v1/jobs/{id}/touch"))?;
-        let response =
-            self.client.post(url).bearer_auth(&*self.token).headers(carried()).timeout(SHORT_TIMEOUT).send().await;
+        let mut request = self.client.post(url);
+        if let Some(sizes) = sizes {
+            request = request.header(transcoder_api::RENDITIONS_HEADER, sizes);
+        }
+        let response = request.bearer_auth(&*self.token).headers(carried()).timeout(SHORT_TIMEOUT).send().await;
         answer(response).await.map(drop)
     }
 

@@ -4,7 +4,9 @@
 
 #![allow(clippy::unwrap_used)]
 
+mod measurement;
 mod rewatch;
+mod sharing;
 
 use crate::common;
 
@@ -47,88 +49,9 @@ pub(crate) struct Setup {
     bytes: Vec<u8>,
 }
 
-/// A movie, scanned and probed (an hour of HEVC and AAC in Matroska), and
-/// playback with the fake transcoder, or none.
-pub(crate) async fn setup(transcoder: Option<Fake>) -> Setup {
-    setup_with(transcoder, &[]).await
-}
-
-/// The setup, with `beside` (subtitle files) beside the movie.
-async fn setup_with(transcoder: Option<Fake>, beside: &[&str]) -> Setup {
-    setup_files(transcoder, &["Heat (1995).mkv"], beside).await
-}
-
-/// The setup, the movie's folder holding `files` (each the same hour), with
-/// `beside` (subtitle files) beside the first.
-async fn setup_files(transcoder: Option<Fake>, files: &[&str], beside: &[&str]) -> Setup {
-    let dir = tempfile::tempdir().unwrap();
-    let db = db::migrated(&dir.path().join("bosh.db")).await;
-    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
-    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(7)));
-    let mut registry = integrations::Registry::new();
-    registry.register(Arc::new(sources_local::Local)).unwrap();
-    let connections = integrations::Connections::new(
-        context.clone(),
-        db.clone(),
-        registry,
-        integrations::SecretKey::derive(&[1; 32]),
-        dir.path().join("cache"),
-    );
-    let connection = sources_local::this_computer(&connections).await.unwrap();
-    let catalog = Catalog::new(context.clone(), db.clone());
-    let media = tempfile::tempdir().unwrap();
-    let added = catalog
-        .add_library(NewLibrary {
-            name: "Movies".into(),
-            kind: "movies".into(),
-            language: "en".into(),
-            country: "US".into(),
-            locations: vec![NewLocation { connection, root: media.path().to_str().unwrap().to_owned() }],
-        })
-        .await
-        .unwrap();
-    let full = media.path().join("Heat (1995)").join(files[0]);
-    std::fs::create_dir_all(full.parent().unwrap()).unwrap();
-    let bytes: Vec<u8> = (0..200_000u32).map(|n| (n % 251) as u8).collect();
-    for name in files {
-        let path = full.with_file_name(name);
-        std::fs::write(&path, &bytes).unwrap();
-        let file = std::fs::File::options().write(true).open(&path).unwrap();
-        file.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
-    }
-    for name in beside {
-        let path = full.with_file_name(name);
-        std::fs::write(&path, b"1\n00:00:00,000 --> 00:00:01,000\nHello\n").unwrap();
-        let file = std::fs::File::options().write(true).open(&path).unwrap();
-        file.set_modified(UNIX_EPOCH + Duration::from_secs(1_700_000_000)).unwrap();
-    }
-    let scanner = scan::Scanner::new(context.clone(), catalog.clone(), connections.clone());
-    scanner.scan(added.locations[0].id, || false).await.unwrap();
-
-    // Probed by a fake, which then stays the transcoder or goes: alike,
-    // to the videos it's given.
-    let given = transcoder.as_ref().map(|f| (f.videos.clone(), f.audios.clone(), f.ends.clone()));
-    let (videos, audios, ends) = given.unwrap_or_default();
-    let prober_fake = Fake { videos, audios, ends, ..Fake::new(TOKEN) };
-    let addr = prober_fake.clone().serve().await;
-    let url = Url::parse(&format!("http://{addr}/")).unwrap();
-    let probing = Transcoders::fixed(Transcoder::connect(url, TOKEN).await.unwrap());
-    let prober = Prober::new(catalog.clone(), connections.clone(), probing);
-    assert_eq!(prober.probe(None, || false).await.unwrap().probed, files.len());
-    prober.recount_durations().await.unwrap();
-
-    let transcoders = match &transcoder {
-        Some(fake) => {
-            let addr = fake.clone().serve().await;
-            let url = Url::parse(&format!("http://{addr}/")).unwrap();
-            Transcoders::fixed(Transcoder::connect(url, TOKEN).await.unwrap())
-        }
-        None => Transcoders::new(),
-    };
-    let playback = Playback::new(context, db.clone(), catalog.clone(), connections, transcoders.clone());
-    let work: Uuid = sqlx::query_scalar("SELECT id FROM works").fetch_one(db.read()).await.unwrap();
-    Setup { _dir: dir, media, clock, db, catalog, playback, transcoders, fake: transcoder, work, bytes }
-}
+mod fixture;
+pub(crate) use fixture::setup;
+use fixture::{capacity, setup_files, setup_with, start_player};
 
 /// A player that plays the file as it is.
 fn plays_it_all() -> DeviceProfile {
@@ -963,6 +886,7 @@ async fn a_player_that_goes_black_between_streams_isnt_stepped() {
 #[tokio::test]
 async fn a_session_is_kept_only_on_its_own_device_and_gives_its_automatic_on() {
     let s = setup(Some(Fake::new(TOKEN))).await;
+    capacity(&s.playback, 2).await;
     let who = sam_on(PHONE);
     let first = s.playback.play(who, s.at(one_size(), Some(Quality::Auto))).await.unwrap();
     s.later(30);
@@ -989,10 +913,9 @@ async fn a_session_is_kept_only_on_its_own_device_and_gives_its_automatic_on() {
     assert_eq!(change.quality, Some(QualityId::M2));
     let fourth = s.playback.play(who, step(first.session)).await.unwrap();
     assert_eq!(fourth.quality.playing, Some(QualityId::M2));
-    let third = fourth;
-    // Taken over on another device: none is kept.
-    s.playback.play(sam_on(TV), step(third.session)).await.unwrap();
-    assert!(matches!(s.playback.stream(&third.key, "0.ts").await, Err(StreamError::Gone)));
+    // The TV takes over the fourth while the first still occupies a slot.
+    s.playback.play(sam_on(TV), step(fourth.session)).await.unwrap();
+    assert!(matches!(s.playback.stream(&fourth.key, "0.ts").await, Err(StreamError::Gone)));
 }
 
 #[tokio::test]

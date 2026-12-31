@@ -1,12 +1,13 @@
 //! How much plays at once: a profile's streams, counted with its Live TV
 //! sessions, and the server's conversions (playback.md#sessions).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use uuid::Uuid;
 
-use super::{Limit, PlayError, Playback, Session, State, Who, is_live, is_replaced};
+use super::conversions::Conversion;
+use super::{Limit, PlayError, Playback, Session, State, Who, is_replaced};
 use crate::decide::Method;
 use crate::settings::Settings;
 
@@ -97,18 +98,6 @@ impl Playback {
         streams_limit(&self.state(), who, replaces, streams, &other, group).map(drop)
     }
 
-    /// The server's conversions; none to check without a transcoder, which
-    /// starting the stream then says.
-    pub(super) fn check_conversions(&self, who: Who, replaces: Option<Uuid>, method: Method) -> Result<(), PlayError> {
-        if method.converts_video() && !self.settings().convert_video {
-            return Err(PlayError::LimitReached { limit: Limit::NoVideoConversion, sessions: Vec::new() });
-        }
-        match self.conversion_limits() {
-            Some(limits) => conversions_limit(&self.state(), who, replaces, method, limits),
-            None => Ok(()),
-        }
-    }
-
     /// The server's conversions, `(streams, video conversions)`: what an
     /// administrator set, else the [defaults](Self::default_limits), within
     /// the transcoder's own limit.
@@ -143,11 +132,9 @@ impl Playback {
         Some(((videos * 2).min(jobs), videos.min(jobs)))
     }
 
-    /// The live sessions through the transcoder now, and of them those
-    /// converting video, for Activity's numbers. A session kept playing
-    /// while the one replacing it gets ready counts as that one.
+    /// Count a conversion once, from startup until its last consumer leaves.
     pub fn conversions_now(&self) -> (usize, usize) {
-        count_conversions(converting(&self.state()))
+        count_conversions(&self.state(), |_| true)
     }
 
     /// Whether ending `session` leaves room for another conversion where a
@@ -155,46 +142,47 @@ impl Playback {
     pub fn frees_a_conversion(&self, session: Uuid, limit: Limit) -> bool {
         let Some((streams, videos)) = self.conversion_limits() else { return false };
         let state = self.state();
-        let holds = |s: &Session| match limit {
-            Limit::Conversions => true,
-            Limit::VideoConversions => s.method.converts_video(),
-            _ => false,
-        };
-        // Room made meanwhile by another that ended isn't this one's doing.
-        if !converting(&state).any(|s| s.id == session && holds(s)) {
+        let Some(job) = state.sessions.get(&session).and_then(|s| s.conversion.as_ref()) else { return false };
+        if job.lost() || !(limit == Limit::Conversions || limit == Limit::VideoConversions && job.video()) {
             return false;
         }
-        let (others, video) = count_conversions(converting(&state).filter(|s| s.id != session));
+        let (others, video) = count_conversions(&state, |s| s.id != session);
         // Past the streams' limit, the play converts no video or has room to.
-        others < streams && (limit == Limit::Conversions || video < videos)
+        let (running, _) = count_conversions(&state, |_| true);
+        others < running && others < streams && (limit == Limit::Conversions || video < videos)
     }
 }
 
-/// The profile's live sessions but those a new one of `who` ends.
-/// A session kept while its replacement gets ready counts as the one that
-/// replaces it.
-fn others(state: &State, who: Who, replaces: Option<Uuid>) -> impl Iterator<Item = &Session> {
-    state.sessions.values().filter(move |s| {
-        s.ended.is_none() && s.kept.is_none_or(|(by, _)| !is_live(state, by)) && !is_replaced(s, who, replaces)
-    })
-}
-
-/// The live sessions through the transcoder. One kept playing while the one
-/// replacing it gets ready counts as that one.
-fn converting(state: &State) -> impl Iterator<Item = &Session> {
+/// A conversion counts even before registration. Exclude one being
+/// replaced only if no other player still needs it.
+pub(super) fn count_conversions(state: &State, keep: impl Fn(&Session) -> bool) -> (usize, usize) {
+    // Each start or registered consumer holds one strong reference.
+    // Count pending joins too when deciding what a replacement frees.
+    let mut excluded = HashMap::new();
+    for s in state.sessions.values().filter(|s| !keep(s)) {
+        if let Some(c) = &s.conversion {
+            *excluded.entry(Arc::as_ptr(c)).or_insert(0usize) += 1;
+        }
+    }
     state
-        .sessions
-        .values()
-        .filter(|s| s.ended.is_none() && s.kept.is_none_or(|(by, _)| !is_live(state, by)) && s.method.is_stream())
-}
-
-/// How many there are, and how many of them convert video.
-fn count_conversions<'a>(converting: impl Iterator<Item = &'a Session>) -> (usize, usize) {
-    converting.fold((0, 0), |(streams, video), s| (streams + 1, video + usize::from(s.method.converts_video())))
+        .conversions
+        .iter()
+        .filter(|e| e.conversion.strong_count() > excluded.get(&e.conversion.as_ptr()).copied().unwrap_or(0))
+        .filter_map(|e| e.conversion.upgrade())
+        .filter(|c| !c.lost())
+        .fold((0, 0), |(streams, videos), c| {
+            let n = c
+                .remake
+                .sizes
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .count(|id| state.sessions.get(id).is_some_and(&keep));
+            (streams + n, videos + n * usize::from(c.video()))
+        })
 }
 
 // Keep a real session id for the limit answer. A group counts even when
-// the device that first joined it leaves. Conversions still use all sessions.
+// the device that first joined it leaves.
 fn profile_streams(state: &State, who: Who, replaces: Option<Uuid>, joining: Option<Uuid>) -> Vec<Uuid> {
     let mut counted: HashSet<_> = joining.into_iter().collect();
     state
@@ -239,11 +227,21 @@ pub(super) fn streams_limit(
     Err(PlayError::LimitReached { limit: Limit::Streams, sessions: own })
 }
 
-/// A new stream replacing a play may keep it only if both fit.
-pub(super) fn fits_alongside(state: &State, method: Method, limits: Option<(usize, usize)>) -> bool {
-    let Some((streams, videos)) = limits.filter(|_| method.is_stream()) else { return true };
-    let (running, video) = count_conversions(converting(state));
-    running < streams && (!method.converts_video() || video < videos)
+/// A synchronized stream may keep the original play only if both fit.
+pub(super) fn fits_alongside(
+    state: &State,
+    session: &Session,
+    replaces: Option<Uuid>,
+    limits: Option<(usize, usize)>,
+) -> bool {
+    let (Some((streams, videos)), Some(c)) = (limits, &session.conversion) else { return true };
+    let (running, video) = count_conversions(state, |s| {
+        // A synchronized retry ends the previous attempt but keeps the
+        // original play.
+        let same = s.profile == session.profile && s.device == session.device;
+        !same || Some(s.id) != replaces
+    });
+    running <= streams && (!c.video() || video <= videos)
 }
 
 /// Whether another stream of `method` fits the server's conversions,
@@ -254,20 +252,35 @@ pub(super) fn conversions_limit(
     replaces: Option<Uuid>,
     method: Method,
     (streams, videos): (usize, usize),
+    started: Option<&Arc<Conversion>>,
 ) -> Result<(), PlayError> {
-    let running: Vec<&Session> = others(state, who, replaces).filter(|s| s.method.is_stream()).collect();
+    // Joining a live conversion requires no capacity even if the
+    // administrator has since lowered the limits.
+    if started.is_some_and(|c| {
+        state.sessions.values().any(|s| s.conversion.as_ref().is_some_and(|held| Arc::ptr_eq(c, held)))
+    }) {
+        return Ok(());
+    }
+    let keep = |s: &Session| !is_replaced(s, who, replaces);
+    let (running, video) = count_conversions(state, keep);
+    let additional = usize::from(started.is_none());
     let own = |video: bool| -> Vec<Uuid> {
-        running
-            .iter()
-            .filter(|s| s.profile == who.profile && (!video || s.method.converts_video()))
+        state
+            .sessions
+            .values()
+            .filter(|s| {
+                s.conversion.as_ref().is_some_and(|c| !c.lost() && (!video || c.video()))
+                    && keep(s)
+                    && s.profile == who.profile
+            })
             .map(|s| s.id)
             .collect()
     };
     // The narrower first: past both, only a video conversion's end makes room.
-    if method.converts_video() && running.iter().filter(|s| s.method.converts_video()).count() >= videos {
+    if started.map_or(method.converts_video(), |c| c.video()) && video + additional > videos {
         return Err(PlayError::LimitReached { limit: Limit::VideoConversions, sessions: own(true) });
     }
-    if running.len() >= streams {
+    if running + additional > streams {
         return Err(PlayError::LimitReached { limit: Limit::Conversions, sessions: own(false) });
     }
     Ok(())

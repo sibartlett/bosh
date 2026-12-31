@@ -623,8 +623,26 @@ fn parse_range(value: &str, total: u64) -> Option<Option<(u64, u64)>> {
     Some(Some((start, end)))
 }
 
-async fn touch_job(State(state): Shared, Path(id): Path<String>) -> ApiResult<StatusCode> {
+pub(crate) async fn select_sizes(job: &Arc<crate::job::Job>, headers: &HeaderMap, wait: bool) -> ApiResult<()> {
+    if let Some(sizes) = headers.get(transcoder_api::RENDITIONS_HEADER) {
+        let (revision, sizes): (u64, Vec<usize>) = serde_json::from_slice(sizes.as_bytes())
+            .map_err(|_| ApiError::BadRequest("invalid active renditions".into()))?;
+        // A file may be ready already. Only a touch needs confirmation
+        // that the slot has been returned, even if a GET got here first.
+        if job.select(revision, &sizes)? || wait {
+            let job = job.clone();
+            let task = tokio::spawn(async move { job.park_unused().await });
+            if wait {
+                task.await.map_err(|e| ApiError::Internal(e.into()))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn touch_job(State(state): Shared, Path(id): Path<String>, headers: HeaderMap) -> ApiResult<StatusCode> {
     let job = state.jobs.get(&id).ok_or_else(|| ApiError::JobNotFound(format!("job {id} not found")))?;
+    select_sizes(&job, &headers, true).await?;
     job.touch();
     Ok(StatusCode::NO_CONTENT)
 }
@@ -640,8 +658,13 @@ async fn job_bitrate(
     Ok(Json(BitrateChanged { bitrate_kbps }))
 }
 
-async fn job_file(State(state): Shared, Path((id, file)): Path<(String, String)>) -> ApiResult<Response> {
+async fn job_file(
+    State(state): Shared,
+    Path((id, file)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
     let job = state.jobs.get(&id).ok_or_else(|| ApiError::JobNotFound(format!("job {id} not found")))?;
+    select_sizes(&job, &headers, false).await?;
     let unknown = || ApiError::NotFound(format!("unknown file {file}"));
     let (k, n) = match JobFile::parse(&file).ok_or_else(unknown)? {
         // A segment in a format the job doesn't make names nothing.
@@ -666,8 +689,16 @@ async fn job_file(State(state): Shared, Path((id, file)): Path<(String, String)>
             return Ok((headers, playlist).into_response());
         }
     };
-    let (rendition, path) = state.jobs.rendition_segment(&job, k, n).await?;
-    let handle = tokio::fs::File::open(&path).await?;
+    let reader = match headers.get(transcoder_api::READER_HEADER) {
+        None => 0,
+        Some(value) => value
+            .to_str()
+            .ok()
+            .filter(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            .and_then(|s| u128::from_str_radix(s, 16).ok())
+            .ok_or_else(|| ApiError::BadRequest("invalid HLS reader".into()))?,
+    };
+    let (rendition, _, handle) = state.jobs.open_segment(&job, k, n, reader).await?;
     let len = handle.metadata().await?.len();
     rendition.record_served(len);
     Metrics::inc(&state.metrics.segments_served);

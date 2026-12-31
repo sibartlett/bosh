@@ -78,8 +78,14 @@ own first. Use the TV’s controls for its sound.
    the players have settled.
 
 Pause, resume, skip or stop in Bosh to control the whole group.
-The players share one queue. Each browser keeps its own volume, audio and
-subtitles. To change who’s watching or mute one player, choose
+The players share one queue. Each browser keeps its own volume, quality,
+audio and subtitles. If several players need the same video conversion,
+Bosh converts the video once. A different quality, audio track or
+subtitles drawn into the picture can require another conversion.
+With **Automatic**, two browsers can pick different sizes. If the
+server runs out of room, try the same quality on both.
+
+To change who’s watching or mute one player, choose
 **Devices** under **Now playing**, make your changes and choose
 **Apply changes**. To join from an open player, choose **Watch on
 another device** and then **Join** beside the group name.

@@ -3,14 +3,9 @@
 // commit 3eb451cce; Rockchip from commit f1abe05b7, #361, and commit 20334b9a7, #498; CUDA and Metal from commit
 // 280997b26, #468), Copyright (c) 2026 the Pley authors, AGPL-3.0-only.
 
-//! Wire protocol between the Bosh media server and a Bosh transcoder node.
-//!
-//! The transcoder is a separate program that owns every interaction with
-//! FFmpeg. The server talks to it over plain HTTP + JSON using the types in
-//! this crate. See `docs/TRANSCODER.md` for the endpoint list.
-//!
-//! Conventions: all timestamps are unix **milliseconds** (`*_ms`), durations are
-//! milliseconds, stream indexes are FFmpeg input stream indexes.
+//! The server talks to the transcoder, which runs FFmpeg, over HTTP
+//! and JSON. See `docs/TRANSCODER.md` for endpoints. Timestamps use Unix
+//! milliseconds, durations use milliseconds and stream indexes are FFmpeg's.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -18,7 +13,12 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 /// Protocol version spoken by this crate. Bumped on breaking changes.
-pub const API_VERSION: u32 = 1;
+pub const API_VERSION: u32 = 2;
+
+/// Opaque playback session id (32 hex digits), never an authorization.
+pub const READER_HEADER: &str = "x-bosh-reader";
+/// JSON pair of revision and active rendition indexes.
+pub const RENDITIONS_HEADER: &str = "x-bosh-renditions";
 
 /// The longest the transcoder waits for a drive that doesn't answer before it
 /// says so to whoever asked for a job, a conversion or a player's subtitles.
@@ -1617,10 +1617,9 @@ pub struct JobRequest {
     /// more bits than it says, and everything else the same; the job's
     /// `master.m3u8` lists them after `video`'s `index.m3u8`, as
     /// `v1.m3u8`… with segments `v1-{n}.ts`…, laid out as `index.m3u8`'s,
-    /// so the player can move at any segment. Only one makes segments at a
-    /// time: the one the player asked last. Ignored unless the video is
-    /// transcoded into segments (a copy, a conversion), and a rendition no
-    /// smaller than the one above it is left out ([`JobCreated::variants`]).
+    /// so a player can move at any segment. Only active sizes produce
+    /// segments. Ignored unless transcoding to segments. Sizes no smaller
+    /// than the one above are omitted ([`JobCreated::variants`]).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub variants: Vec<VariantRequest>,
     /// How the segments are packaged: MPEG-TS (`{n}.ts`), or fragmented MP4

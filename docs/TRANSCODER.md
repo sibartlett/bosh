@@ -145,6 +145,8 @@ Errors are `{"code": "...", "message": "..."}`:
 | 403 | `forbidden` | no token, and the request is addressed to another host than this computer |
 | 404 | `job_not_found` | unknown job (expired, deleted, or the transcoder restarted) |
 | 404 | `not_found` | unknown file, or segment out of range |
+| 500 | `no_sound` | A seek past the usable sound. Other readers can keep playing. |
+| 500 | `no_picture` | A seek past the picture. Other readers can keep playing. |
 | 500 | `ffmpeg_failed` | FFmpeg or FFprobe could not process the file |
 | 500 | `unread` | the file can't be read now, or not to its end (its share dropped, a disk's read error, no permission): worth asking again later |
 | 500 | `internal` | anything else (FFprobe could not be started, say) |
@@ -821,6 +823,57 @@ is in
 [playback.md](../specs/playback.md#quality).
 This section is how the transcoder serves them.
 
+### Shared readers
+
+Managed and external transcoders both use protocol version 2 on the
+existing `/v1` routes. The server checks `api_version` and the release
+at connection time. Upgrade the two programs together.
+
+The server sends `X-Bosh-Reader` on HLS file requests, a playback
+session id in 32 hexadecimal digits. It carries no authority. Requests
+still need the transcoder token. A caller omitting the header uses
+the default reader. An invalid reader on a segment request returns 400.
+
+The server owns [matching players](../specs/playback.md#shared-video-conversions).
+The transcoder queues requests that need to start or restart a process.
+Even while queued, a request can take its segment or initialization file
+as soon as the running process makes it.
+
+For adaptive streams the server sends `X-Bosh-Renditions` on segments
+and initialization files. Its value is a JSON pair of a revision and
+the selected rendition indexes, for example `[3,[0,1]]`. A smaller set
+also goes on a job touch so a departing reader releases its encoder
+even without another fetch. The touch waits for the encoder to stop.
+A cached file can go out immediately. An older revision cannot restore
+a size that was released. Each
+selected size can run its own process, within the transcoder's slots.
+Each additional size counts against the server's stream and video limits.
+A request over capacity gets the usual unavailable response without
+switching off the existing size. Without the header a job starts with
+one active size. A switch or a restart can add to `processes_started`
+without adding to `jobs_created`.
+
+The job remembers the last 16 readers across all renditions. Only a reader
+that received a segment near the end can play on through the empty tail.
+A seek there by a different reader still fails. Readers active in the
+last minute also keep their recent window during [housekeeping](#housekeeping).
+The last session to leave releases the job with the usual DELETE.
+
+To measure first-segment delivery on loopback, install FFmpeg and
+FFprobe and run from the repository root:
+
+```sh
+cargo build -p transcoder
+BOSH_TEST_TRANSCODER="$PWD/target/debug/bosh-transcoder" cargo test -p playback --test it synchronized_delivery -- --ignored --nocapture
+```
+
+The test generates a 32-second clip, launches a private managed transcoder
+and prints elapsed milliseconds for three concurrent receivers and changes
+in both counters. A separate 96-second clip exercises two interleaved
+sizes at server limits of one and two, measuring starts and sampling
+running processes after each pair. It measures delivery before decoding.
+It cannot measure presentation times, clock error or speaker delay.
+
 ### Segment layout
 
 A job's segment layout is fixed when it is created, so the whole VOD playlist
@@ -1202,7 +1255,9 @@ N of them use the slowest that makes 2 N times real time alone.
 - A process idle for 60 s (a paused player) is stopped. A job idle for 20
   minutes expires.
 - Segments more than 6 minutes behind the playhead are deleted, in small
-  batches. In memory: more than a minute behind or 3 minutes ahead.
+  batches. In memory, more than a minute behind or 3 minutes ahead.
+  Keep the same time behind each [recent reader](#shared-readers) and
+  up to 3 minutes ahead of each. Protect a requested segment until opened.
 - At start, segments left from an earlier run are removed, and in memory
   those of transcoders that are gone (a crash).
 - FFmpeg never outlives the transcoder: on Windows it runs in a kill-on-close
@@ -1256,8 +1311,8 @@ smaller renditions:
   none, VP9's profile's, 8 bits for 0 and 1 and 10 for 2 and 3, else 10
   bits for HDR and 8 for SDR; VP9 over 8 bits with no profile is profile
   2).
-- Only the rendition the player asked for last has a running process; the
-  others stop, keeping what they made.
+- Only [selected sizes](#shared-readers) need running processes.
+  When a size stops, it keeps what it made. A cache hit needs no restart.
 - They expire with the job. The job's status is the playing rendition's
   (`rendition`, `variants`), with what all of them served.
 
