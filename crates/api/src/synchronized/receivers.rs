@@ -72,7 +72,9 @@ async fn control_tv(
     let epoch = {
         let mut groups = state.synchronized.lock();
         let g = groups.get_mut(&id).filter(|g| g.receiver(target, ticket).is_some()).ok_or(TargetError::Gone)?;
-        if from.account != g.account {
+        if from.account != g.account
+            || (g.live.is_some() && (from.profile != g.owner.profile || matches!(command, Command::Stop)))
+        {
             // Sharing the TV never grants a remote control of the other rooms.
             if !matches!(command, Command::Stop) {
                 return Err(TargetError::Refused);

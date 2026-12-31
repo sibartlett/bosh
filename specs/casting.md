@@ -324,6 +324,10 @@ The in-memory receiver verifies the binary commands with this timing
 model. Whether physical receivers honor these positions on rolling
 playlists remains a [hand check](hand-checks.md). A TV without usable
 timing cannot establish alignment. TV sound stays on the device.
+Check for another profile's cast or pending request before connecting
+and again when registering the TV. Leave that playback alone. Show the
+group in Now playing. A Stop addressed to one shared TV removes only
+that TV. A Stop addressed to the session ends it for everyone.
 
 The following rules describe a cast to one device.
 

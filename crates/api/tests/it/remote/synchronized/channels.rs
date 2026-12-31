@@ -121,6 +121,19 @@ async fn two_live_tvs_share_a_connection_and_start_at_the_same_media_time() {
         assert_eq!(list[0]["members"][i]["status"], "in_sync", "{list}");
         assert!(screen.positions.iter().all(|(t, p)| (*p - 54000 - (*t - at).max(0)).abs() <= 10));
     }
+    tokio::time::resume();
+    drop(_clock);
+    let sam = targets::Who { account: SAM.account, profile: SAM.profile };
+    let alex = targets::Who { account: ALEX.account, profile: ALEX.profile };
+    // Group members have no solo channel remote on a second browser.
+    assert!(s.api.targets().find(&sam, members[0]).unwrap().state.channel.is_none());
+    let other = json!({"members":members,"channel":channel});
+    assert_eq!(call(&s, "alex", "POST", SESSIONS, Some(other)).await.0, 409);
+    assert_eq!(screens.screen("tv").loads.len(), 1);
+    s.api.targets().send(&alex, members[0], targets::Command::Stop).await.unwrap();
+    let list = sessions(&s, "sam").await;
+    assert_eq!(list[0]["members"].as_array().unwrap().len(), 1);
+    assert_eq!(list[0]["members"][0]["target"], json!(members[1]));
     assert_eq!(control(&s, "sam", id, json!({"action":"stop"})).await, 204);
 }
 
@@ -198,6 +211,8 @@ async fn mixed_live_play_observes_limits_and_access_and_seeks_on_the_shared_cloc
     let clock = airplay::pause();
     airplay::advance(&s, 20).await;
     web.expect("play").await;
+    assert_eq!(control(&s, "sam", id, json!({"action":"resume"})).await, 204);
+    assert_eq!(sessions(&s, "sam").await[0]["mode"], "play");
     let at = web.plan["at_ms"].as_i64().unwrap();
     web.read("playing", 2000, 54000 + 2000 - at).await;
     assert_eq!(screens.screen("tv").live_sequences, [40]);
@@ -239,4 +254,25 @@ async fn rapid_changes_retire_old_playlists_even_when_the_sequence_repeats() {
     assert_eq!(list[0]["members"].as_array().unwrap().len(), 2);
     assert_eq!(call(&s, "sam", "GET", &load, None).await.0, 404);
     assert_eq!(control(&s, "sam", id, json!({"action":"stop"})).await, 204);
+}
+
+#[tokio::test]
+async fn replacing_the_selected_viewers_counts_each_device_once_in_either_order() {
+    let (s, _, channel) = rooms().await;
+    let a = Player::announce(&s, "sam", 11, true).await;
+    let b = Player::announce(&s, "sam", 12, true).await;
+    let c = Player::announce(&s, "sam", 13, true).await;
+    let limits = limits::ProfileLimits::new(Context::system(), s.db.clone());
+    limits.set(SAM.profile, limits::Limits { streams: 2, ..Default::default() }).await.unwrap();
+    for members in [[&a.id, &b.id], [&b.id, &a.id], [&a.id, &b.id]] {
+        let start = json!({"members":members,"channel":channel});
+        let (status, group) = call(&s, "sam", "POST", SESSIONS, Some(start)).await;
+        assert_eq!(status, 201, "{group}");
+        let start = json!({"members":[a.id,c.id],"channel":channel});
+        let (status, _) = call(&s, "sam", "POST", SESSIONS, Some(start)).await;
+        assert_eq!(status, 429);
+        let active = sessions(&s, "sam").await;
+        assert_eq!(active[0]["id"], group["id"]);
+        assert_eq!(active[0]["members"].as_array().unwrap().len(), 2);
+    }
 }

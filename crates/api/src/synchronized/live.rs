@@ -92,6 +92,10 @@ pub(crate) async fn allowed(state: &AppState, viewer: Viewer, channel: Uuid) -> 
 fn check(state: &AppState, viewer: Viewer, selection: &Selection) -> Result<(), ApiError> {
     for (target, choice) in selection {
         choice.check(state, viewer, *target)?;
+        let caster = cast::Caster { account: viewer.account, profile: viewer.profile };
+        if choice.tv.is_some() && !state.casting.get().is_some_and(|c| c.available_for_live(caster, *target)) {
+            return Err(conflict());
+        }
         if choice.tv.is_none() && choice.link.live.is_none() {
             return Err(receivers::unsupported(*target));
         }
@@ -110,8 +114,9 @@ fn check(state: &AppState, viewer: Viewer, selection: &Selection) -> Result<(), 
 struct Prepared {
     streams: Vec<Stream>,
     timeline: Timeline,
-    browsers: Vec<Uuid>,
-    titles: Vec<Uuid>,
+    devices: Vec<Uuid>,
+    replaced: Vec<Uuid>,
+    most: usize,
 }
 
 async fn prepare(
@@ -134,13 +139,14 @@ async fn prepare(
     // Negotiate once for the group, including each browser's own network.
     // A late join can use the current output or decline it, never move it.
     let playback = playback(state)?;
-    let browsers = selection
-        .iter()
-        .filter(|(_, choice)| choice.tv.is_none())
-        .map(|(_, choice)| choice.link.device)
-        .collect::<Vec<_>>();
-    let titles = playback.device_titles(profile, &browsers);
-    if existing.is_some() && !titles.is_empty() {
+    // A TV uses the target id for a channel and a playback device id
+    // for a title. Each replacement is scoped to this profile.
+    let devices: Vec<_> = selection.iter().map(|(_, choice)| choice.link.device).collect();
+    let watching: Vec<_> =
+        selection.iter().map(|(target, c)| if c.tv.is_some() { *target } else { c.link.device }).collect();
+    let mut replaced = playback.device_titles(profile, &devices);
+    replaced.extend(tuning.group_replacements(profile, &watching, zap));
+    if existing.is_some() && !replaced.is_empty() {
         return Err(conflict());
     }
     let mut plays = Plays {
@@ -190,7 +196,7 @@ async fn prepare(
             take_over: None,
             replaces: None,
             streams: Some(streams),
-            uncounted: Vec::new(),
+            uncounted: replaced.clone(),
             asked: Some(zap),
         };
         let watching = tuning.prepare_group(watch).await.map_err(|e| match e {
@@ -226,7 +232,7 @@ async fn prepare(
     if viewers.iter().any(|v| !v.current()) {
         return Err(conflict());
     }
-    Ok(Prepared { streams: viewers, timeline, browsers, titles })
+    Ok(Prepared { streams: viewers, timeline, devices, replaced, most: streams })
 }
 
 fn install(
@@ -237,7 +243,7 @@ fn install(
     at: i64,
 ) -> Result<(), ApiError> {
     let playback = playback(state)?;
-    let Prepared { streams, timeline, browsers, titles } = prepared;
+    let Prepared { streams, timeline, devices, replaced, most } = prepared;
     let row = &streams.first().ok_or_else(invalid)?.watching.channel;
     let id = group.id;
     let generation = state.context.new_id();
@@ -250,9 +256,14 @@ fn install(
         generation,
     };
     let ids: Vec<_> = streams.iter().map(|s| s.watching.session).collect();
-    if !state.tuning.get().ok_or_else(unavailable)?.commit_group(group.owner.profile, &ids, false)
-        || !playback.replace_titles(group.owner.profile, &browsers, &titles)
-    {
+    if !state.tuning.get().ok_or_else(unavailable)?.commit_group(
+        group.owner.profile,
+        &ids,
+        false,
+        most,
+        &replaced,
+        || playback.replace_titles(group.owner.profile, &devices, &replaced),
+    ) {
         return Err(conflict());
     }
     group.abort(playback, at);
@@ -329,9 +340,12 @@ pub(super) async fn act(
     action: Control,
 ) -> Result<(), ApiError> {
     let playback = playback(state)?;
+    // A Stop applies to this session even across a hold or disconnect.
+    // Keep the household check below when the group has a TV.
+    let stopping = matches!(action, Control::Stop);
     let (channel, targets, timeline, tv) = {
         let groups = state.synchronized.lock();
-        let g = groups.get(&id).filter(|g| g.epoch == epoch).ok_or_else(conflict)?;
+        let g = groups.get(&id).filter(|g| stopping || g.epoch == epoch).ok_or_else(conflict)?;
         let b = g.live.as_ref().ok_or_else(conflict)?;
         if b.changing && !matches!(action, Control::Stop | Control::Channel { .. } | Control::Next | Control::Previous)
         {
@@ -362,32 +376,38 @@ pub(super) async fn act(
         }
         let zap = state.tuning.get().ok_or_else(unavailable)?.asks();
         let mut prepared = prepare(state, viewer, channel, &selection, Some(timeline.clone()), zap).await?;
-        Some((selection.pop().ok_or_else(invalid)?.1, prepared.streams.pop().ok_or_else(invalid)?))
+        Some((selection.pop().ok_or_else(invalid)?.1, prepared.streams.pop().ok_or_else(invalid)?, prepared.most))
     } else {
         None
     };
     let mut groups = state.synchronized.lock();
     let at = now(state);
-    if let Some((choice, _)) = &joining
+    if let Some((choice, _, _)) = &joining
         && groups
             .values()
             .any(|g| g.account == viewer.account && g.players.iter().any(|p| p.who.device == choice.link.device))
     {
         return Err(conflict());
     }
-    let g = groups.get_mut(&id).filter(|g| g.epoch == epoch).ok_or_else(conflict)?;
+    let g =
+        groups.get_mut(&id).filter(|g| g.epoch == epoch || (stopping && (tv || !g.has_tv()))).ok_or_else(conflict)?;
     let range = timeline.range();
     let position = g.position(at).clamp(range.earliest(), range.end_ms);
     match action {
-        Control::Pause | Control::Resume => g.hold(position, matches!(action, Control::Pause), at),
+        Control::Pause | Control::Resume => {
+            let pause = matches!(action, Control::Pause);
+            if g.paused() != pause {
+                g.hold(position, pause, at);
+            }
+        }
         Control::Seek { position_ms } => g.hold(position_ms.clamp(range.earliest(), range.live()), g.paused(), at),
         Control::Live => g.hold(range.live(), false, at),
         Control::Join { target } => {
-            let (choice, stream) = joining.ok_or_else(conflict)?;
+            let (choice, stream, most) = joining.ok_or_else(conflict)?;
             choice.check(state, viewer, target)?;
-            if (choice.tv.is_none() && !playback.device_titles(viewer.profile, &[choice.link.device]).is_empty())
-                || !stream.tuning.commit_group(viewer.profile, &[stream.watching.session], true)
-            {
+            if !stream.tuning.commit_group(viewer.profile, &[stream.watching.session], true, most, &[], || {
+                playback.device_titles(viewer.profile, &[choice.link.device]).is_empty()
+            }) {
                 return Err(conflict());
             }
             g.add_live(playback, target, choice, stream, at);
@@ -424,7 +444,7 @@ impl Drop for Changing<'_> {
             && g.live.as_ref().is_some_and(|b| b.generation == self.generation && b.changing)
             && let Some(playback) = self.state.playback.get()
         {
-            g.abort(playback, now(self.state));
+            g.finish_players(playback, now(self.state), true);
             groups.remove(&self.id);
         }
     }

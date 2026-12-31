@@ -275,7 +275,7 @@ pub(crate) async fn list(
     operation_id = "start_synchronized_session", tag = "remote",
     request_body = StartSynchronizedSession,
     responses((status = 201, body = SessionInfo), (status = 400, body = ApiError), (status = 401, body = ApiError),
-        (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError), (status = 503, body = ApiError)),
+        (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError), (status = 429, body = ApiError), (status = 503, body = ApiError)),
     extensions(("x-access" = json!("session"))))]
 pub(crate) async fn start(
     State(state): State<AppState>,
@@ -382,7 +382,7 @@ async fn begin(
     operation_id = "control_synchronized_session", tag = "remote",
     params(("id" = Uuid, Path, description = "Running session")), request_body = Control,
     responses((status = 204), (status = 400, body = ApiError), (status = 401, body = ApiError),
-        (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError), (status = 503, body = ApiError)),
+        (status = 404, body = ApiError), (status = 409, body = ApiError), (status = 422, body = ApiError), (status = 429, body = ApiError), (status = 503, body = ApiError)),
     extensions(("x-access" = json!("session"))))]
 pub(crate) async fn control(
     State(state): State<AppState>,

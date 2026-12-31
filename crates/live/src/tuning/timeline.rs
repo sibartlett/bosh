@@ -106,7 +106,27 @@ impl Timeline {
     }
 
     pub async fn refresh(&self) -> Option<()> {
-        let text = playlist(&self.transcoder, &self.output).await?;
+        // Retry short transport failures against this very same job.
+        // A missing job, malformed playlist or lost overlap ends the clock.
+        let text = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                match self.transcoder.live_file(&self.output, "index.m3u8").await {
+                    Ok(response) => {
+                        if let Ok(text) = response.text().await {
+                            return Some(text);
+                        }
+                    }
+                    Err(
+                        playback::TranscoderError::Unreachable(_)
+                        | playback::TranscoderError::Refused { status: 500..=599, .. },
+                    ) => {}
+                    Err(_) => return None,
+                }
+                tokio::time::sleep(Duration::from_millis(250)).await;
+            }
+        })
+        .await
+        .ok()??;
         if self.window.lock().unwrap_or_else(PoisonError::into_inner).text == text {
             return Some(());
         }
@@ -132,8 +152,30 @@ impl Session {
 }
 
 impl Tuning {
+    /// The old viewers a successful start would replace. Only these ids
+    /// can be left out of the count while both sets are still present.
+    pub fn group_replacements(&self, profile: Uuid, devices: &[Uuid], zap: u64) -> Vec<Uuid> {
+        self.0
+            .state()
+            .sessions
+            .values()
+            .filter(|s| s.viewer.profile == profile && devices.contains(&s.device) && s.zap < zap)
+            .map(|s| s.id)
+            .collect()
+    }
+
     /// Recheck every reservation together before ending any older viewer.
-    pub fn commit_group(&self, profile: Uuid, ids: &[Uuid], joining: bool) -> bool {
+    pub fn commit_group(
+        &self,
+        profile: Uuid,
+        ids: &[Uuid],
+        joining: bool,
+        most: usize,
+        replaced: &[Uuid],
+        replace_titles: impl FnOnce() -> bool,
+    ) -> bool {
+        let count = self.0.plays.get().and_then(|plays| plays.counting());
+        let _counting = count.as_ref().map(playback::StreamsCount::hold);
         let mut devices = Vec::new();
         {
             let state = self.0.state();
@@ -151,6 +193,12 @@ impl Tuning {
                     return false;
                 }
                 devices.push((s.device, s.zap));
+            }
+            let Some(&(device, _)) = devices.first() else { return false };
+            // Count the first viewer as the one being added. All other
+            // prepared viewers already count, along with unrelated plays.
+            if self.0.fits(&state, (profile, device), None, replaced, most).is_err() || !replace_titles() {
+                return false;
             }
         }
         self.0.end_where(
@@ -269,5 +317,50 @@ mod tests {
             assert!(w.advance(Window::parse(window(first, &[seconds, 2., 1.])).unwrap()).is_none());
         }
         assert!(Window::parse(window(43, &[2.]) + "#EXT-X-DISCONTINUITY\n").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_temporary_failure_retries_the_same_job_but_a_missing_job_ends_the_timeline() {
+        use axum::{Json, Router, http::StatusCode, routing::get};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}/", listener.local_addr().unwrap());
+        let polls = Arc::new(AtomicUsize::new(0));
+        let counter = polls.clone();
+        let app = Router::new()
+            .route(
+                "/v1/info",
+                get(|| async {
+                    Json(transcoder_api::TranscoderInfo {
+                        name: "bosh-transcoder".into(),
+                        version: env!("CARGO_PKG_VERSION").into(),
+                        api_version: transcoder_api::API_VERSION,
+                        ..Default::default()
+                    })
+                }),
+            )
+            .route(
+                "/v1/live/test/index.m3u8",
+                get(move || {
+                    std::future::ready(match counter.fetch_add(1, Ordering::SeqCst) {
+                        0 => (StatusCode::SERVICE_UNAVAILABLE, String::new()),
+                        1 => (StatusCode::OK, window(41, &[2., 2., 2.])),
+                        _ => (StatusCode::NOT_FOUND, String::new()),
+                    })
+                }),
+            );
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let timeline = Timeline {
+            transcoder: Transcoder::connect(base.parse().unwrap(), "synthetic-token-long-enough").await.unwrap(),
+            output: "test".into(),
+            height: None,
+            kbps: None,
+            window: Arc::new(Mutex::new(Window::parse(window(40, &[2., 2., 2.])).unwrap())),
+        };
+        assert_eq!(timeline.refresh().await, Some(()));
+        assert_eq!(timeline.range().start_ms, 2000);
+        assert_eq!(timeline.refresh().await, None);
+        assert_eq!(polls.load(Ordering::SeqCst), 3);
+        server.abort();
     }
 }

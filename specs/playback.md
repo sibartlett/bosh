@@ -1575,6 +1575,9 @@ half a second, still within 5% of normal speed. Leave 1 ms for rounding
 by correcting outside 9 ms. At normal speed, take extra readings every
 150 ms for the first two seconds after release. Report every 100 ms
 during correction. The clock never estimates speaker or broadcast delay.
+On a copied stream with widely spaced keyframes, the completed end
+can jump by several seconds. The live label can change between updates
+and a segment longer than the delay can cause a group hold.
 
 Pause and seek hold the whole group. Back to live resumes at the common
 delay. Once the oldest segment starts moving, allow three seconds at
@@ -1586,8 +1589,10 @@ start even if its segment numbers look familiar.
 
 Channel changes run in order. Recheck the new channel, selection and
 limits before releasing the old viewers to free a provider connection.
-A failed tune after release ends the session. Stop and a canceled
-request cannot bring back the retired viewers.
+A failed tune after release ends the session and tells the remaining
+browsers the channel stopped. Stop and a canceled request cannot bring
+back the retired viewers. Repeating Pause or Resume in the same state
+leaves the schedule alone.
 
 ### Saved device groups
 

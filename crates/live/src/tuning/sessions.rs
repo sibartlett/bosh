@@ -641,7 +641,7 @@ impl Inner {
     /// Whether one more session of `profile`'s on `device`, taking the
     /// place of `replaces`, fits its `most` streams, its plays read now,
     /// but those `uncounted`.
-    fn fits(
+    pub(super) fn fits(
         &self,
         state: &State,
         (profile, device): (Uuid, Uuid),

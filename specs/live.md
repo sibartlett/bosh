@@ -596,7 +596,10 @@ timestamps over; the web player takes that as Pley's does
 
 A [live group](playback.md#live-tv-groups) requests HLS for every viewer.
 Count each device against its profile's stream limit, including other
-playback. Choose a common size from the selected browsers' screens and
+playback. For a replacement, set aside only the plays on selected
+devices that this profile will replace. Check the count and the plays
+again together before ending any of them. A late join needs a free device.
+Choose a common size from the selected browsers' screens and
 network estimates. Use the ordinary provider, tuner, recording reservation
 and conversion rules. Never ask to take over a connection. Reuse a
 running feed and its compatible live output. Each viewer still has a
@@ -609,7 +612,9 @@ actual EXTINF durations of departing segments in microseconds. Never
 multiply the sequence by a nominal segment length. Verify the overlapping
 segments on every refresh. Stop on a rewind, lost overlap, changed
 duration, explicit discontinuity, end marker or lost job. A provider
-reconnect can continue while the same output stays continuous.
+reconnect can continue while the same output stays continuous. Retry
+transport errors and 5xx responses from that job every 250 ms for up
+to three seconds. A missing job or malformed playlist ends the clock.
 
 Each load requests a unique playlist naming its first segment. Serve
 that window on first use, retaining the preceding origin for a request

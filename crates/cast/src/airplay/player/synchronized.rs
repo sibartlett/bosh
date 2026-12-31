@@ -354,7 +354,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             let mut told = read_notice(&notice);
             if self.window.is_some() {
                 told.duration_ms = None;
-                told.position_ms = told.position_ms.and_then(|p| p.checked_add(self.origin));
+                told.position_ms = told.position_ms.filter(|p| *p >= 0).and_then(|p| p.checked_add(self.origin));
             }
             if let Some(item) = &told.item_changed {
                 if item.as_ref().is_some_and(|item| self.retired.contains(item)) {
@@ -398,7 +398,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
     }
 
     fn measure(&mut self, plan: &SyncPlan, told: Told, ready: bool, at: i64) -> io::Result<Option<Sample>> {
-        let position = told.position_ms.filter(|p| (0..=86_400_000).contains(p));
+        // A channel and its rolling origin can both be more than a day old.
+        let limit = plan.live.as_ref().map_or(86_400_000, |live| live.edge_ms.saturating_add(6000));
+        let position = told.position_ms.filter(|p| (0..=limit).contains(p));
         let rate = told.rate.filter(|r| r.is_finite() && (0.0..=2.).contains(r)).map(|r| (r * 1000.).round() as i32);
         self.duration = told.duration_ms.or(self.duration);
         if let Some(position) = position
@@ -756,5 +758,33 @@ mod tests {
             assert!(tv.poll(&plan).await.is_err());
         };
         tokio::join!(server, client);
+    }
+
+    #[tokio::test]
+    async fn a_rolling_live_position_can_be_more_than_a_day_from_the_first_segment() {
+        let (session, _tell, _device) = super::super::tests::session();
+        let mut tv = Transport::new(session, media(0));
+        let mut plan = plan();
+        let origin = 86_400_000;
+        plan.position_ms = origin + 4500;
+        plan.live = Some(targets::LivePlan {
+            channel: Uuid::nil(),
+            name: String::new(),
+            number: None,
+            playback: Uuid::nil(),
+            stream: String::new(),
+            first: 50000,
+            origin_ms: origin,
+            start_ms: origin,
+            edge_ms: origin + 10000,
+        });
+        plan.mode = SyncMode::Prepare;
+        tv.rate = 0;
+        let mut notice = read_notice(&super::super::tests::info(4.5, 600., 0.));
+        notice.position_ms = Some(plan.position_ms);
+        let _ = tv.measure(&plan, notice.clone(), true, 1000).unwrap();
+        let reading = tv.measure(&plan, notice, true, 1200).unwrap().unwrap();
+        assert_eq!(reading.position, plan.position_ms);
+        assert_eq!(reading.state, SyncState::Ready);
     }
 }

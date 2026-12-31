@@ -43,6 +43,11 @@ impl Route {
 }
 
 impl State {
+    fn available_for_live(&self, key: &str, caster: Caster) -> bool {
+        !self.sessions.values().any(|s| s.device.key() == key && s.caster != caster)
+            && !self.asked_for.values().any(|a| a.key == key && a.profile != caster.profile && !a.ours.is_cancelled())
+    }
+
     /// A Stop for a pending cast leaves another profile's play alone.
     /// Return true when canceling that request completes the Stop.
     pub(crate) fn stop_replacement(&self, key: &str, profile: Uuid) -> bool {
@@ -78,6 +83,13 @@ impl Casting {
         state.registered.iter().find_map(|(key, (device, _))| {
             (device.group_tv() && menu::target_id(key) == target).then(|| device.clone())
         })
+    }
+
+    /// A group choice does not authorize taking a busy TV from another
+    /// profile. Registration checks again under the cast lock.
+    pub fn available_for_live(&self, caster: Caster, target: Uuid) -> bool {
+        let Some(device) = self.receiver(caster, target) else { return false };
+        self.state().available_for_live(&device.key(), caster)
     }
 
     /// Call only after checking group_tvs and the account. No connection
@@ -277,6 +289,7 @@ impl Registration<'_> {
         let key = self.receiver.device.key();
         let id = self.asked.id;
         if state.casting != Some(true)
+            || (start.channel.is_some() && !state.available_for_live(&key, self.receiver.caster))
             || self.asked.ours.is_cancelled()
             || state.pending.get(&key).is_some_and(|p| p.0 > self.order)
             || state.playing.get(&key).is_some_and(|p| p.0 > self.order)
