@@ -110,6 +110,7 @@ export function followHere(previous: Receiver | undefined, receiver: Receiver | 
 
 export function discardReceiver(receiver: Receiver) {
   receiver.close();
+  if (watching?.receiver === receiver) setWatching(null);
   if (incoming?.receiver === receiver) {
     incoming = null;
     for (const listener of listeners) listener();
@@ -276,6 +277,7 @@ export function usePlayingSession(): string | null {
  * from the guide again starts afresh.
  */
 export interface Watching {
+  receiver?: Receiver;
   channel: string;
   /** What the page that opened it knew of the channel, to draw before the server answers. */
   opened: WatchOpened | null;
@@ -292,6 +294,7 @@ export interface Watching {
 
 /** A channel as the guide had it. */
 export interface WatchOpened {
+  synchronized?: boolean;
   name?: string;
   number?: string | null;
   logo?: boolean;
@@ -313,6 +316,11 @@ export const watchingHere = () => watching?.on === null;
 const watchListeners = new Set<() => void>();
 
 function setWatching(next: Watching | null) {
+  if (watching?.receiver && watching.receiver !== next?.receiver) {
+    const receiver = watching.receiver;
+    if (receiver.active) receiver.fail(receiver.plan.live?.playback);
+    receiver.close();
+  }
   watching = next;
   for (const listener of watchListeners) listener();
 }
@@ -329,7 +337,13 @@ export function openLive(
   opened: WatchOpened | null,
   on: string | null = null,
   whyHere: WhyHere = null,
+  receiver?: Receiver,
 ) {
+  if (receiver) {
+    if (playing || incoming) set(null);
+    setWatching({ channel, opened, on: null, whyHere: null, key: ++openings, receiver });
+    return;
+  }
   if (watching?.channel === channel && watching.on === on) {
     // Asked for here by now, it stays so; else why it plays here is as when it opened.
     const why = whyHere === "asked" ? whyHere : watching.whyHere;

@@ -56,11 +56,11 @@ export function RemoteLink() {
     if (!account) return;
     return startRemote({
       account,
-      onSynchronized: (work, ordinary) => {
+      onSynchronized: (work, ordinary, channel) => {
         openUnpressed(
           () =>
-            void go.current(`/play/${work}`, {
-              replace: path.current.startsWith("/play/"),
+            void go.current(channel ? `/live/watch/${work}` : `/play/${work}`, {
+              replace: path.current.startsWith("/play/") || path.current.startsWith("/live/watch/"),
               state: ordinary ? null : ({ synchronized: true } satisfies Opened),
             }),
         );

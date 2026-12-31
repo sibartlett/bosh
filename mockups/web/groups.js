@@ -145,7 +145,7 @@
   function sessionRow(i, c) {
     if (!c.members) return "";
     const state = c.paused ? "Paused" : c.members.length === 1 ? "Playing" : timing.value;
-    return `<button class="cast-next" data-groups="session" data-id="${i}">
+    return `${c.channel ? window.liveGroupControls(i) : ""}<button class="cast-next" data-groups="session" data-id="${i}">
       ${screens}<span>${count(c.members.length)} · ${escapeText(state)}</span>
       <strong>Devices</strong></button>`;
   }

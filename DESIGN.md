@@ -5806,6 +5806,13 @@ its edges, to the toolbar and the sidebar); the player's guide band
 reaches 70% with 72px rows. Groups is the same picker, with 56px rows,
 and a remote's number keys jump as a keyboard's do.
 
+**Watching a channel together.** With a group chosen in Casting, Watch
+names the group. Keep the live player's controls and put the group name
+or device count and timing before the channel on its second line. In
+Now playing, put channel down and up around the two ten-second skips
+and **Back to live**. Keep Pause, Stop and the Devices row in their
+usual places. Sound stays with each browser or TV.
+
 **Casting a channel** ([casting.md](specs/casting.md#live-tv)). The server
 casts a channel as it casts a film: the device's viewer is the profile's,
 joining a tuner or taking a free connection, never taking one over, and

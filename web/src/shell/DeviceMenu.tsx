@@ -33,6 +33,10 @@ import { QIcon } from "../queue/icons";
 import "../queue/queue.css";
 import { castsChannels, dismissCastStop, useCastStops } from "../live/cast";
 
+const GroupControls = onDemand(
+  () => withWords(import("../live/GroupControls"), ["live", "player"]),
+  (m) => m.GroupControls,
+);
 const GroupPanel = onDemand(
   () => import("../remote/GroupPanel"),
   (m) => m.GroupPanel,
@@ -238,7 +242,7 @@ export function DeviceMenu() {
   };
   // Channels this profile cast, each with its remote (the server shows a channel cast to its caster alone).
   const channels = remote.targets.filter(
-    (d) => d.reachable && castsChannels(d) && d.state.channel && d.state.playing !== "idle",
+    (d) => !inSession(d.id) && d.reachable && castsChannels(d) && d.state.channel && d.state.playing !== "idle",
   );
   const stops = useCastStops();
   // A device playing again drops its stopped row: once it's been seen stopped, as the
@@ -640,6 +644,11 @@ function NowPlaying({
         </p>
         <PlayControls target={target} name={target.name} onProblem={setProblem} />
       </div>
+      {target.session?.live && (
+        <Suspense>
+          <GroupControls session={target.session} problem={setProblem} />
+        </Suspense>
+      )}
       {target.session && onDevices && <SessionLine name={target.name} session={target.session} onOpen={onDevices} />}
       {target.queue && <NextLine target={target} onOpen={onQueue} />}
       {problem && (

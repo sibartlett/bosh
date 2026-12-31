@@ -170,8 +170,8 @@ export function sessionDestination(s: Session, remote: Remote): Destination {
     session: s,
     can: ["pause", "stop"],
     state: {
-      work: s.work,
-      title: state?.title,
+      work: s.live ? undefined : s.work,
+      title: s.live?.name ?? state?.title,
       position_ms: s.position_ms,
       duration_ms: state?.duration_ms,
       playing: s.mode === "pause" ? "paused" : s.mode === "prepare" ? "starting" : "playing",

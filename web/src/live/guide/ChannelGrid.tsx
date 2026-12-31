@@ -14,7 +14,7 @@ import { api, call } from "../../api";
 import { count, timeOfDay } from "../../format";
 import { useRemote } from "../../remote/socket";
 import { Icon, NamesLine, Unseen } from "../../ui";
-import { useChannelCasts, watchGoesTo } from "../cast";
+import { useChannelCasts, watchDestination } from "../cast";
 import { ChannelLogo } from "../parts";
 import { RegionTag, spokenName, twinRegion } from "../region";
 import { ProgramPicture } from "../picture";
@@ -262,7 +262,7 @@ function Card(props: {
   const navigate = useNavigate();
   const { channel } = props.row;
   const casting = useChannelCasts();
-  const watchTo = watchGoesTo(useRemote())?.name ?? null;
+  const watchTo = watchDestination(useRemote());
   const castOn = casting.get(channel.id)?.name ?? null;
   const { on, next } = onAndNext(props.row.programs, props.now);
   const spoken = spokenName(channel, props.under);

@@ -4622,3 +4622,23 @@ html.tv .lv-cell-run {
   font-weight: 600;
   color: var(--color-ink-soft);
 }
+
+#remote .cast-now .lv-group-controls {
+  width: 100%;
+  flex: 0 0 100%;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 0;
+}
+#remote .cast-now .lv-group-controls button {
+  width: 44px;
+  height: 44px;
+  background: transparent;
+}
+#remote .cast-now .lv-group-controls button[data-group-channel="live"] {
+  width: auto;
+  color: var(--color-accent);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  border-radius: var(--radius-sm);
+}

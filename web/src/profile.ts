@@ -40,6 +40,9 @@ const STREAMED = 'video/mp4; codecs="avc1.42E01E,mp4a.40.2"';
 export const HEVC = 'video/mp4; codecs="hvc1.1.6.L153.B0"';
 export const HEVC_10 = 'video/mp4; codecs="hvc1.2.4.L153.B0"';
 
+export const supportsLiveSync = () =>
+  typeof globalThis.MediaSource?.isTypeSupported === "function" && MediaSource.isTypeSupported(STREAMED);
+
 /**
  * Why a browser plays none of Bosh's streams, on demand or live: it has no
  * Media Source Extensions (`mse`; one that has them turned off looks the

@@ -101,7 +101,7 @@ export function applySession(client: QueryClient, session: Session, ids: string[
         !target?.reachable ||
         target.kind === "airplay" ||
         !target.can.includes("volume") ||
-        target.state.work !== live.work
+        (live.live ? target.state.channel?.id : target.state.work) !== live.work
       )
         throw changed();
       remaining--;

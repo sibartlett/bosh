@@ -4,6 +4,7 @@
 // device plays from live, with no pause or seek, and while it plays the
 // live player is its remote. Small and free of the player's code, so the
 // guide, the cast menu and the event stream can use it.
+import { selectionName } from "../remote/groups";
 import { useEffect, useSyncExternalStore } from "react";
 import { api, call, streamsEvents } from "../api";
 import { profileTakenUp, streamFor } from "../askedAs";
@@ -47,6 +48,10 @@ export function watchGoesTo(remote: Remote): Target | null {
   return on && castsChannels(on) ? on : null;
 }
 
+export function watchDestination(remote: Remote) {
+  return remote.group ? selectionName(remote.group) : (watchGoesTo(remote)?.name ?? null);
+}
+
 /** Whether a device plays a channel cast for this profile now: the server shows the channel to its caster alone. */
 function playsAChannel(target: Target): boolean {
   return !!target.state.channel && target.state.playing !== "idle" && target.state.playing !== undefined;
@@ -54,6 +59,7 @@ function playsAChannel(target: Target): boolean {
 
 /** The device playing `channel` for this profile, if any. */
 export function castOf(remote: Remote, channel: string): Target | null {
+  if (remote.group) return null;
   return (
     remote.targets.find(
       (t) => t.reachable && castsChannels(t) && playsAChannel(t) && t.state.channel?.id === channel,
@@ -65,6 +71,7 @@ export function castOf(remote: Remote, channel: string): Target | null {
 export function useChannelCasts(): ReadonlyMap<string, Target> {
   const remote = useRemote();
   const found = new Map<string, Target>();
+  if (remote.group) return found;
   for (const target of remote.targets) {
     const channel = target.state.channel;
     if (channel && target.reachable && castsChannels(target) && playsAChannel(target) && !found.has(channel.id))

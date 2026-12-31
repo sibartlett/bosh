@@ -2745,19 +2745,95 @@ test("where a channel plays, a device's name written right to left has its own d
   expect(leftToRight(document.querySelector(".p-mini-bar")!)).toEqual([]);
 });
 
-test("a group chosen during Live TV explains local playback once and never casts the channel", async () => {
+const groupDevices = {
+  "GET /api/v1/playback/groups": () => ({
+    status: 200,
+    body: { groups: [], devices: ["a", "b"].map((id) => ({ id, name: id, available: true, synchronized: true })) },
+  }),
+};
+const sessionStart = "POST /api/v1/playback/synchronized-sessions";
+
+test("choosing a group while watching sends one channel request and keeps the picture on refusal", async () => {
   vi.mocked(playHls).mockClear();
   const sockets = remoteSockets();
-  const sent = signedIn({ ...watches(101), ...watches(102) });
+  const sent = signedIn({
+    ...watches(101),
+    ...groupDevices,
+    [sessionStart]: () => ({ status: 422, body: { code: "invalid", message: "Check this group." } }),
+  });
   start("/live/watch/ch101");
   await connected(sockets, [kitchen, mac]);
   await pictureComes(1);
   act(() => chooseGroup({ once: true, members: ["a", "b"] }));
-  const notice = "Channels can't be sent to 2 devices, so this one plays here.";
-  expect(await screen.findByText(notice, { selector: ".p-notice" })).toBeTruthy();
-  await userEvent.keyboard("{PageUp}");
-  await waitFor(() => expect(at.current).toBe("/live/watch/ch102"));
-  await pictureComes(2);
-  expect(screen.queryByText(notice)).toBeNull();
-  expect(sent.some((r) => r.route === "POST /api/v1/playback/synchronized-sessions")).toBe(false);
+  expect(await screen.findByText(/Check the selection in Casting/, { selector: ".p-notice" })).toBeTruthy();
+  expect(sent.filter((r) => r.route === sessionStart).map((r) => r.body)).toEqual([
+    { channel: "ch101", members: ["a", "b"] },
+  ]);
+  expect(
+    sent.some((r) => r.route === "DELETE /api/v1/live/sessions/s1" || r.route === "POST /api/v1/cast/channel"),
+  ).toBe(false);
+});
+
+test("Watch sends the selected group one channel without a separate local tune", async () => {
+  const sockets = remoteSockets();
+  const session = {
+    id: "together",
+    work: "ch101",
+    position_ms: 11500,
+    mode: "play",
+    members: ["a", "b"].map((target) => ({ target, status: "in_sync", confirmed: true })),
+    live: { name: "Seven", start_ms: 0, edge_ms: 12000 },
+  };
+  let started = false;
+  const sent = signedIn({
+    ...groupDevices,
+    [sessionStart + "/together"]: () => ({ status: 204 }),
+    [sessionStart]: () => {
+      started = true;
+      return { status: 201, body: session };
+    },
+    "GET /api/v1/playback/synchronized-sessions": () => ({ status: 200, body: started ? [session] : [] }),
+  });
+  start("/live");
+  await connected(sockets, [kitchen, mac]);
+  act(() => chooseGroup({ once: true, members: ["a", "b"] }));
+  await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven on 2 devices" }));
+  await waitFor(() =>
+    expect(sent.filter((r) => r.route === sessionStart).map((r) => r.body)).toEqual([
+      { channel: "ch101", members: ["a", "b"] },
+    ]),
+  );
+  await waitFor(() => expect(at.current).toBe("/live"));
+  expect(sent.some((r) => r.route.endsWith("/watch") || r.route === "POST /api/v1/cast/channel")).toBe(false);
+  await userEvent.click(await screen.findByRole("button", { name: /^Casting and remote control/ }));
+  const controls = within(await screen.findByRole("group", { name: "Seven" }));
+  for (const name of ["Channel down", "Back 10 seconds", "Back to live", "Forward 10 seconds", "Channel up"])
+    await userEvent.click(controls.getByRole("button", { name }));
+  await waitFor(() =>
+    expect(sent.filter((r) => r.route === sessionStart + "/together").map((r) => r.body)).toEqual([
+      { action: "previous" },
+      { action: "seek", position_ms: 1500 },
+      { action: "live" },
+      { action: "seek", position_ms: 21500 },
+      { action: "next" },
+    ]),
+  );
+});
+
+test("a refused group Watch offers a way back to the guide without starting here", async () => {
+  const sockets = remoteSockets();
+  const sent = signedIn({
+    ...groupDevices,
+    [sessionStart]: () => ({ status: 409, body: { code: "no_connection_free", message: "No connection is free." } }),
+  });
+  start("/live");
+  await connected(sockets, [kitchen, mac]);
+  act(() => chooseGroup({ once: true, members: ["a", "b"] }));
+  await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven on 2 devices" }));
+  await screen.findByText("No connection is free.");
+  const back = await screen.findByRole("button", { name: "Back" });
+  expect(document.activeElement).toBe(back);
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() => expect(at.current).toBe("/live"));
+  expect(sent.some((r) => r.route.endsWith("/watch") || r.route === "POST /api/v1/cast/channel")).toBe(false);
 });

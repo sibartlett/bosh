@@ -303,7 +303,7 @@ export function GroupPanel({
                     !d.apple_tv &&
                     target?.reachable &&
                     target.can.includes("volume") &&
-                    target.state.work === session?.work &&
+                    (session?.live ? target.state.channel?.id === session.work : target.state.work === session?.work) &&
                     target.state.volume;
                   const muted = sound.get(d.id) ?? (volume && volume.muted);
                   const status = !d.available

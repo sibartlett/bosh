@@ -6823,7 +6823,7 @@
             .map(([i, c]) =>
               c.live
                 ? window.liveCastRow?.(i, c) || ""
-                : `<div class="cast-now"><p><strong>${escapeText(castName(i))}</strong><small>${c.paused ? "Paused" : "Playing"} · ${escapeText(c.title[1])}</small></p><button data-transport="${i}" aria-label="${c.paused ? "Resume" : "Pause"} on ${escapeText(castName(i))}" title="${c.paused ? "Resume" : "Pause"}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${c.paused ? "M8 5.5v13l10.5-6.5z" : "M8.5 5.5v13M15.5 5.5v13"}"/></svg></button><button data-stop="${i}" aria-label="Stop ${escapeText(c.title[1])} on ${escapeText(castName(i))}" title="Stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg></button>${window.playGroups.sessionRow(i, c)}${window.queueCastLine?.(i) || ""}</div>`,
+                : `<div class="cast-now"><p><strong>${escapeText(castName(i))}</strong><small>${c.paused ? "Paused" : "Playing"} · ${escapeText(c.title[1])}</small></p><button data-transport="${i}" aria-label="${c.paused ? "Resume" : "Pause"} on ${escapeText(castName(i))}" title="${c.paused ? "Resume" : "Pause"}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${c.paused ? "M8 5.5v13l10.5-6.5z" : "M8.5 5.5v13M15.5 5.5v13"}"/></svg></button><button data-stop="${i}" aria-label="Stop ${escapeText(c.title[1])} on ${escapeText(castName(i))}" title="Stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10v10H7z"/></svg></button>${window.playGroups.sessionRow(i, c)}${c.channel ? "" : window.queueCastLine?.(i) || ""}</div>`,
             )
             .join("")
         : "";
@@ -6864,9 +6864,13 @@
         const i = button.dataset.device === "here" ? null : Number(button.dataset.device);
         chooseDevice(i);
         focus = `[data-device="${selectedDevice === null ? "here" : selectedDevice}"]`;
+      } else if (button.hasAttribute("data-group-channel")) {
+        window.liveGroupAction(Number(button.dataset.id), button.dataset.groupChannel);
+        focus = `[data-group-channel="${button.dataset.groupChannel}"][data-id="${button.dataset.id}"]`;
       } else if (button.hasAttribute("data-transport")) {
         const c = casts.get(Number(button.dataset.transport));
         c.paused = !c.paused;
+        if (c.channel) window.liveGroupAction(Number(button.dataset.transport), "toggle");
         focus = `[data-transport="${button.dataset.transport}"]`;
       } else if (button.hasAttribute("data-stop")) {
         endCast(Number(button.dataset.stop));

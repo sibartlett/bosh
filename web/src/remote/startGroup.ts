@@ -38,7 +38,7 @@ interface Options {
   follow?: string[];
 }
 
-type Play = Pick<Start, "work" | "start_ms" | "from">;
+type Play = Pick<Start, "work" | "start_ms" | "from" | "channel">;
 export function startGroup(client: QueryClient, choice: Selection, play: Play, options: Options = {}) {
   const owner = options.owner ?? beginLaunch(choice);
   const run = (sendQueue?: (send: Promise<unknown>) => void) =>
@@ -91,6 +91,21 @@ async function launch(
     const devices = group?.members ?? listing.devices;
     if (members.some((id) => !devices.some((d) => d.id === id && eligible(d))))
       throw new Error(t("shell:groups.review"));
+    // A new channel for the exact running selection is one change.
+    // Reopening each device separately would contend for its connection.
+    if (play.channel && choice.session) {
+      const list = await readPressed(client, sessions);
+      check();
+      const running = list.find((s) => s.id === choice.session);
+      if (
+        running?.live &&
+        members.length === running.members.length &&
+        running.members.every((m) => members.includes(m.target))
+      ) {
+        await control(client, running.id, { action: "channel", channel: play.channel });
+        return running;
+      }
+    }
     const body: Start = { ...play, members, ...(saved && { group: saved.id, version: saved.version }) };
     if (beforeSend) {
       await beforeSend();
@@ -101,6 +116,7 @@ async function launch(
     } catch (error) {
       if (answerLost(error)) throw new UncertainStart(t("shell:groups.failed"));
       check();
+      if (play.channel && error instanceof Failure && error.code === "no_connection_free") throw error;
       if (error instanceof Failure && [409, 422].includes(error.status)) {
         const fresh = await readPressed(client, groups);
         check();

@@ -223,7 +223,7 @@ export class Receiver {
       this.measure(rate === 1 ? this.timing.exit : this.timing.enter, rate);
       // Refresh more often only while changing the gap. At 5% the
       // playhead gains or loses 10 ms in 200 ms.
-      if (rate !== 1) this.correction = setInterval(() => this.report(), 200);
+      if (rate !== 1) this.correction = setInterval(() => this.report(), this.plan.live ? 100 : 200);
     }
     video.playbackRate = rate;
   }
@@ -417,7 +417,7 @@ export class Receiver {
         if (this.seeking === result) this.seeking = undefined;
       });
     }
-    if (action.action === "next" || action.action === "stop") {
+    if (["next", "stop", "channel", "previous", "live"].includes(action.action)) {
       const before = this.target;
       const turn = ++this.transport;
       this.target = undefined;
@@ -509,7 +509,13 @@ export class Receiver {
             ? Math.min(100, (this.timing.enter.estimate() ?? 0) + (this.timing.exit.estimate() ?? 0))
             : undefined,
     });
-    if (state === "playing") this.started();
+    if (state === "playing") {
+      this.started();
+      // A late join or seek can need a second settled sample. During
+      // correction the rate timer already supplies more frequent ones.
+      if (this.plan.live && !this.settling && this.plan.rate_per_mille === 1000 && at_ms - this.plan.at_ms < 2000)
+        this.reportAfter(150);
+    }
   }
 
   held() {

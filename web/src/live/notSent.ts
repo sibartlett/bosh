@@ -1,7 +1,6 @@
 // Watch while Play goes to a target that takes no channel: the account's own
 // players, and the apps (specs/casting.md#live-tv). It plays here, and the
 // player says why, once for each time Play is sent there while the page is open.
-import { selectionName } from "../remote/groups";
 import { currentRemote, playsOn } from "../remote/socket";
 import { castsChannels } from "./cast";
 
@@ -17,7 +16,7 @@ export type WhyHere = "asked" | NotSent | null;
 /** Where Play goes, if a channel can't be sent there; else null. */
 export function notSentTo(): NotSent | null {
   const remote = currentRemote();
-  if (remote.group) return { name: selectionName(remote.group), chosen: remote.groupPick! };
+  if (remote.group) return null;
   const on = playsOn(remote);
   return on && !castsChannels(on) ? { name: on.name, chosen: remote.chosen } : null;
 }
