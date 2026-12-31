@@ -6,6 +6,8 @@ import { takingUp } from "../askedAs";
 import { QIcon } from "../queue/icons";
 import { BareButton, Button, Field, useStepBack } from "../ui";
 import {
+  memberIds,
+  sameMembers,
   MAX_DEVICES,
   complete,
   deviceCount,
@@ -22,7 +24,7 @@ import {
   type Group,
 } from "./groups";
 import { refreshChoice, chooseGroup, currentRemote, useRemote } from "./socket";
-import { applySession, memberIds, sameMembers } from "./applySession";
+import { applySession } from "./applySession";
 
 export type Panel =
   | { page: "new"; initial?: string[] }

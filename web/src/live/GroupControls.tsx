@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
+import { LIVE_WITHIN_MS } from "./data";
 import { PIcon } from "../player/icons";
 import { control } from "../remote/startGroup";
 import type { Session } from "../remote/groups";
@@ -13,52 +14,43 @@ export function GroupControls({ session, problem }: { session: Session; problem:
     problem("");
     void control(client, session.id, action).catch((error: Error) => problem(error.message));
   };
-  const button = "grid size-11 cursor-pointer place-items-center rounded-full text-ink-soft hover:bg-well";
+  const atLive = live.edge_ms - session.position_ms < LIVE_WITHIN_MS;
+  const icon = (
+    name: "chDown" | "chUp" | "fwd10" | "back10",
+    label: string,
+    action: Parameters<typeof send>[0],
+    disabled = false,
+  ) => (
+    <button
+      type="button"
+      className="grid size-11 cursor-pointer place-items-center rounded-full text-ink-soft enabled:hover:bg-well disabled:cursor-default disabled:opacity-40"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={() => send(action)}
+    >
+      <PIcon className="size-5" name={name} />
+    </button>
+  );
   return (
     <div className="flex items-center justify-between gap-1" role="group" aria-label={live.name}>
+      {icon("chDown", t("watch.channelDown"), { action: "previous" })}
+      {icon(
+        "back10",
+        t("player:ui.back10"),
+        { action: "seek", position_ms: session.position_ms - 10000 },
+        session.position_ms <= live.start_ms,
+      )}
       <button
         type="button"
-        className={button}
-        aria-label={t("watch.channelDown")}
-        title={t("watch.channelDown")}
-        onClick={() => send({ action: "previous" })}
-      >
-        <PIcon className="size-5" name="chDown" />
-      </button>
-      <button
-        type="button"
-        className={button}
-        aria-label={t("player:ui.back10")}
-        title={t("player:ui.back10")}
-        onClick={() => send({ action: "seek", position_ms: session.position_ms - 10000 })}
-      >
-        <PIcon className="size-5" name="back10" />
-      </button>
-      <button
-        type="button"
-        className="min-h-11 cursor-pointer rounded-sm px-1.5 text-sm font-semibold text-accent hover:bg-well"
+        className="min-h-11 cursor-pointer rounded-sm px-1.5 text-sm font-semibold text-accent enabled:hover:bg-well disabled:cursor-default disabled:opacity-40"
+        disabled={atLive && session.mode === "play"}
         onClick={() => send({ action: "live" })}
       >
         {t("watch.backToLive")}
       </button>
-      <button
-        type="button"
-        className={button}
-        aria-label={t("player:ui.forward10")}
-        title={t("player:ui.forward10")}
-        onClick={() => send({ action: "seek", position_ms: session.position_ms + 10000 })}
-      >
-        <PIcon className="size-5" name="fwd10" />
-      </button>
-      <button
-        type="button"
-        className={button}
-        aria-label={t("watch.channelUp")}
-        title={t("watch.channelUp")}
-        onClick={() => send({ action: "next" })}
-      >
-        <PIcon className="size-5" name="chUp" />
-      </button>
+      {icon("fwd10", t("player:ui.forward10"), { action: "seek", position_ms: session.position_ms + 10000 }, atLive)}
+      {icon("chUp", t("watch.channelUp"), { action: "next" })}
     </div>
   );
 }

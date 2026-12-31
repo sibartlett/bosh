@@ -50,6 +50,9 @@ export function sessionName(session: Session, remote: Remote) {
     deviceCount(session.members.length)
   );
 }
+export const sameMembers = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
+export const memberIds = (session: Session) => session.members.map((m) => m.target);
+
 export function sessionWith(sessions: Session[], id: string | null) {
   return sessions.find((s) => s.members.some((m) => m.target === id));
 }
@@ -60,10 +63,7 @@ export function destinationSession(sessions: Session[], remote: Remote) {
     if (bound || choice.once || !choice.saved || choice.starting) return bound;
     // Different plays of one saved group can coexist after membership changes.
     const matches = sessions.filter(
-      (s) =>
-        s.saved_group?.id === choice.saved?.id &&
-        s.members.length === choice.members.length &&
-        s.members.every((m) => choice.members.includes(m.target)),
+      (s) => s.saved_group?.id === choice.saved?.id && sameMembers(memberIds(s), choice.members),
     );
     return matches.length === 1 ? matches[0] : undefined;
   }

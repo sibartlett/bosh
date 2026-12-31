@@ -4642,3 +4642,11 @@ html.tv .lv-cell-run {
   font-weight: 600;
   border-radius: var(--radius-sm);
 }
+#remote .cast-now .lv-group-controls button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+#remote .cast-now .lv-group-controls button .p-icon {
+  width: 20px;
+  height: 20px;
+}

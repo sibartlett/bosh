@@ -2107,7 +2107,10 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   The live player shows the group and timing beside the channel. Pause,
   seek, change channel or return to live for everyone. Volume stays local.
   In Casting, Now playing has the same channel and time controls and
-  Devices changes membership and browser sound. A refused selection
+  Devices changes membership and browser sound. Channel steps wrap at
+  either end. The small player names the group. Stop ends playback on
+  every member. Announce shared controls after the server accepts them
+  and show a refusal in the player. A refused selection
   never sends separate plays. An explicit Watch here stays local.
   If the stream ends or a browser can no longer play it, that browser
   shows that the channel stopped and offers **The guide**. It never

@@ -112,15 +112,8 @@ export function SessionLine({ session, name, onOpen }: { session: Session; name:
 
 export function useSessionStatus(session?: Session) {
   const { t } = useTranslation("shell");
-  return !session
-    ? t("groups.waiting")
-    : session.mode === "pause"
-      ? t("devices.paused")
-      : session.members.some((m) => m.status === "waiting")
-        ? t("groups.waiting")
-        : session.members.some((m) => m.status === "catching_up")
-          ? t("groups.catching_up")
-          : session.members.length === 1
-            ? t("devices.playing")
-            : t("groups.in_sync");
+  if (session?.mode === "pause") return t("devices.paused");
+  if (!session || session.members.some((m) => m.status === "waiting")) return t("groups.waiting");
+  if (session.members.some((m) => m.status === "catching_up")) return t("groups.catching_up");
+  return session.members.length === 1 ? t("devices.playing") : t("groups.in_sync");
 }

@@ -30,7 +30,8 @@ This stops playback on the TV and starts the live broadcast on your device.
    play the same moment together.
 3. Check the devices under **Now playing** in Casting. Pause, skip
    back, change channel or choose **Back to live** for everyone.
-   Each device keeps its own sound.
+   Each device keeps its own sound. **Stop** ends the channel for
+   everyone, even from the small player.
 
 If a browser drops out, reopen Bosh there and add it under **Now
 playing → Devices**. Stop any other playback on it first. Each device

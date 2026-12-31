@@ -50,6 +50,7 @@ import { BusyCard, EndedCard, FailedCard, OfflineCard } from "./cards";
 import { CastButton } from "../../player/CastPanel";
 import { sayOver } from "../../player/unpressed";
 import { ChannelCastPanel } from "./CastPanel";
+import { LIVE_WITHIN_MS } from "../data";
 import { GuideBand } from "./GuideBand";
 import { NamesLine, usePageTitle } from "../../ui";
 import { giveBack, modalOpen } from "../../ui/modal";
@@ -74,8 +75,6 @@ import "./livePlayer.css";
 
 /** A report every so often, playing or paused: a session lives 20 s unheard. */
 const REPORT_EVERY_MS = 10_000;
-/** Less than this behind is live. */
-const LIVE_WITHIN_MS = 2000;
 /** The controls hide after this long without a touch, while it plays. */
 const HIDE_AFTER_MS = 3000;
 /** Seeking steps by this much. */
@@ -127,7 +126,7 @@ export default function LivePlayer(props: {
    */
   onCast: (target: Target, session: string | null, opened: WatchOpened) => void;
 }) {
-  const { t } = useTranslation(["live", "player", "common"]);
+  const { t } = useTranslation(["live", "player", "common", "shell"]);
   const { channel, mini, receiver, stopped } = props;
   const client = useQueryClient();
   const [local, setWatching] = useState<Watching | null>(null);
@@ -479,6 +478,23 @@ export default function LivePlayer(props: {
   // ---- Doing what's asked ----
   const blocked = card !== null || !watching;
   const isBehind = shown.behind >= LIVE_WITHIN_MS;
+  // Only announce the latest request. Rapid seeks can supersede a
+  // queued command before it reaches the server.
+  const lastCommand = useRef(0);
+  const feedback = (result: Promise<void>, message?: string) => {
+    const turn = ++lastCommand.current;
+    void result.then(
+      () => {
+        if (message && receiver?.active && turn === lastCommand.current) say(message);
+      },
+      (error: Error) => {
+        if (receiver?.active && turn === lastCommand.current) setNotice(error.message);
+      },
+    );
+  };
+  const command = (action: Parameters<Receiver["control"]>[0], message?: string) => {
+    if (receiver) feedback(receiver.control(action), message);
+  };
   /** Moves to `ms` behind live, within the buffer. */
   const goBehind = (ms: number, announce = true) => {
     if (!watching) return;
@@ -486,30 +502,34 @@ export default function LivePlayer(props: {
     const from = behindNow();
     // Where it is already (live, or the same place): a raw stream isn't reopened for it.
     const there = Math.abs(to - from) < 500 || (to < LIVE_WITHIN_MS && from < LIVE_WITHIN_MS);
+    const message = announce
+      ? to < LIVE_WITHIN_MS
+        ? t("watch.saidLive")
+        : t("watch.saidBehind", { behind: spokenBehind(to) })
+      : undefined;
     if (there) {
-      if (announce)
-        say(to < LIVE_WITHIN_MS ? t("watch.saidLive") : t("watch.saidBehind", { behind: spokenBehind(to) }));
+      if (message) say(message);
       return;
     }
-    if (delivery === "hls") stream.current?.seekBehind(to);
-    else {
+    if (delivery === "hls") {
+      const result = stream.current?.seekBehind(to);
+      if (result) return feedback(result, message);
+    } else {
       behind.current = to;
       if (pausedAt.current !== null) pausedAt.current = performance.now();
       else setReader((n) => n + 1);
     }
     setShown({ behind: to, held: heldNow() });
-    if (announce) say(to < LIVE_WITHIN_MS ? t("watch.saidLive") : t("watch.saidBehind", { behind: spokenBehind(to) }));
+    if (message) say(message);
   };
-  const command = (action: Parameters<Receiver["control"]>[0]) =>
-    void receiver?.control(action).catch((error: Error) => setNotice(error.message));
   const toLive = () => {
-    if (receiver) return command({ action: "live" });
     if (!watching) return;
     // Already live and playing: nothing to do (a raw stream would reopen).
     if (!paused && behindNow() < LIVE_WITHIN_MS) {
       say(t("watch.saidLive"));
       return;
     }
+    if (receiver) return command({ action: "live" }, t("watch.saidBackToLive"));
     if (paused) {
       pausedAt.current = null;
       setPaused(false);
@@ -520,7 +540,15 @@ export default function LivePlayer(props: {
   };
   const toggle = () => {
     if (!watching || blocked) return;
-    if (receiver) return command({ action: paused ? "resume" : "pause" });
+    if (receiver)
+      return paused
+        ? command(
+            { action: "resume" },
+            isBehind
+              ? t("watch.saidPlayingBehind", { behind: spokenBehind(shown.behind) })
+              : t("watch.saidPlayingLive"),
+          )
+        : command({ action: "pause" }, t("watch.saidPaused"));
     const element = video.current;
     if (!paused) {
       // A raw stream is let go while paused, its last picture kept: it
@@ -598,9 +626,11 @@ export default function LivePlayer(props: {
 
   // ---- Casting: a device chosen, here or in the cast menu, takes the channel ----
   const remote = useRemote();
-  const { sessions } = useSessions(remote.self, receiver ? true : undefined);
+  const [idle, setIdle] = useState(false);
+  const { sessions } = useSessions(remote.self, receiver && (!idle || mini) ? true : undefined);
   const group = sessions.find((s) => s.id === receiver?.plan.session);
   const status = useSessionStatus(group);
+  const groupName = group ? sessionName(group, remote) : null;
   const devices = receiver ? [] : channelDevices(remote);
   const chosen = remote.group ? remote.groupPick : (remote.chosen?.id ?? null);
   const wasChosen = useRef(chosen);
@@ -679,7 +709,6 @@ export default function LivePlayer(props: {
   }, [receiver, channel, paused, waiting, volume]);
 
   // ---- The controls hide while it plays ----
-  const [idle, setIdle] = useState(false);
   // While its cast button shows: not over a card.
   useDevicesLookedFor(!receiver && !mini && !idle && (!card || card.kind === "starting"));
   const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -813,7 +842,11 @@ export default function LivePlayer(props: {
   const heldShown = Math.max(shown.held, shown.behind, 1);
   const at = Math.max(0, Math.min(1, 1 - shown.behind / heldShown));
   const progress = now.now ? progressAt(now.now, Date.now()) : null;
-  const stopLabel = t(name ? "watch.stopWatching" : "watch.stopWatchingUnnamed", { name });
+  const stopLabel = groupName
+    ? t("shell:devices.channel.stop", { channel: name, name: groupName })
+    : receiver
+      ? t("watch.stopGroup")
+      : t(name ? "watch.stopWatching" : "watch.stopWatchingUnnamed", { name });
   const liveness = isBehind ? (
     <>
       <span className="lv-behind">{t("watch.behind", { time: behindWords(shown.behind) })}</span>
@@ -950,7 +983,7 @@ export default function LivePlayer(props: {
                   <NamesLine
                     lead={<RegionTag region={view ? twinRegion(view) : null} className="lv-region lv-pregion" />}
                     text={[
-                      group ? sessionName(group, remote) : null,
+                      groupName,
                       receiver ? status : null,
                       label,
                       now.now ? programLine(now.now) : null,
@@ -958,7 +991,7 @@ export default function LivePlayer(props: {
                     ]
                       .filter(Boolean)
                       .join(" · ")}
-                    names={[name, now.now?.subtitle, group ? sessionName(group, remote) : null]}
+                    names={[name, now.now?.subtitle, groupName]}
                   />
                 </p>
               </div>
@@ -984,7 +1017,7 @@ export default function LivePlayer(props: {
                 type="button"
                 className="p-button"
                 aria-label={stopLabel}
-                title={t("watch.stopTitle")}
+                title={receiver ? stopLabel : t("watch.stopTitle")}
                 onClick={props.onClose}
               >
                 <PIcon name="close" />
@@ -1127,7 +1160,7 @@ export default function LivePlayer(props: {
                       : t("watch.channelUp")
                   }
                   title={t("player:ui.withKey", { what: t("watch.channelUp"), key: t("keys.pageUp") })}
-                  aria-disabled={!neighbors.data?.up || undefined}
+                  aria-disabled={(!receiver && !neighbors.data?.up) || undefined}
                   onClick={channelUp}
                 >
                   <PIcon name="chUp" />
@@ -1141,7 +1174,7 @@ export default function LivePlayer(props: {
                       : t("watch.channelDown")
                   }
                   title={t("player:ui.withKey", { what: t("watch.channelDown"), key: t("keys.pageDown") })}
-                  aria-disabled={!neighbors.data?.down || undefined}
+                  aria-disabled={(!receiver && !neighbors.data?.down) || undefined}
                   onClick={channelDown}
                 >
                   <PIcon name="chDown" />
@@ -1249,7 +1282,7 @@ export default function LivePlayer(props: {
             <strong dir="auto">{programTitle ?? name}</strong>
             <small>
               <span className="lv-mini-ch">
-                <NamesLine text={label} names={[name]} />
+                <NamesLine text={groupName ? groupName + " · " + label : label} names={[name, groupName]} />
               </span>
               <span aria-hidden="true">·</span>
               <span className="lv-mini-state">
@@ -1306,7 +1339,7 @@ export default function LivePlayer(props: {
             type="button"
             className="p-button"
             aria-label={stopLabel}
-            title={t("watch.stopTitle")}
+            title={receiver ? stopLabel : t("watch.stopTitle")}
             onClick={props.onClose}
           >
             <PIcon name="close" />

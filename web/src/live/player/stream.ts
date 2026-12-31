@@ -48,7 +48,7 @@ export interface Stream {
   /** How far behind live it plays, in ms, where the stream knows (HLS); null for a raw stream, whose place the player keeps. */
   behind: () => number | null;
   /** Moves within what's buffered (HLS): `ms` behind live. */
-  seekBehind: (ms: number) => void;
+  seekBehind: (ms: number) => void | Promise<void>;
 }
 
 /** Plays, muting only for a refused autoplay; a play cut short as a stream goes is nothing. */

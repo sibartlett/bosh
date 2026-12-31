@@ -6784,6 +6784,7 @@
     };
     function endCast(i) {
       if (casts.get(i)?.members) window.boshQueue?.forget(i);
+      if (casts.get(i)?.channel) window.stopLiveGroup?.(i);
       casts.delete(i);
     }
     function chooseDevice(i) {

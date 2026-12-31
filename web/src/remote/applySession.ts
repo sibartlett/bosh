@@ -2,12 +2,19 @@ import type { QueryClient } from "@tanstack/react-query";
 import { noteIfMovedOn, profileNow, savedBeforeSwitching, takingUp } from "../askedAs";
 import { t } from "../i18n";
 import { readPressed } from "../queries";
-import { MAX_DEVICES, eligible, groupQuery, memberTarget, sessionQuery, sessionWith, type Session } from "./groups";
+import {
+  sameMembers,
+  memberIds,
+  MAX_DEVICES,
+  eligible,
+  groupQuery,
+  memberTarget,
+  sessionQuery,
+  sessionWith,
+  type Session,
+} from "./groups";
 import { currentRemote, sendCommand } from "./socket";
 import { control, hasJoined } from "./startGroup";
-
-export const sameMembers = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
-export const memberIds = (session: Session) => session.members.map((m) => m.target);
 
 export function applySession(client: QueryClient, session: Session, ids: string[], sound: Map<string, boolean>) {
   const round = takingUp();

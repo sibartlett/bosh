@@ -54,7 +54,7 @@ export function connectPlayer(
         if (current) remove(current);
         current = new Receiver(instruction, device, send, () => {});
         current.volume = volume;
-        openLive(work, { name: plan.live.name, number: plan.live.number, synchronized: true }, null, null, current);
+        openLive(work, { name: plan.live.name, number: plan.live.number }, null, null, current);
         show(work, false, true);
         return;
       }

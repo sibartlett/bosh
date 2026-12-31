@@ -5811,7 +5811,9 @@ names the group. Keep the live player's controls and put the group name
 or device count and timing before the channel on its second line. In
 Now playing, put channel down and up around the two ten-second skips
 and **Back to live**. Keep Pause, Stop and the Devices row in their
-usual places. Sound stays with each browser or TV.
+usual places. At live, dim Forward and, unless paused, Back to live.
+Name the group in the small player and on Stop so the viewer knows
+which screens will stop. Sound stays with each browser or TV.
 
 **Casting a channel** ([casting.md](specs/casting.md#live-tv)). The server
 casts a channel as it casts a film: the device's viewer is the profile's,

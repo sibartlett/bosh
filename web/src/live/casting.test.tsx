@@ -32,6 +32,14 @@ import { DROPPED_WITHIN_MS, forgetCastStops, noteCastStopped } from "./cast";
 import { playHls } from "./player/stream";
 import { LIST_WITHIN_MS } from "../player/layer";
 
+vi.mock("./player/synchronized", () => ({
+  followChannel: () => ({
+    close: vi.fn(),
+    behind: () => 0,
+    seekBehind: () => Promise.reject(new Error("Seek refused.")),
+  }),
+}));
+
 vi.mock("./player/stream", async (original) => {
   const real = await original<typeof import("./player/stream")>();
   const stream = () => ({ close: vi.fn(), behind: () => 0, seekBehind: vi.fn() });
@@ -2774,51 +2782,63 @@ test("choosing a group while watching sends one channel request and keeps the pi
   ).toBe(false);
 });
 
-test("Watch sends the selected group one channel without a separate local tune", async () => {
-  const sockets = remoteSockets();
-  const session = {
-    id: "together",
-    work: "ch101",
-    position_ms: 11500,
-    mode: "play",
-    members: ["a", "b"].map((target) => ({ target, status: "in_sync", confirmed: true })),
-    live: { name: "Seven", start_ms: 0, edge_ms: 12000 },
-  };
-  let started = false;
-  const sent = signedIn({
-    ...groupDevices,
-    [sessionStart + "/together"]: () => ({ status: 204 }),
-    [sessionStart]: () => {
-      started = true;
-      return { status: 201, body: session };
-    },
-    "GET /api/v1/playback/synchronized-sessions": () => ({ status: 200, body: started ? [session] : [] }),
-  });
-  start("/live");
-  await connected(sockets, [kitchen, mac]);
-  act(() => chooseGroup({ once: true, members: ["a", "b"] }));
-  await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven on 2 devices" }));
-  await waitFor(() =>
-    expect(sent.filter((r) => r.route === sessionStart).map((r) => r.body)).toEqual([
-      { channel: "ch101", members: ["a", "b"] },
-    ]),
-  );
-  await waitFor(() => expect(at.current).toBe("/live"));
-  expect(sent.some((r) => r.route.endsWith("/watch") || r.route === "POST /api/v1/cast/channel")).toBe(false);
-  await userEvent.click(await screen.findByRole("button", { name: /^Casting and remote control/ }));
-  const controls = within(await screen.findByRole("group", { name: "Seven" }));
-  for (const name of ["Channel down", "Back 10 seconds", "Back to live", "Forward 10 seconds", "Channel up"])
-    await userEvent.click(controls.getByRole("button", { name }));
-  await waitFor(() =>
-    expect(sent.filter((r) => r.route === sessionStart + "/together").map((r) => r.body)).toEqual([
-      { action: "previous" },
-      { action: "seek", position_ms: 1500 },
-      { action: "live" },
-      { action: "seek", position_ms: 21500 },
-      { action: "next" },
-    ]),
-  );
-});
+test.each([true, false])(
+  "Watch sends one group request, shared controls respect the live point (at live: %s)",
+  async (atLive) => {
+    const sockets = remoteSockets();
+    const session = {
+      id: "together",
+      work: "ch101",
+      position_ms: 11500,
+      mode: "play",
+      members: ["a", "b"].map((target) => ({ target, status: "in_sync", confirmed: true })),
+      live: { name: "Seven", start_ms: 0, edge_ms: atLive ? 12000 : 25000 },
+    };
+    let started = false;
+    const sent = signedIn({
+      ...groupDevices,
+      [sessionStart + "/together"]: () => ({ status: 204 }),
+      [sessionStart]: () => {
+        started = true;
+        return { status: 201, body: session };
+      },
+      "GET /api/v1/playback/synchronized-sessions": () => ({ status: 200, body: started ? [session] : [] }),
+    });
+    start("/live");
+    await connected(sockets, [kitchen, mac]);
+    act(() => chooseGroup({ once: true, members: ["a", "b"] }));
+    await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven on 2 devices" }));
+    await waitFor(() =>
+      expect(sent.filter((r) => r.route === sessionStart).map((r) => r.body)).toEqual([
+        { channel: "ch101", members: ["a", "b"] },
+      ]),
+    );
+    await waitFor(() => expect(at.current).toBe("/live"));
+    expect(sent.some((r) => r.route.endsWith("/watch") || r.route === "POST /api/v1/cast/channel")).toBe(false);
+    await userEvent.click(await screen.findByRole("button", { name: /^Casting and remote control/ }));
+    const controls = within(await screen.findByRole("group", { name: "Seven" }));
+    if (atLive) {
+      for (const name of ["Back to live", "Forward 10 seconds"]) {
+        const button = controls.getByRole("button", { name });
+        expect(button.hasAttribute("disabled")).toBe(true);
+        await userEvent.click(button);
+      }
+      expect(sent.some((r) => r.route === sessionStart + "/together")).toBe(false);
+      return;
+    }
+    for (const name of ["Channel down", "Back 10 seconds", "Back to live", "Forward 10 seconds", "Channel up"])
+      await userEvent.click(controls.getByRole("button", { name }));
+    await waitFor(() =>
+      expect(sent.filter((r) => r.route === sessionStart + "/together").map((r) => r.body)).toEqual([
+        { action: "previous" },
+        { action: "seek", position_ms: 1500 },
+        { action: "live" },
+        { action: "seek", position_ms: 21500 },
+        { action: "next" },
+      ]),
+    );
+  },
+);
 
 test("a refused group Watch offers a way back to the guide without starting here", async () => {
   const sockets = remoteSockets();
@@ -2831,7 +2851,7 @@ test("a refused group Watch offers a way back to the guide without starting here
   act(() => chooseGroup({ once: true, members: ["a", "b"] }));
   await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven on 2 devices" }));
   await screen.findByText("No connection is free.");
-  const back = await screen.findByRole("button", { name: "Back" });
+  const back = await screen.findByRole("button", { name: "The guide" });
   expect(document.activeElement).toBe(back);
   await userEvent.keyboard("{Enter}");
   await waitFor(() => expect(at.current).toBe("/live"));
@@ -2842,6 +2862,20 @@ test("a failed live receiver drops its stream and offers the guide without start
   const sockets = remoteSockets();
   const sent = signedIn({
     ...watches(101),
+    [sessionStart + "/group"]: () => ({ status: 409, body: { code: "conflict", message: "Change refused." } }),
+    "GET /api/v1/playback/synchronized-sessions": () => ({
+      status: 200,
+      body: [
+        {
+          id: "group",
+          work: "ch101",
+          saved_group: { name: "Match day" },
+          members: ["a", "b"].map((target) => ({ target, status: "waiting" })),
+          live: { name: "Seven", start_ms: 0, edge_ms: 5000 },
+          mode: "prepare",
+        },
+      ],
+    }),
     "GET /api/v1/time": () => ({ status: 200, body: { at_ms: Math.round(performance.now()) + 1000 } }),
   });
   start("/live");
@@ -2868,6 +2902,14 @@ test("a failed live receiver drops its stream and offers the guide without start
   };
   act(() => socket.say({ type: "sync", plan }));
   await waitFor(() => expect(at.current).toBe("/live/watch/ch101"));
+  await screen.findByRole("button", { name: "Stop Seven on Match day" });
+  const down = screen.getByRole("button", { name: /^Channel down/ });
+  expect(down.hasAttribute("aria-disabled")).toBe(false);
+  await userEvent.keyboard("j");
+  await screen.findByText("Seek refused.");
+  await userEvent.click(down);
+  await screen.findByText("Change refused.");
+  expect(sent.find((r) => r.route === sessionStart + "/group")?.body).toEqual({ action: "previous" });
   act(() =>
     socket.say({ type: "sync", plan: { ...plan, revision: 2, ticket: null, live: null, mode: "unavailable" } }),
   );

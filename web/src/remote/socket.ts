@@ -15,7 +15,7 @@
 // and sends its commands to its tab that plays, else the one focused or
 // shown last: each tab says when it's focused or shown (`focus`), which
 // is when the browser was last used, kept in its record on the server.
-import { supportsLiveSync } from "../profile";
+import { screenSize, supportsLiveSync } from "../profile";
 import { useSyncExternalStore } from "react";
 import { hearWhoItIs, noteIfMovedOn, profileNow, SWITCHED } from "../askedAs";
 import { locale, t } from "../i18n";
@@ -519,7 +519,7 @@ function open() {
       synchronized: !!announcedDevice,
       attachment: !!announcedDevice,
       live_sync: !!announcedDevice && supportsLiveSync(),
-      screen_height: Math.round((globalThis.screen?.height ?? 0) * (globalThis.devicePixelRatio || 1)) || undefined,
+      screen_height: screenSize()?.height,
     });
   };
   ws.onmessage = (event: MessageEvent) => {

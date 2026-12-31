@@ -26,8 +26,6 @@ type Says = (type: string) => boolean;
 
 function asks(video: HTMLVideoElement): { plays: Says; streams: Says } {
   const plays: Says = (type) => video.canPlayType(type) !== "";
-  const mse = globalThis.MediaSource;
-  const streams: Says = (type) => typeof mse?.isTypeSupported === "function" && mse.isTypeSupported(type);
   return { plays, streams };
 }
 
@@ -40,8 +38,19 @@ const STREAMED = 'video/mp4; codecs="avc1.42E01E,mp4a.40.2"';
 export const HEVC = 'video/mp4; codecs="hvc1.1.6.L153.B0"';
 export const HEVC_10 = 'video/mp4; codecs="hvc1.2.4.L153.B0"';
 
-export const supportsLiveSync = () =>
-  typeof globalThis.MediaSource?.isTypeSupported === "function" && MediaSource.isTypeSupported(STREAMED);
+function streams(type: string) {
+  const mse = globalThis.MediaSource;
+  return typeof mse?.isTypeSupported === "function" && mse.isTypeSupported(type);
+}
+
+export const supportsLiveSync = () => streams(STREAMED);
+
+export function screenSize() {
+  const scale = globalThis.devicePixelRatio || 1;
+  return globalThis.screen?.width
+    ? { width: Math.round(globalThis.screen.width * scale), height: Math.round(globalThis.screen.height * scale) }
+    : null;
+}
 
 /**
  * Why a browser plays none of Bosh's streams, on demand or live: it has no
@@ -113,10 +122,6 @@ export function deviceProfile(video: HTMLVideoElement = document.createElement("
   // MP3 comes in MPEG-TS too, where H.264 is copied. In fMP4 no browser asked so far takes it, whatever it says of
   // the names above: asked by the one the server's playlist gives it there, each says so.
   const inFmp4 = streamed.filter((codec) => codec !== "mp3" || inStreams('audio/mp4; codecs="mp4a.40.34"'));
-  const scale = globalThis.devicePixelRatio || 1;
-  const screen = globalThis.screen?.width
-    ? { width: Math.round(globalThis.screen.width * scale), height: Math.round(globalThis.screen.height * scale) }
-    : null;
   return {
     containers,
     video: decoders,
@@ -135,7 +140,7 @@ export function deviceProfile(video: HTMLVideoElement = document.createElement("
     // It plays the next stream beside this one, and moves over on the last picture.
     seamless_switch: hls,
     hls: hls ? { segments: ["ts", "fmp4"], variants: true, audio: streamed, fmp4_audio: inFmp4 } : null,
-    screen,
+    screen: screenSize(),
     // A copy of several parts plays as it is, file after file (player/Playing.tsx).
     part_lists: true,
   };

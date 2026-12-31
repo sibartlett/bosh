@@ -64,7 +64,7 @@ export function followChannel(
     .catch(failed);
   return {
     behind: () => Math.max(0, edge() - receiver.seekFrom(position())),
-    seekBehind: (ms) => void receiver.control({ action: "seek", position_ms: Math.round(edge() - ms) }).catch(() => {}),
+    seekBehind: (ms) => receiver.control({ action: "seek", position_ms: Math.round(edge() - ms) }),
     close: () => {
       closed = true;
       destroy();

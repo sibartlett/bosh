@@ -906,6 +906,7 @@
     "channelDown": "Channel down",
     "channelUpTo": "Channel up: {{name}}",
     "channelDownTo": "Channel down: {{name}}",
+    "stopGroup": "Stop watching on all devices",
     "stopWatching": "Stop watching {{name}}",
     "stopTitle": "Stop watching: frees the connection",
     "backToGuide": "Back to the guide",

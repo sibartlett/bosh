@@ -6,7 +6,17 @@ import { readPressed } from "../queries";
 import type { components } from "../schema";
 import { controlSession } from "./controlSession";
 import { beginLaunch, currentRemote } from "./socket";
-import { MAX_DEVICES, deviceName, eligible, groupQuery, sessionQuery, type Selection, type Session } from "./groups";
+import {
+  sameMembers,
+  memberIds,
+  MAX_DEVICES,
+  deviceName,
+  eligible,
+  groupQuery,
+  sessionQuery,
+  type Selection,
+  type Session,
+} from "./groups";
 
 type Start = components["schemas"]["StartSynchronizedSession"];
 type Control = components["schemas"]["Control"];
@@ -97,11 +107,7 @@ async function launch(
       const list = await readPressed(client, sessions);
       check();
       const running = list.find((s) => s.id === choice.session);
-      if (
-        running?.live &&
-        members.length === running.members.length &&
-        running.members.every((m) => members.includes(m.target))
-      ) {
+      if (running?.live && sameMembers(memberIds(running), members)) {
         await control(client, running.id, { action: "channel", channel: play.channel });
         return running;
       }
