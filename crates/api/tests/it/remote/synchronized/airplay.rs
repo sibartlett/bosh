@@ -516,9 +516,9 @@ async fn measure_room_spread() {
                         } else {
                             web_position += web_rate * 100;
                         }
-                        let elapsed = now - web.plan["at_ms"].as_i64().unwrap();
-                        let extra =
-                            burst && (elapsed == 300 || elapsed == 500 || (web_rate != 1000 && elapsed % 200 == 100));
+                        // Release needn't fall exactly on a 100 ms tick.
+                        let elapsed = (now - web.plan["at_ms"].as_i64().unwrap()) / 100;
+                        let extra = burst && (elapsed == 3 || elapsed == 5 || (web_rate != 1000 && elapsed % 2 == 1));
                         if tick % 10 == 0 || extra {
                             web.read_at_rate("playing", now, web_position / 1000, web_rate).await;
                             let next = web.plan["rate_per_mille"].as_i64().unwrap();
