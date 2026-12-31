@@ -180,13 +180,16 @@ it covers.
 
 **SYN-8 · Seek previews decode on VAAPI, one file at a time per array**
 - Set up: two libraries with seek previews on, on the same array, with an
-  H.264 1080p episode among them; the server started with
+  H.264 1080p episode in an MKV file and one in an MP4 file, and an HEVC MKV
+  film, among them; the server started with
   `BOSH_LOG=info,transcoder=debug`.
 - Do: Make them now in Activity → Tasks, and read the transcoder's log
   while they're made.
-- Pass: the H.264 episode decodes on VAAPI, falling back to software
+- Pass: the H.264 episodes decode on VAAPI, falling back to software
   only for what VAAPI can't decode; no two files on the array are read
-  at once. Note the times against those measured in #420.
+  at once. The MKV files' lines say `through the cues`, or the debug line
+  before says why not, and their previews show the right pictures to the
+  end. Note the times against those measured in #420.
 - Covers: [scanning.md: seek previews](scanning.md#seek-previews).
 
 ## Linux VM
@@ -451,7 +454,8 @@ A Synology shared folder, mounted over SMB and over NFS, on the Linux VM
 **SHR-6 · A share that drops while seek previews are made**
 - Set up: on the Linux VM, a share mounted over SMB, and over NFS with
   `soft`; a library on it with seek previews on and a film of two hours
-  or more whose previews aren't made.
+  or more whose previews aren't made, in an MP4 file (an MKV one's take too
+  little time to stop them part way).
 - Do: open the film's page, and once Activity → Tasks says its previews
   are past a third, stop the NAS's SMB or NFS service. Start it again
   after a minute, wait 10 minutes and open the page again.

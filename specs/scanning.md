@@ -15,7 +15,7 @@ for shows as that section's last paragraph says). In
 movies identified on TMDB by the ids in their names or by searching for
 their title and year, scored, and their metadata fetched in the library's
 language, on a schedule and after a library is added or scanned; matches
-taken without a clear lead (ties broken by runtime, votes, popularity and
+taken without a clear lead (ties broken by runtime, accents, votes, popularity and
 TMDB's order) kept as close calls to check; works that can't be matched
 wait, with their candidates, and are tried again after a week; shows
 matched likewise, by the ids in their folders' names or `tvshow.nfo`
@@ -620,7 +620,7 @@ files as it skips any file that isn't media.
 
 - **Reading it**: the first non-empty line, at most 4 KiB, is the address:
   `http://` or `https://`, or a path inside one of the library's own
-  locations. Kodi's headers after a `|` (`|User-Agent=…&Referer=…`) are
+  locations to a file whose extension a scan keeps. Kodi's headers after a `|` (`|User-Agent=…&Referer=…`) are
   kept, at most 8 of them, each at most 1 KiB. Anything else (`file:`,
   `smb:`, a path outside the library, more than 4 KiB) is refused, and the
   file is listed in the library's files with problems ([Errors](#errors)).
@@ -686,7 +686,7 @@ A copy's work is decided by the first of these that answers:
 
 | Signal | Counts |
 |---|---|
-| Title | Compared after folding case, accents, punctuation and articles, against the work's title, original title and aliases; an exact match counts most |
+| Title | Compared after folding case, accents, punctuation and articles, against the work's title, original title and aliases; an exact match counts most. Accents are the marks of Latin, Greek and Cyrillic letters, and those that writers of other scripts often leave out: in Arabic the vowel marks, the superscript alef, and the hamza and madda above or below a letter (أبو and ابو), in Hebrew the points and cantillation marks, and in Hindi and other Indic scripts the nukta (ज़ and ज). Other marks make another letter or are its vowel (Japanese ガ and カ, Hindi काला and कला), so they count. Of titles that are otherwise the same, one with the accents the file name has is listed first. A name without any says nothing of them, since names often leave them out |
 | Year | The same, or one off (release dates differ by country) |
 | Kind | A movie library's file is a movie; a show's, a series |
 | Runtime | The copy's duration within 10 % of the work's, where both are known |
@@ -705,8 +705,8 @@ A copy's work is decided by the first of these that answers:
   order by the runtime (the copy's duration within 10 % of the
   candidate's, where both are known: the provider is asked for the tied
   candidates' runtimes, each its details alone, and for the one taken
-  whole after), TMDB's vote count (steadier than its
-  popularity), its popularity, and last its own order. The probe runs as
+  whole after), with a year by the accents the name has, TMDB's vote count
+  (steadier than its popularity), its popularity, and last its own order. The probe runs as
   its own job, so a copy matched soon after its scan often has no
   duration yet: a tie with a file the probe is yet to read (not tried, or
   to be tried again) waits for it, up to 30 minutes after that file's copy
@@ -715,7 +715,7 @@ A copy's work is decided by the first of these that answers:
   probed, so a first scan's posters aren't held for a probe far down the
   line),
   without asking the provider again meanwhile, then is settled without
-  the runtime. Settled so (by votes, popularity, the provider's
+  the runtime. Settled so (by accents, votes, popularity, the provider's
   order, or taken by its title alone by the year), it's decided again
   once the probe has read the copy, as it would have been with the
   runtime known: the same movie stays (a sure match now, or a close call
@@ -735,8 +735,8 @@ A copy's work is decided by the first of these that answers:
   exactly the same title (or original title, folded), one of them is
   taken all the same, always as a close call: the one whose runtime is
   near the copy's (waiting for the probe as a tie does), then the one
-  whose year is nearest the name's, then by votes, popularity and the
-  provider's order. "Beast (2026)", against "The Beast" (2024) and
+  whose year is nearest the name's, then by accents, votes, popularity and
+  the provider's order. "Beast (2026)", against "The Beast" (2024) and
   "Beast" (2024), is taken so. Still waiting: a copy with no candidate of
   the same title, one without a year in its name (as above), and a
   candidate more than five years off, or without a year, unless its
@@ -793,9 +793,10 @@ come from that library. A file shared by two episodes counts once.
 - **Close calls** are listed quietly under the works waiting ("Matched,
   worth a look"), not counted in the tab's badge: each match taken
   without a clear lead, with what settled it (a score only a little
-  ahead, the runtime, votes, popularity or the provider's order; taken
+  ahead, the runtime, accents, votes, popularity or the provider's order; taken
   by the title alone, how far off its year is, and that it was the only
-  one with the title or the nearest year), the candidate taken and the
+  one with the title or the nearest year; not worded yet: accents, of which it
+  says that others scored the same), the candidate taken and the
   runners-up. A movie's are kept per copy, for the copies it matched,
   each listed with its own file (a show's, with its folder): one that went into a work matched
   already (by an id it shares) is kept and listed too, while the work's
@@ -901,10 +902,10 @@ match ([web.md](web.md#a-works-page)): `/metadata/candidates`,
   (`ruled_out`: its runtime is off, and it was among those the runtime
   told apart: those that scored best, when another of them agrees, or
   those of the same title, when it was taken by the title alone). One ruled out isn't counted among those the
-  votes, popularity or order were against, and shows its runtime as what
+  accents, votes, popularity or order were against, and shows its runtime as what
   set it apart. A close call settled without the runtime keeps what
   the work was searched for as, to be decided again if settled by the
-  year, votes, popularity or order. One that went into a work matched already isn't
+  year, accents, votes, popularity or order. One that went into a work matched already isn't
   decided again (that work was matched without it, and may have been
   made for a request), nor then are the work's own: they're left for the
   owner to check. A work is
@@ -1275,7 +1276,8 @@ its first episode.
 - **What's made**: for each video file, a thumbnail every 2 to 10
   seconds (the length divided by 360, kept to that range, in whole
   seconds: about 360 for an hour or less, more often for a short one, and
-  one every 10 seconds past an hour, 720 for two hours), 320 pixels
+  one every 10 seconds past an hour, 720 for two hours), to the video's
+  end, 320 pixels
   wide with the height from the picture's shape (rounded to even, the
   pixels' aspect applied), 10 by 10 to a JPEG sheet at FFmpeg's quality 7,
   HDR and Dolby Vision tone-mapped as playback's picture is. The
@@ -1287,6 +1289,14 @@ its first episode.
   with the set's interval, size, count and the transcoder's
   `trickplay_version`. A newer version makes them again, in quiet hours,
   what's likely to be watched first ([the order](#the-order)).
+- **What's read**: of an MKV or WebM file, only the keyframes shown, found
+  through its index (the Cues). Of any other file, and of an MKV one whose
+  index or video doesn't allow it, the whole
+  ([TRANSCODER.md](../docs/TRANSCODER.md#media) says when). Measured on
+  2026-12-31 on two 1080p MKV films of two hours, 1.1 GB each, already in
+  the system's memory, decoded in software: 0.5 s instead of 11 s for
+  H.264, and 0.5 s instead of 8 s for HEVC. A disk or share was not
+  measured.
 - **One width** for every client: 320 is what Jellyfin's apps and the web
   player show, and a second width would double the space for little.
 - **Space**: about 5.5 to 6.5 KB a thumbnail, so a full sheet is about
