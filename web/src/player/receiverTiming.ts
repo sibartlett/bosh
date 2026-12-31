@@ -1,6 +1,6 @@
 import { takingUp } from "../askedAs";
 
-type Sample = { at: number; value: number };
+type Sample = { at: number; wall: number; value: number };
 
 // Keep a single tab's recent timing through ticket and title changes.
 // A new profile or device starts cold, even if an old play is winding down.
@@ -29,12 +29,16 @@ export class Delay {
   record(value: number) {
     if (!Number.isFinite(value)) return;
     if (this.samples.length === 5) this.samples.shift();
-    this.samples.push({ at: performance.now(), value: Math.round(value) });
+    this.samples.push({ at: performance.now(), wall: Date.now(), value: Math.round(value) });
   }
 
   private recent() {
     const now = performance.now();
-    return this.samples.filter(({ at }) => now >= at && now - at < 30 * 60_000).map(({ value }) => value);
+    // Some monotonic clocks stop while the device sleeps.
+    const wallNow = Date.now();
+    const fresh = (age: number) => age >= 0 && age < 30 * 60_000;
+    this.samples = this.samples.filter(({ at, wall }) => fresh(now - at) && fresh(wallNow - wall));
+    return this.samples.map(({ value }) => value);
   }
 
   slowest() {

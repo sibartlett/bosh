@@ -1703,11 +1703,18 @@ it or **Edit** to rename it, change its devices or delete it.
   last five delays of each kind for up to 30 minutes in the same tab,
   device and profile. A new tab starts without compensation. Use the
   median only while the delays differ by less than 40 ms. Reserve time
-  for the slowest recent clock request. After the first quarter second,
-  correct a gap over 20 ms or two readings over 10 ms on the same side.
-  Correct over 100 ms immediately. Change speed by at most 5% and
-  return to normal within 5 ms of the aim or on crossing it. At two
-  seconds or more, seek. Never move the other players' clock.
+  for the slowest recent clock request. Skip learning on a late release
+  that needs a seek. Allow up to a second for motion to settle at
+  normal speed before asking for a speed change. Report stalls and
+  gaps of two seconds or more immediately.
+- On a settled browser reading, correct a gap over 100 ms immediately.
+  After the first quarter second, correct a gap over 20 ms or two
+  readings over 10 ms on the same side. Change speed by at most 5%.
+  Return to normal within 5 ms of the aim or on crossing it, after a
+  second if the browser ignores the rate, and always by 45 seconds.
+  After two attempts wait for three seconds in sync, a new plan or
+  another stream before changing speed again. At two seconds or more
+  of drift, seek. Never move the other players' clock.
 - **Ends** when its last player leaves, or after 15 minutes paused with
   no one playing. A player whose session ends leaves the group.
 - **API**: Manage saved groups under `/api/v1/playback/groups`. Start a
@@ -1722,10 +1729,9 @@ order sets the duration and file for the group from its actual copy.
 If that changes the resume point, the players prepare again. A late
 player catches up on its own until it reports playback. The server
 accepts position readings up to two seconds old and allows a clock
-estimate up to 100 ms ahead. For household timing it also corrects smaller gaps after
-two readings on the same side of the clock for a browser, or five
-for an Apple TV, aiming for each device within 10 ms. It requires fresh readings at normal speed throughout
-three seconds before reporting the group in sync. A silent player
+estimate up to 100 ms ahead. It requires fresh readings at normal
+speed within 10 ms of the clock on every device throughout three
+seconds before reporting the group in sync. A silent player
 leaves after 90 seconds. Closing the socket or switching profiles
 ends that membership. The [attachment](api.md#attaching-to-a-running-browser)
 allows a brief socket interruption on the original browser. Rejoining

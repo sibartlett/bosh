@@ -46,7 +46,10 @@ function player() {
   const video = document.createElement("video");
   const emit = (name: string) => video.dispatchEvent(new Event(name));
   let paused = true;
-  Object.defineProperties(video, { paused: { get: () => paused }, readyState: { value: 4, configurable: true } });
+  Object.defineProperties(video, {
+    paused: { get: () => paused },
+    readyState: { value: 4, configurable: true },
+  });
   const play = vi.spyOn(video, "play").mockImplementation(async () => {
     paused = false;
     emit("playing");
@@ -241,7 +244,7 @@ test("a noisy delay retires, network variation still reserves time, and the tab 
   expect(timingFor("second").seek.estimate()).toBeUndefined();
   const next = timingFor("first");
   next.seek.record(40);
-  vi.advanceTimersByTime(30 * 60_000);
+  vi.setSystemTime(Date.now() + 30 * 60_000);
   expect(next.seek.estimate()).toBeUndefined();
   next.startup.record(100);
   takeUp("elsewhere");
@@ -258,5 +261,48 @@ test("a stall interrupts the timing observation", () => {
     vi.advanceTimersByTime(100);
   }
   expect(timingFor("device").startup.estimate()).toBeUndefined();
+  screen.receiver.close();
+});
+
+test("a slow cold release finishes measuring before it requests a correction", async () => {
+  const screen = player();
+  const play = screen.play.getMockImplementation()!;
+  screen.play.mockImplementationOnce(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    await play();
+  });
+  screen.update({ mode: "play", revision: 2, at_ms: 1500 });
+  await vi.advanceTimersByTimeAsync(650);
+  expect(screen.readings.some((r) => r.state === "playing")).toBe(false);
+  for (const advance of [50, 150, 250, 350]) {
+    screen.video.currentTime = (1234 + advance) / 1000;
+    vi.advanceTimersByTime(advance === 50 ? 50 : 100);
+  }
+  expect(screen.readings.at(-1)?.state).toBe("playing");
+  expect(timingFor("device").startup.estimate()).toBe(150);
+  screen.update({ rate_per_mille: 1050 });
+  expect(screen.video.playbackRate).toBe(1.05);
+  screen.receiver.close();
+});
+
+test("late release waits cannot train startup, and a play-to-play seek has its own estimate", () => {
+  const screen = player();
+  vi.advanceTimersByTime(200);
+  screen.update({ mode: "play", revision: 2, at_ms: 1000 });
+  vi.advanceTimersByTime(200);
+  for (const advance of [60, 160, 260]) {
+    screen.video.currentTime = (1434 + advance) / 1000;
+    vi.advanceTimersByTime(100);
+  }
+  const delays = timingFor("device");
+  expect(delays.startup.estimate()).toBeUndefined();
+  screen.update({ mode: "play", revision: 3, at_ms: 2000, position_ms: 12000 });
+  vi.advanceTimersByTime(300);
+  for (const advance of [60, 160, 260]) {
+    screen.video.currentTime = (12000 + advance) / 1000;
+    vi.advanceTimersByTime(100);
+  }
+  expect(delays.seek.estimate()).toBe(40);
+  expect(delays.startup.estimate()).toBeUndefined();
   screen.receiver.close();
 });

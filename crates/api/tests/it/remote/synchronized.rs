@@ -166,6 +166,56 @@ async fn only_the_cheaper_player_moves_to_close_a_small_spread() {
 }
 
 #[tokio::test]
+async fn a_browser_that_loses_the_gain_on_each_switch_gets_two_attempts_until_recovery() {
+    let s = setup().await;
+    let (mut a, mut b, _) = pair(&s, "sam").await;
+    ready(&mut a, &mut b, 0).await;
+    s.clock.advance(Duration::from_secs(1));
+    for at in [2000, 4000] {
+        s.clock.advance(Duration::from_secs(1));
+        b.sample("playing", at, 89200 + at - 35, 1000, 35).await;
+        b.until("rate_per_mille", json!(1035)).await;
+        s.clock.advance(Duration::from_secs(1));
+        b.sample("playing", at + 1000, 90200 + at, 1035, 35).await;
+        b.until("rate_per_mille", json!(1000)).await;
+    }
+    for at in [6000, 7000] {
+        s.clock.advance(Duration::from_secs(1));
+        b.sample("playing", at, 89200 + at - 35, 1000, 35).await;
+        assert_eq!(b.plan["rate_per_mille"], 1000);
+        assert_eq!(b.plan["status"], "catching_up");
+    }
+    for second in 8..=11 {
+        s.clock.advance(Duration::from_secs(1));
+        b.read("playing", second * 1000, 89200 + second * 1000).await;
+    }
+    b.until("status", json!("in_sync")).await;
+    s.clock.advance(Duration::from_secs(1));
+    b.read("playing", 12000, 101165).await;
+    b.until("rate_per_mille", json!(1035)).await;
+    // A player that ignores this command also returns to normal.
+    s.clock.advance(Duration::from_secs(1));
+    b.read("playing", 13000, 102165).await;
+    b.until("rate_per_mille", json!(1000)).await;
+}
+
+#[tokio::test]
+async fn a_browser_that_reports_the_requested_rate_without_closing_the_gap_times_out() {
+    let s = setup().await;
+    let (mut a, mut b, _) = pair(&s, "sam").await;
+    ready(&mut a, &mut b, 0).await;
+    s.clock.advance(Duration::from_secs(2));
+    b.read("playing", 2000, 91000).await;
+    b.until("rate_per_mille", json!(1050)).await;
+    for second in 3..=47 {
+        s.clock.advance(Duration::from_secs(1));
+        b.read_at_rate("playing", second * 1000, 89000 + second * 1000, 1050).await;
+    }
+    b.until("rate_per_mille", json!(1000)).await;
+    assert_eq!(b.plan["status"], "catching_up");
+}
+
+#[tokio::test]
 async fn clock_rejects_stale_readings_and_corrects_only_the_outlier() {
     let s = setup().await;
     let (mut a, mut b, id) = pair(&s, "sam").await;

@@ -25,6 +25,7 @@ export class Receiver {
   private last = -1;
   private readonly timing: ReturnType<typeof timingFor>;
   private startDelay: Delay;
+  private settling = false;
   private observation?: ReturnType<typeof setInterval>;
   private correction?: ReturnType<typeof setInterval>;
   private played = false;
@@ -122,7 +123,7 @@ export class Receiver {
   update(plan: Instruction) {
     if (this.closed || plan.revision < this.plan.revision) return;
     const changed = plan.revision !== this.plan.revision;
-    if (changed && this.played && plan.mode !== "play") {
+    if (changed && this.played && (plan.mode !== "play" || this.plan.mode === "play")) {
       this.startDelay =
         plan.mode === "pause" || (this.plan.mode === "pause" && plan.position_ms === this.plan.position_ms)
           ? this.timing.resume
@@ -169,9 +170,10 @@ export class Receiver {
         this.waiting = false;
         this.report();
       },
+      seeking: () => this.stopObservation(),
       waiting: () => {
+        this.stopObservation();
         if (!this.running || video.seeking || video.paused) return;
-        clearInterval(this.observation);
         this.waiting = true;
         this.report();
       },
@@ -227,25 +229,33 @@ export class Receiver {
   // "playing" may fire a whole audio buffer before the clock advances.
   // Estimate the actual loss from three moving readings at one speed.
   private measure(delay: Delay, rate: number) {
-    clearInterval(this.observation);
+    this.stopObservation();
     const media = this.media;
     if (!media) return;
     const at = performance.now();
     const before = media.position();
     const losses: number[] = [];
+    this.settling = rate === 1;
     this.observation = setInterval(() => {
       const { video } = media;
       const elapsed = performance.now() - at;
-      if (this.waiting || video.paused || video.playbackRate !== rate || elapsed > 1000) {
-        clearInterval(this.observation);
+      if (
+        this.waiting ||
+        video.seeking ||
+        (this.running && video.paused) ||
+        video.playbackRate !== rate ||
+        elapsed >= 1000
+      ) {
+        this.stopObservation();
+        if (this.running) this.report();
         return;
       }
-      if (!this.running || video.seeking) return;
+      if (!this.running) return;
       const advance = media.position() - before;
       if (advance <= 50) return;
       losses.push(rate * elapsed - advance);
       if (losses.length === 3) {
-        clearInterval(this.observation);
+        this.stopObservation();
         const loss = losses.sort((a, b) => a - b)[1]!;
         if (losses[2]! - losses[0]! < 15 && loss >= -5 && loss <= 500) delay.record(Math.max(0, loss));
         if (rate === 1) {
@@ -264,8 +274,13 @@ export class Receiver {
     if (this.active) this.prepare();
   }
 
-  private stopMeasurements() {
+  private stopObservation() {
     clearInterval(this.observation);
+    this.settling = false;
+  }
+
+  private stopMeasurements() {
+    this.stopObservation();
     clearInterval(this.correction);
   }
 
@@ -325,16 +340,15 @@ export class Receiver {
     const { revision, position_ms, at_ms } = this.plan;
     const late = this.now() + this.delay() - at_ms;
     if (late > 10) this.place(position_ms + late);
-    // A missed timer can require a seek. Time only the motion from its
-    // new target, never the distance skipped or a failed play attempt.
-    if (video.playbackRate === 1 && !this.interrupted) this.measure(this.startDelay, 1);
+    // A corrective seek includes time waiting for data at the new place.
+    else if (video.playbackRate === 1 && !this.interrupted) this.measure(this.startDelay, 1);
     this.requested = true;
     const attempt = async () => {
       try {
         await video.play();
       } catch (error) {
         if (video !== this.media?.video || this.plan.revision !== revision || !this.requested) return;
-        clearInterval(this.observation);
+        this.stopObservation();
         if (error instanceof DOMException && error.name === "AbortError") {
           this.requested = false;
           // A media reload interrupts play. Let its own error handler
@@ -473,6 +487,13 @@ export class Receiver {
             ? "playing"
             : "ready";
     if (state === "ready") this.loading ??= Math.min(4900, Math.round(performance.now() - this.began));
+    const position = Math.max(0, Math.round(this.media?.position() ?? this.plan.position_ms));
+    if (state === "playing" && this.settling) {
+      // A correction would interrupt the three readings that teach the
+      // next release. Still pass through large gaps that need a seek.
+      const gap = Math.abs(position - this.plan.position_ms - (at_ms - this.plan.at_ms));
+      if (gap > 10 && gap < 2000) return;
+    }
     this.last = at_ms;
     this.send({
       session,
@@ -481,7 +502,7 @@ export class Receiver {
       playback: this.playback,
       state,
       at_ms,
-      position_ms: Math.max(0, Math.round(this.media?.position() ?? this.plan.position_ms)),
+      position_ms: position,
       rate_per_mille: Math.round((video?.playbackRate ?? 1) * 1000),
       delay_ms:
         state === "ready"

@@ -67,6 +67,8 @@ pub(super) struct Player {
     aligned: bool,
     aligned_since: Option<i64>,
     direction: i64,
+    browser_attempts: u8,
+    adjusted_at: i64,
     /// At normal speed, the measured offset from the group clock also
     /// gives the position difference projected to any common instant.
     offset: Option<i64>,
@@ -126,6 +128,8 @@ impl Player {
             aligned: false,
             aligned_since: None,
             direction: 0,
+            browser_attempts: 0,
+            adjusted_at: 0,
             offset: None,
             aim: 0,
             switch_cost: 0,
@@ -163,6 +167,7 @@ impl Player {
         self.last = None;
         self.aligned = false;
         self.reset_correction();
+        self.browser_attempts = 0;
         self.playing = false;
         self.last_progress = None;
         self.ready = mode == SyncMode::Play;
@@ -200,6 +205,7 @@ impl Player {
             self.last_progress = None;
             self.aligned = false;
             self.reset_correction();
+            self.browser_attempts = 0;
             self.plan.rate_per_mille = NORMAL;
             self.recovering = self.plan.mode == SyncMode::Play;
             if media.is_some() && self.recovering && self.guest.as_ref().is_some_and(|g| g.sparse.loaded) {
@@ -289,6 +295,12 @@ impl Player {
         }
     }
 
+    // A browser may ignore fractional speeds or lose the entire gain
+    // when returning to normal. Wait for a new plan or sustained recovery.
+    fn can_adjust(&self) -> bool {
+        self.browser_attempts < 2
+    }
+
     fn cost(&self, at: i64) -> i64 {
         self.tv.as_ref().map_or(self.switch_cost, |tv| tv.cost(at))
     }
@@ -317,16 +329,23 @@ impl Player {
         } else if current != NORMAL {
             // Keep one speed until the estimated crossing. A new speed
             // can itself interrupt playback for an audio buffer.
-            if error.abs() <= 5 || error.signum() != self.direction {
+            let elapsed = now - self.adjusted_at;
+            if error.abs() <= 5
+                || error.signum() != self.direction
+                || elapsed >= 45_000
+                || (elapsed >= 1000 && reading.rate_per_mille != Some(current))
+            {
                 self.plan.rate_per_mille = NORMAL;
                 self.direction = 0;
             }
-        } else if magnitude <= 100 && reading.at_ms - self.plan.at_ms < 250 {
+        } else if !self.can_adjust() || (magnitude <= 100 && reading.at_ms - self.plan.at_ms < 250) {
             self.direction = 0;
         } else {
             if magnitude > 20 || self.direction == error.signum() {
                 let change = i32::try_from(error.clamp(-50, 50)).unwrap_or_default();
                 self.plan.rate_per_mille = NORMAL - change;
+                self.browser_attempts += 1;
+                self.adjusted_at = now;
             }
             self.direction = error.signum();
         }
@@ -570,6 +589,7 @@ impl Group {
             high = high.max(offset);
             if let Some(cost) = cost
                 && !cheaper
+                && p.can_adjust()
                 && offset.abs() > 10
                 && offset.signum() != gap.signum()
             {
@@ -897,6 +917,7 @@ impl Group {
             p.plan.status = if !p.fresh(now) || p.plan.mode != SyncMode::Play {
                 SyncStatus::Waiting
             } else if p.aligned && now - *p.aligned_since.get_or_insert(now) >= 3000 {
+                p.browser_attempts = 0;
                 SyncStatus::InSync
             } else {
                 SyncStatus::CatchingUp
