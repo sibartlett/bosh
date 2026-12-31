@@ -418,3 +418,20 @@ async fn an_offline_service_is_left_alone_for_an_hour_and_the_guide_kept_still_o
     let err = setup.connections.open(fresh).await.unwrap_err();
     assert!(matches!(&err, OpenFailed::Open(e) if e.reason.key == "schedulesdirect.service_offline"), "{err:?}");
 }
+
+/// Passes with threads that allocate all the while, which nothing stops.
+#[tokio::test]
+#[ignore = "a trial's"]
+async fn trial_ends_while_threads_allocate() {
+    let s = setup().await;
+    let _ = s.add("wrong").await;
+    for _ in 0..6 {
+        std::thread::spawn(|| {
+            loop {
+                let kept: Vec<Vec<u8>> = (0..64).map(|n| vec![1u8; 16 * (n % 32 + 1)]).collect();
+                std::hint::black_box(kept);
+            }
+        });
+    }
+    std::thread::sleep(Duration::from_millis(20));
+}

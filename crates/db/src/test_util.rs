@@ -32,7 +32,7 @@ fn copy_in(folder: &Path) -> PathBuf {
 /// If the database can't be made.
 pub async fn migrated(path: &Path) -> Db {
     #[cfg(all(windows, feature = "test-util"))]
-    leaving::at_once();
+    if std::env::var_os("BOSH_TRIAL_NO_HOOK").is_none() { leaving::at_once(); }
     let folder = std::env::var_os("BOSH_TEST_DB_DIR").filter(|dir| !dir.is_empty());
     migrated_from(path, folder.map(PathBuf::from).as_deref()).await
 }
