@@ -260,7 +260,7 @@ a flag:
 | `hdr_transcode` | a 10-bit HEVC encoder works: transcodes can keep HDR |
 | `trickplay_version` | the version of the seek previews it makes (`TrickplayInfo.version`) |
 | `trickplay_runs` | how many seek-preview sets it makes at once |
-| `probe_version` | the version of what `POST /v1/probe` reads: it goes up whenever probes read more of a file that servers use (1: the first; 3: where each track ends; not for `hdr10_metadata` and `hdr10_peak`, which the jobs whose tone mapper is told them read, once a file until a restart), and a server probes again what an older version probed |
+| `probe_version` | the version of what `POST /v1/probe` reads: it goes up whenever probes read more of a file that servers use (1: the first; 3: where each track ends; 4: the same where a file says how long a track lasts instead; not for `hdr10_metadata` and `hdr10_peak`, which the jobs whose tone mapper is told them read, once a file until a restart), and a server probes again what an older version probed |
 
 ### Media
 
@@ -930,7 +930,9 @@ without end.
 
 - **Where they end** is read by the probe from the file's last packets
   (`MediaStream.ends_ms`), or looked for in the file where a track has none
-  there, for 20 s at most, or 5 s while a playback waits. A track that only
+  there, for 20 s at most, or 5 s while a playback waits. What the file says of
+  such a track is checked against its packets there, if there is time: for one
+  that starts late, mkvmerge writes how long it lasts, not when it ends. A track that only
   pauses for long isn't taken to end there. A job whose `media`
   wasn't looked at for it (`ends_read`), from a probe before version 3, asks the
   file's own probe first. It isn't read for addresses
