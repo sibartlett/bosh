@@ -173,6 +173,10 @@ pub(crate) enum RemoteIn {
         #[serde(default)]
         synchronized: bool,
         #[serde(default)]
+        live_sync: bool,
+        #[serde(default)]
+        screen_height: Option<u32>,
+        #[serde(default)]
         attachment: bool,
     },
     /// The player's tab was focused or shown, after `hello`: of its
@@ -577,11 +581,12 @@ pub(crate) async fn socket(
     };
     upgrade
         .max_message_size(MESSAGE_AT_MOST)
-        .on_upgrade(move |socket| Remote::new(state, headers, viewer, language, ended).run(socket))
+        .on_upgrade(move |socket| Remote::new(state, headers, viewer, language, ended, asked).run(socket))
 }
 
 /// One socket's side.
 struct Remote {
+    client: proxies::Client,
     state: AppState,
     /// The upgrade's headers, to check its sign-in again.
     headers: HeaderMap,
@@ -646,10 +651,18 @@ impl Next {
 }
 
 impl Remote {
-    fn new(state: AppState, headers: HeaderMap, viewer: Viewer, language: Lang, ended: watch::Receiver<()>) -> Self {
+    fn new(
+        state: AppState,
+        headers: HeaderMap,
+        viewer: Viewer,
+        language: Lang,
+        ended: watch::Receiver<()>,
+        client: proxies::Client,
+    ) -> Self {
         let now = state.context.clock().elapsed();
         Self {
             state,
+            client,
             headers,
             who: Who { account: viewer.account, profile: viewer.profile },
             viewer,
@@ -845,7 +858,7 @@ impl Remote {
     /// Verify the sign-in and title again before revealing a new work.
     async fn plan(&mut self) -> Next {
         let Some(plan) = self.plans.borrow_and_update().clone() else { return Next::Carry };
-        if let Some(work) = plan.work
+        if let Some(work) = plan.work.or_else(|| plan.live.as_ref().map(|l| l.channel))
             && plan.ticket != self.ticket
         {
             let who = self.who;
@@ -857,7 +870,11 @@ impl Remote {
             // the next successful socket check.
             if self.who != who
                 || self.unchecked.pending()
-                || crate::profile_limits::seen(&self.state, &self.viewer, work).await.is_err()
+                || if plan.live.is_some() {
+                    crate::synchronized::live::allowed(&self.state, self.viewer, work).await.is_err()
+                } else {
+                    crate::profile_limits::seen(&self.state, &self.viewer, work).await.is_err()
+                }
             {
                 return Next::Carry;
             }
@@ -1047,7 +1064,18 @@ impl Remote {
             None => return Next::say(RemoteOut::error(self.language, None, ErrorCode::BadRequest, "remote.notJson")),
         };
         match message {
-            RemoteIn::Hello { device, tab, name, browser, system, can, synchronized, attachment } => {
+            RemoteIn::Hello {
+                device,
+                tab,
+                name,
+                browser,
+                system,
+                can,
+                synchronized,
+                live_sync,
+                screen_height,
+                attachment,
+            } => {
                 match self.still_signed_in(true).await {
                     Next::Carry => {
                         let code = |code: Option<String>| code.filter(|c| c.len() <= CODE_AT_MOST);
@@ -1058,6 +1086,8 @@ impl Remote {
                             browser: code(browser).as_deref().and_then(Browser::of),
                             system: code(system).as_deref().and_then(System::of),
                             synchronized,
+                            live_sync,
+                            screen_height,
                             sign_in: if attachment && synchronized && tab.is_some() && can.contains(&Capability::Play) {
                                 self.state
                                     .auth
@@ -1291,7 +1321,18 @@ impl Remote {
                 synchronization: hello.synchronized.then(|| {
                     let (plans, receiver) = watch::channel(None);
                     self.plans = receiver;
-                    targets::SyncLink { device: hello.device, plans }
+                    targets::SyncLink {
+                        live: hello.live_sync
+                            && [Capability::Play, Capability::Pause, Capability::Seek, Capability::Stop]
+                                .iter()
+                                .all(|c| can.contains(c)),
+                        height: hello.screen_height.filter(|h| *h > 0),
+                        address: self.client.address,
+                        path_home: self.client.path_home,
+                        sign_in: hello.sign_in,
+                        device: hello.device,
+                        plans,
+                    }
                 }),
                 description: Description {
                     name,
@@ -1409,6 +1450,8 @@ impl Drop for Remote {
 
 /// What a `hello` says, read.
 struct Hello {
+    screen_height: Option<u32>,
+    live_sync: bool,
     sign_in: Option<Uuid>,
     synchronized: bool,
     device: Uuid,

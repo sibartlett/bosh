@@ -124,6 +124,9 @@ impl Tuning {
         {
             session.held_from = session.held_from.max(Some(made.since));
         }
+        if self.0.state().sessions.get(&id).is_none_or(|s| !s.accepts_output(&made.id)) {
+            return Err(Gone::NotFound);
+        }
         Ok((made.transcoder, made.id))
     }
 
@@ -139,6 +142,7 @@ impl Tuning {
         let (tuner, asked, fits, reads) = {
             let state = self.0.state();
             match state.sessions.get(&id).filter(|s| s.viewer.profile == profile) {
+                Some(session) if session.bound.is_some() => return Ok(false),
                 Some(session) => {
                     // Moved to the 1080p feed for it, while it's still on one (a failover may have left it).
                     let on_own = session.own_smaller && {

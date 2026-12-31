@@ -10,7 +10,7 @@ pub(super) struct Choice {
     pub tv: Option<cast::synchronized::Correction>,
 }
 
-fn unsupported(target: Uuid) -> ApiError {
+pub(super) fn unsupported(target: Uuid) -> ApiError {
     ApiError::new(ErrorCode::NotSupported, "groups.cannotJoin").with_details(serde_json::json!({"target":target}))
 }
 

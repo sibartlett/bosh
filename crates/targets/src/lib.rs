@@ -39,7 +39,7 @@
 
 pub mod joining;
 mod synchronized;
-pub use synchronized::{SyncLink, SyncMode, SyncPlan, SyncReading, SyncState, SyncStatus};
+pub use synchronized::{LivePlan, SyncLink, SyncMode, SyncPlan, SyncReading, SyncState, SyncStatus};
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;

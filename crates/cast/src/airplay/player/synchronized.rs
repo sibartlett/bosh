@@ -89,6 +89,10 @@ pub(crate) struct Transport<S> {
     session: Session<S>,
     item: String,
     url: String,
+    // Replacing the queue item loads a new sliding playlist. A window
+    // update alone never changes the origin of an item already loaded.
+    window: Option<(u64, i64)>,
+    origin: i64,
     retired: std::collections::VecDeque<String>,
     requests: Requests,
     feedback: i64,
@@ -121,6 +125,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
             item: uuid(&session.context),
             session,
             url,
+            window: None,
+            origin: 0,
             retired: Default::default(),
             requests: Requests::default(),
             feedback: 0,
@@ -155,12 +161,26 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
         context::ms(self.session.context.clock().elapsed())
     }
 
+    pub fn window(&mut self, live: &targets::LivePlan) {
+        self.window = Some((live.first, live.origin_ms));
+    }
+
+    fn item_url(&mut self) -> String {
+        if let Some((first, origin)) = self.window {
+            self.origin = origin;
+            format!("{}g{first}-{}.m3u8", self.url, uuid(&self.session.context))
+        } else {
+            self.url.clone()
+        }
+    }
+
     pub async fn load(&mut self) -> io::Result<()> {
         // Check fractional command support with an empty queue. Never
         // play a bit of the person's movie as a calibration signal.
         self.session.command(rate(0.995)).await?;
         self.session.command(rate(0.)).await?;
-        self.session.command(insert(&self.item, &self.url, Some(self.position))).await?;
+        let url = self.item_url();
+        self.session.command(insert(&self.item, &url, Some((self.position - self.origin).max(0)))).await?;
         for command in properties(&self.item) {
             self.session.command(command).await?;
         }
@@ -191,7 +211,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
     }
 
     async fn seek(&mut self, position: i64, kind: Start) -> io::Result<()> {
-        let next = self.session.replace_item(&self.item, &self.url, position).await?;
+        let url = self.item_url();
+        let next = self.session.replace_item(&self.item, &url, (position - self.origin).max(0)).await?;
         if self.retired.len() == 8 {
             self.retired.pop_front();
         }
@@ -206,6 +227,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
     // Only waiting between commands may be interrupted by a plan update.
     // Canceling a partially written request would corrupt the channel.
     pub async fn apply(&mut self, plan: &SyncPlan) -> io::Result<()> {
+        if let Some(live) = &plan.live {
+            self.window(live);
+        }
         if self.revision == Some(plan.revision) {
             if plan.mode == SyncMode::Play && self.rate != 0 && self.rate != plan.rate_per_mille {
                 self.speed(plan.rate_per_mille).await?;
@@ -327,7 +351,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Transport<S> {
                 self.moving = 0;
                 return Ok(None);
             }
-            let told = read_notice(&notice);
+            let mut told = read_notice(&notice);
+            if self.window.is_some() {
+                told.duration_ms = None;
+                told.position_ms = told.position_ms.and_then(|p| p.checked_add(self.origin));
+            }
             if let Some(item) = &told.item_changed {
                 if item.as_ref().is_some_and(|item| self.retired.contains(item)) {
                     continue;
@@ -522,6 +550,7 @@ mod tests {
 
     fn plan() -> SyncPlan {
         SyncPlan {
+            live: None,
             attached: None,
             release: false,
             session: Uuid::nil(),

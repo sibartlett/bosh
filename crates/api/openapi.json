@@ -37040,6 +37040,53 @@
               "action": {
                 "type": "string",
                 "enum": [
+                  "previous"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "channel",
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "channel"
+                ]
+              },
+              "channel": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
+                  "live"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "action"
+            ],
+            "properties": {
+              "action": {
+                "type": "string",
+                "enum": [
                   "stop"
                 ]
               }
@@ -42457,6 +42504,86 @@
               "string",
               "null"
             ]
+          }
+        }
+      },
+      "LiveInfo": {
+        "type": "object",
+        "required": [
+          "name",
+          "start_ms",
+          "edge_ms"
+        ],
+        "properties": {
+          "edge_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "start_ms": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "LivePlan": {
+        "type": "object",
+        "description": "Private media and the current playlist origin. Retain the origin\nactually loaded until the item is replaced, even as the window moves.",
+        "required": [
+          "channel",
+          "name",
+          "playback",
+          "stream",
+          "first",
+          "origin_ms",
+          "start_ms",
+          "edge_ms"
+        ],
+        "properties": {
+          "channel": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "edge_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "first": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "origin_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "playback": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "start_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "stream": {
+            "type": "string"
           }
         }
       },
@@ -50079,12 +50206,23 @@
                 "format": "uuid",
                 "description": "The player's own id for its device, as it sends with `/play`."
               },
+              "live_sync": {
+                "type": "boolean"
+              },
               "name": {
                 "type": [
                   "string",
                   "null"
                 ],
                 "description": "What it's called, where it was given a name; left out, it's\nworded for each reader from `browser` and `system`."
+              },
+              "screen_height": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "minimum": 0
               },
               "synchronized": {
                 "type": "boolean",
@@ -53347,6 +53485,16 @@
             "type": "string",
             "format": "uuid"
           },
+          "live": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LiveInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "members": {
             "type": "array",
             "items": {
@@ -54843,10 +54991,16 @@
       "StartSynchronizedSession": {
         "type": "object",
         "required": [
-          "work",
           "members"
         ],
         "properties": {
+          "channel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
           "from": {
             "oneOf": [
               {
@@ -54888,7 +55042,10 @@
             "format": "int64"
           },
           "work": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid"
           }
         },
@@ -55346,6 +55503,16 @@
             ],
             "format": "uuid",
             "description": "Keep this existing stream when accepting the ticket."
+          },
+          "live": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LivePlan"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "mode": {
             "$ref": "#/components/schemas/SyncMode"

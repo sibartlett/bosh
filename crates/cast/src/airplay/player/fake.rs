@@ -26,6 +26,7 @@ pub struct Screen {
     pub motion: (i64, i64, i64),
     pub stopped: usize,
     pub loads: Vec<i64>,
+    pub live_sequences: Vec<u64>,
     pub rates: Vec<(i64, i32)>,
     pub positions: Vec<(i64, i64)>,
     pub shift: i64,
@@ -71,12 +72,25 @@ impl Receivers {
                         Some("insertPlayQueueItem") => {
                             let Some(item) = cmd.get("item").and_then(Value::as_dictionary) else { break };
                             let Some(start) = item.get("Start-Position").and_then(read_time) else { break };
-                            if !item
-                                .get("Content-Location")
-                                .and_then(Value::as_string)
-                                .is_some_and(|v| v.contains("/api/v1/streams/"))
-                            {
+                            if !item.get("Content-Location").and_then(Value::as_string).is_some_and(|v| {
+                                v.contains("/api/v1/streams/")
+                                    || (v.contains("/api/v1/live/streams/") && v.ends_with(".m3u8"))
+                            }) {
                                 break;
+                            }
+                            if let Some(location) = item.get("Content-Location").and_then(Value::as_string)
+                                && location.contains("/api/v1/live/streams/")
+                            {
+                                let Some(seq) = location
+                                    .rsplit('/')
+                                    .next()
+                                    .and_then(|part| part.strip_prefix('g'))
+                                    .and_then(|file| file.split_once('-'))
+                                    .and_then(|(seq, _)| seq.parse().ok())
+                                else {
+                                    break;
+                                };
+                                screens.update(&id, |s| s.live_sequences.push(seq));
                             }
                             position = start * 1000;
                             release = if inserted { 2 } else { 0 };

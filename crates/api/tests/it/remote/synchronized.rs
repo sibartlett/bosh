@@ -4,6 +4,7 @@
 use super::*;
 
 mod airplay;
+pub(super) mod channels;
 mod joining;
 
 const SESSIONS: &str = "/api/v1/playback/synchronized-sessions";
@@ -23,11 +24,15 @@ struct Player {
 
 impl Player {
     async fn open(s: &Server, who: &'static str, device: u128) -> Self {
+        Self::announce(s, who, device, false).await
+    }
+
+    async fn announce(s: &Server, who: &'static str, device: u128, live: bool) -> Self {
         let device = Uuid::from_u128(device);
         let mut socket = connect(s, who).await;
         say(
             &mut socket,
-            json!({"type":"hello","device":device,"can":["play","pause","seek","stop"],"synchronized":true}),
+            json!({"type":"hello","device":device,"can":["play","pause","seek","stop"],"synchronized":true,"live_sync":live}),
         )
         .await;
         let id = next_of(&mut socket, "announced").await["id"].as_str().unwrap().to_owned();

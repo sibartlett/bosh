@@ -9,6 +9,12 @@ use uuid::Uuid;
 
 #[derive(Clone)]
 pub struct SyncLink {
+    /// The socket can translate a rolling HLS window to media time.
+    pub live: bool,
+    pub height: Option<u32>,
+    pub address: Option<std::net::IpAddr>,
+    pub path_home: Option<bool>,
+    pub sign_in: Option<Uuid>,
     pub device: Uuid,
     pub plans: watch::Sender<Option<SyncPlan>>,
 }
@@ -32,10 +38,27 @@ pub enum SyncStatus {
     InSync,
 }
 
+/// Private media and the current playlist origin. Retain the origin
+/// actually loaded until the item is replaced, even as the window moves.
+#[derive(Debug, Clone, Serialize, ToSchema, PartialEq, Eq)]
+pub struct LivePlan {
+    pub channel: Uuid,
+    pub name: String,
+    pub number: Option<String>,
+    pub playback: Uuid,
+    pub stream: String,
+    pub first: u64,
+    pub origin_ms: i64,
+    pub start_ms: i64,
+    pub edge_ms: i64,
+}
+
 /// A complete instruction. Seek only on a new revision, not on a
 /// status or speed change. All times use the server's monotonic clock.
 #[derive(Debug, Clone, Serialize, ToSchema, PartialEq, Eq)]
 pub struct SyncPlan {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub live: Option<LivePlan>,
     /// Keep this existing stream when accepting the ticket.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attached: Option<Uuid>,

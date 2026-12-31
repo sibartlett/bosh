@@ -54,6 +54,16 @@ impl Tuning {
 
     /// Watches a channel: joins its tuner, or starts one.
     pub async fn watch(&self, watch: Watch) -> Result<Watching, TuneError> {
+        self.open(watch, false).await
+    }
+
+    /// Check every receiver and its actual rendition before replacing
+    /// ordinary playback. The coordinator owns cancellation of this viewer.
+    pub async fn prepare_group(&self, watch: Watch) -> Result<Watching, TuneError> {
+        self.open(watch, true).await
+    }
+
+    async fn open(&self, watch: Watch, group: bool) -> Result<Watching, TuneError> {
         let inner = &self.0;
         let channel = inner.live.channel_row(watch.channel).await?.ok_or(TuneError::NotFound)?;
         // Within the profile's streams, before anything ends for it.
@@ -68,10 +78,10 @@ impl Tuning {
         // so of two at once on a device the later one asked stays,
         // whichever plays first.
         let zap = watch.asked.unwrap_or_else(|| self.asks());
-        let (tuner, joining) = inner.tuner_for(&watch, zap, &channel).await?;
+        let (tuner, joining) = inner.tuner_for(&watch, zap, &channel, group).await?;
         // Where its connection went to another channel meanwhile, that's why,
         // whatever it stopped at.
-        self.start_session(watch, channel, zap, tuner, &joining)
+        self.start_session(watch, channel, zap, tuner, &joining, group)
             .await
             .map_err(|err| joining.taken_in(&inner.state()).map_or(err, TuneError::Ended))
     }
@@ -84,6 +94,7 @@ impl Tuning {
         zap: u64,
         tuner: Arc<Tuner>,
         joining: &Joining,
+        group: bool,
     ) -> Result<Watching, TuneError> {
         let inner = &self.0;
         // A tuner just started: its first bytes, to know what it sends.
@@ -130,7 +141,8 @@ impl Tuning {
         // with one hardware session). Not where it would be refused anyway
         // (its connection taken, a later zap on the device, the streams
         // limit), which leaves the film playing; a channel whose HLS can't be made then has ended it.
-        if delivery == Delivery::Hls
+        if !group
+            && delivery == Delivery::Hls
             && let Some(plays) = inner.plays.get()
         {
             let refused = {
@@ -190,6 +202,7 @@ impl Tuning {
         let key = stream_key(&inner.context);
         let now = inner.now();
         let session = Session {
+            bound: None,
             id,
             key: key.clone(),
             viewer: watch.viewer.clone(),
@@ -250,11 +263,12 @@ impl Tuning {
         }
         // But what the caller ends itself, once this has played there.
         let kept = |s: &Session| watch.uncounted.contains(&s.id);
-        inner.end_where(|s| on_it(s) && s.zap < zap && !kept(s), &EndReason::Replaced);
-        // Recently watched now; the home's Watched most once it has lasted
-        // a minute ([`Tuning::count_plays`]).
-        if let Err(err) = inner.live.watched(watch.viewer.profile, channel.id).await {
-            tracing::warn!("what was watched can't be kept: {err}");
+        if !group {
+            inner.end_where(|s| on_it(s) && s.zap < zap && !kept(s), &EndReason::Replaced);
+            // Group viewers have no cancellation point after allocation.
+            if let Err(err) = inner.live.watched(watch.viewer.profile, channel.id).await {
+                tracing::warn!("what was watched can't be kept: {err}");
+            }
         }
         let _ = inner.changes.send(LiveChange::Started { session: id, profile: watch.viewer.profile });
         let h264_aac = tuner.buffer.codecs().is_some_and(|c| {

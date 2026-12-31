@@ -5,6 +5,7 @@
 pub(crate) mod browser;
 mod clock;
 mod joining;
+pub(crate) mod live;
 mod players;
 mod receivers;
 
@@ -62,7 +63,8 @@ pub(crate) struct ServerTime {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct StartSynchronizedSession {
-    work: Uuid,
+    work: Option<Uuid>,
+    channel: Option<Uuid>,
     start_ms: Option<i64>,
     from: Option<crate::play::FromBody>,
     /// Exact confirmed selection, first player's queue first.
@@ -91,6 +93,8 @@ pub(crate) struct SavedGroupSnapshot {
 
 #[derive(Serialize, ToSchema)]
 pub(crate) struct SessionInfo {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    live: Option<live::LiveInfo>,
     id: Uuid,
     work: Uuid,
     position_ms: i64,
@@ -121,6 +125,11 @@ pub(crate) enum Control {
         if_confirmed: Option<Uuid>,
     },
     Next,
+    Previous,
+    Channel {
+        channel: Uuid,
+    },
+    Live,
     Stop,
 }
 
@@ -233,13 +242,21 @@ pub(crate) async fn list(
         groups.retain(|_, g| g.account != viewer.account || g.tick(playback, at));
         groups
             .values()
-            .filter(|g| g.account == viewer.account)
+            .filter(|g| g.account == viewer.account && (g.live.is_none() || g.owner.profile == viewer.profile))
             .map(|g| g.info(playback, &state.targets, viewer, at, home))
             .collect()
     };
-    let works: Vec<_> = visible.iter().map(|s| s.work).collect();
+    let works: Vec<_> = visible.iter().filter(|s| s.live.is_none()).map(|s| s.work).collect();
     let seen = state.catalog.sees_all(&access, &works).await.map_err(failed)?;
-    visible.retain(|s| !s.members.is_empty() && seen.contains(&s.work));
+    let mut channels = HashSet::new();
+    for s in visible.iter().filter(|s| s.live.is_some()) {
+        if live::allowed(&state, viewer, s.work).await.is_ok() {
+            channels.insert(s.work);
+        }
+    }
+    visible.retain(|s| {
+        !s.members.is_empty() && if s.live.is_some() { channels.contains(&s.work) } else { seen.contains(&s.work) }
+    });
     visible.sort_by_key(|g| g.id);
     Ok(Json(visible))
 }
@@ -275,17 +292,6 @@ async fn begin(
     let first = selection.first().ok_or_else(invalid)?;
     let owner = Who { profile: viewer.profile, device: first.1.link.device };
     let id = state.context.new_id();
-    let play = playback
-        .group_play(
-            id,
-            owner,
-            body.work,
-            access(&state, viewer.profile).await?,
-            body.start_ms,
-            body.from.map(Into::into),
-        )
-        .await
-        .map_err(play_error)?;
     let saved = match (body.group, body.version) {
         (None, None) => None,
         (Some(group), Some(version)) => {
@@ -306,6 +312,17 @@ async fn begin(
         }
         _ => return Err(invalid()),
     };
+    if let Some(channel) = body.channel {
+        if require_all || body.work.is_some() || body.from.is_some() || body.start_ms.is_some() {
+            return Err(invalid());
+        }
+        return live::begin(&state, viewer, id, channel, selection, saved).await;
+    }
+    let work = body.work.ok_or_else(invalid)?;
+    let play = playback
+        .group_play(id, owner, work, access(&state, viewer.profile).await?, body.start_ms, body.from.map(Into::into))
+        .await
+        .map_err(play_error)?;
     let mut groups = state.synchronized.lock();
     let at = now(&state);
     for (target, player) in &selection {
@@ -324,7 +341,7 @@ async fn begin(
     }) {
         return Err(conflict());
     }
-    let mut group = Group::new(id, viewer.account, owner, body.work, play.duration, play.position, at);
+    let mut group = Group::new(id, viewer.account, owner, work, play.duration, play.position, at);
     group.offer = playback.player_id();
     group.saved = saved;
     if require_all {
@@ -397,6 +414,13 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
     let automatic = matches!(origin, Origin::Ended(_));
     if matches!(origin, Origin::Remote(e) | Origin::Ended(e) | Origin::Member(e, ..) if e != epoch) {
         return Err(conflict());
+    }
+    let channel = state.synchronized.lock().get(&id).is_some_and(|g| g.live.is_some());
+    if channel {
+        if owner.profile != viewer.profile || matches!(origin, Origin::Member(..) | Origin::Ended(_)) {
+            return Err(ApiError::not_found());
+        }
+        return live::act(state, viewer, id, epoch, action).await;
     }
     if !matches!(action, Control::Stop | Control::Pause | Control::Resume)
         && !state.catalog.sees(&access(state, viewer.profile).await?, work).await.map_err(failed)?
@@ -476,6 +500,8 @@ async fn act(state: &AppState, viewer: Viewer, id: Uuid, action: Control, origin
         Control::Pause if !g.paused() => g.hold(position, true, at),
         Control::Resume if g.paused() => g.hold(position, false, at),
         Control::Pause | Control::Resume => {}
+        Control::Live | Control::Channel { .. } => return Err(invalid()),
+        Control::Previous => g.seek(playback, 0, at),
         Control::Seek { position_ms } => g.seek(playback, position_ms.max(0), at),
         Control::Join { target } => {
             if g.players.len() >= MAX_PLAYERS {
@@ -616,7 +642,7 @@ fn transport(command: &Command) -> Option<Control> {
         Command::Resume => Control::Resume,
         Command::Seek { position_ms } => Control::Seek { position_ms: *position_ms },
         Command::Next => Control::Next,
-        Command::Previous => Control::Seek { position_ms: 0 },
+        Command::Previous => Control::Previous,
         Command::Stop => Control::Stop,
         _ => return None,
     })

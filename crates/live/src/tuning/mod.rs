@@ -29,9 +29,11 @@ mod sign_ins;
 mod starting;
 mod stream;
 mod taken;
+mod timeline;
 mod tuner;
 mod types;
 mod upkeep;
+pub use timeline::{Range, Timeline};
 
 use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
@@ -113,6 +115,7 @@ impl Default for Timings {
 const PLAYED_AFTER: Duration = Duration::from_secs(60);
 
 struct Session {
+    bound: Option<timeline::Bound>,
     id: Uuid,
     key: String,
     viewer: Viewer,

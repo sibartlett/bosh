@@ -32,6 +32,7 @@ pub(super) enum Reading {
 
 pub(super) struct Player {
     pub target: Uuid,
+    pub(super) channel: Option<super::live::Stream>,
     guest: Option<joining::Guest>,
     pub(super) original: bool,
     browser: Option<super::browser::Attachment>,
@@ -90,6 +91,7 @@ impl Player {
         ticket: Uuid,
     ) -> Self {
         let plan = SyncPlan {
+            live: None,
             attached: None,
             release: false,
             session: group,
@@ -104,6 +106,7 @@ impl Player {
         };
         Self {
             target,
+            channel: None,
             guest: None,
             original: false,
             browser: None,
@@ -179,6 +182,9 @@ impl Player {
     /// Readiness and timing samples belong to a particular media stream,
     /// even when a quality change retains the plan ticket.
     fn current(&mut self, playback: &Playback, projection: i64, now: i64) -> bool {
+        if let Some(s) = &self.channel {
+            return s.current();
+        }
         let Some((media, canceled)) = playback.player_stream(self.ticket) else { return false };
         if let Some(g) = &mut self.guest {
             // A replacement can open and be canceled between two ticks.
@@ -276,6 +282,7 @@ impl Player {
             playback.release_player(self.ticket);
         }
         self.instruct(if unavailable { SyncMode::Unavailable } else { SyncMode::Stop }, 0, now, now);
+        self.plan.live = None;
         self.plan.attached = None;
         self.plan.ticket = None;
         self.plan.work = None;
@@ -318,6 +325,12 @@ impl Player {
         self.tv.as_ref().map_or(self.switch_cost, |tv| tv.cost(at))
     }
 
+    // Millisecond rounding of the clock and player sample can hide a
+    // single AAC frame between two live browsers right at the boundary.
+    fn tolerance(&self) -> i64 {
+        if self.channel.is_some() && self.tv.is_none() { 9 } else { 10 }
+    }
+
     fn correct(&mut self, reading: &SyncReading, expected: i64, projected: i64, now: i64, aim: Option<i64>) {
         let gap = reading.position_ms - expected;
         let current = self.plan.rate_per_mille;
@@ -329,7 +342,8 @@ impl Player {
             self.instruct(SyncMode::Play, projected, now + self.delay, now);
             return;
         }
-        let goal = if current == NORMAL { aim.filter(|_| normal && magnitude > 10) } else { Some(self.aim) };
+        let goal =
+            if current == NORMAL { aim.filter(|_| normal && magnitude > self.tolerance()) } else { Some(self.aim) };
         if goal.is_none() {
             self.reset_correction();
         }
@@ -355,7 +369,10 @@ impl Player {
             self.direction = 0;
         } else {
             if magnitude > 20 || self.direction == error.signum() {
-                let change = i32::try_from(error.clamp(-50, 50)).unwrap_or_default();
+                // A live viewer has only the rolling window in which to
+                // catch up. Aim for half a second, still at most 5%.
+                let step = if self.channel.is_some() { error.saturating_mul(2) } else { error };
+                let change = i32::try_from(step.clamp(-50, 50)).unwrap_or_default();
                 self.plan.rate_per_mille = NORMAL - change;
                 self.browser_attempts += 1;
                 self.adjusted_at = now;
@@ -367,6 +384,7 @@ impl Player {
 
 pub(super) struct Group {
     pub id: Uuid,
+    pub(super) live: Option<super::live::Broadcast>,
     pub offer: Uuid,
     pub account: Uuid,
     pub owner: Who,
@@ -396,6 +414,7 @@ impl Group {
     ) -> Self {
         Self {
             id,
+            live: None,
             offer: id,
             account,
             owner,
@@ -508,6 +527,24 @@ impl Group {
         self.players.push(Player::new(target, who, choice, self.id, self.work, now, ticket));
     }
 
+    pub(super) fn add_live(
+        &mut self,
+        playback: &Playback,
+        target: Uuid,
+        choice: super::receivers::Choice,
+        stream: super::live::Stream,
+        now: i64,
+    ) {
+        let who = Who { profile: self.owner.profile, device: choice.link.device };
+        let ticket = playback.player_id();
+        let mut p = Player::new(target, who, choice, self.id, self.work, now, ticket);
+        p.plan.work = None;
+        p.plan.live = Some(stream.plan());
+        p.media = Some(stream.watching.session);
+        p.channel = Some(stream);
+        self.players.push(p);
+    }
+
     pub fn leave_if_confirmed(
         &self,
         playback: &Playback,
@@ -523,6 +560,10 @@ impl Group {
         }
         let visible = |id| self.players.iter().find(|p| p.target == id && p.visible(home));
         let (Some(departing), Some(staying)) = (visible(target), visible(retained)) else { return false };
+        if self.live.is_some() {
+            return staying.confirmed_media(targets, viewer).is_some()
+                && staying.channel.as_ref().is_some_and(|s| s.current());
+        }
         staying
             .confirmed_media(targets, viewer)
             .is_some_and(|media| playback.disconnect_if_current(departing.ticket, staying.ticket, media))
@@ -583,7 +624,8 @@ impl Group {
     /// meet the spread goal by moving just its cheaper outlier. Always
     /// bring large errors back to the anchor, including a common offset.
     fn aim(&self, index: usize, gap: i64, now: i64) -> Option<i64> {
-        if !(11..=100).contains(&gap.unsigned_abs()) {
+        let tolerance = self.players[index].tolerance();
+        if gap.abs() <= tolerance || gap.abs() > 100 {
             return Some(0);
         }
         let mut low = i64::MAX;
@@ -603,7 +645,7 @@ impl Group {
             if let Some(cost) = cost
                 && !cheaper
                 && p.can_adjust()
-                && offset.abs() > 10
+                && offset.abs() > p.tolerance()
                 && offset.signum() != gap.signum()
             {
                 cheaper = (p.cost(now), i) < (cost, index);
@@ -614,7 +656,7 @@ impl Group {
         // already meets its target, leave this player alone. Otherwise
         // prefer the cheaper of two opposing corrections. Break ties
         // consistently so two costly players never wait for each other.
-        if cost.is_some_and(|cost| if spread <= 20 { cost > gap.abs() } else { cheaper }) {
+        if cost.is_some_and(|cost| if spread <= tolerance * 2 { cost > gap.abs() } else { cheaper }) {
             return None;
         }
         // Aim between the remaining extremes, keeping half the 10 ms
@@ -681,6 +723,9 @@ impl Group {
         {
             return Reading::Refused;
         }
+        if p.channel.is_some() && r.state == SyncState::Ready && r.position_ms.abs_diff(p.plan.position_ms) > 250 {
+            return Reading::Refused;
+        }
         if !p.fresh(now) {
             p.stale();
         }
@@ -715,7 +760,7 @@ impl Group {
                     p.playing = false;
                     return Reading::Refused;
                 }
-            } else if playback.started_player(p.ticket, r.playback) {
+            } else if p.channel.is_some() || playback.started_player(p.ticket, r.playback) {
                 p.confirmed = true;
                 if r.state == SyncState::Playing && p.membership != Confirmation::Played {
                     p.membership = Confirmation::Played;
@@ -734,7 +779,7 @@ impl Group {
                 if self.mode == SyncMode::Pause
                     && p.membership == Confirmation::Pending
                     && p.owns_screen(targets, viewer)
-                    && playback.ready_paused_player(p.ticket, r.playback)
+                    && (p.channel.is_some() || playback.ready_paused_player(p.ticket, r.playback))
                 {
                     p.membership = Confirmation::PausedJoin;
                     if let Some(g) = &mut p.guest {
@@ -778,6 +823,10 @@ impl Group {
                 let target = p.target;
                 self.remove(playback, target, now, false);
             }
+            SyncState::Ended if self.live.is_some() => {
+                let target = p.target;
+                self.remove(playback, target, now, false);
+            }
             SyncState::Ended => return Reading::Ended,
         }
         Reading::Taken
@@ -792,6 +841,27 @@ impl Group {
     /// Called both on input and by the timer, so a slow member cannot
     /// prevent a scheduled start, expiry or the removal of an ended play.
     pub fn tick(&mut self, playback: &Playback, now: i64) -> bool {
+        if let Some(live) = &self.live {
+            if live.changing {
+                return !self.players.is_empty();
+            }
+            let range = live.timeline.range();
+            if self.position(now) < range.start_ms {
+                self.hold(range.earliest(), self.paused(), now);
+            } else if self.position(now) > range.end_ms {
+                // Wait at the end for the next segment. Replaying the
+                // last six seconds in a loop would mask a lost feed.
+                self.hold(range.end_ms, self.paused(), now);
+            }
+            for p in &mut self.players {
+                if let Some(plan) = &mut p.plan.live {
+                    plan.first = range.first;
+                    plan.origin_ms = range.start_ms;
+                    plan.start_ms = range.earliest();
+                    plan.edge_ms = range.live();
+                }
+            }
+        }
         let projection = self.projection(now);
         let position = self.position(now);
         let expired = self.paused() && now - self.at >= PAUSED;
@@ -861,7 +931,8 @@ impl Group {
             playback.end_group_queue(self.id);
             return false;
         }
-        if all_ready || (waited && self.players.iter().any(|p| p.ready)) {
+        let available = self.live.as_ref().is_none_or(|b| self.position < b.timeline.range().end_ms);
+        if available && (all_ready || (waited && self.players.iter().any(|p| p.ready))) {
             // The first ready player sets the timeline once. Its actual
             // selected edition wins over the catalog's provisional copy.
             if let Some((_, resume)) = self.reference.take()
@@ -947,7 +1018,18 @@ impl Group {
             };
             if !p.unstarted() && p.last_progress.is_none_or(|(at, previous)| now - at >= 1000 || previous != state) {
                 p.last_progress = Some((now, state));
-                playback.player_position(p.ticket, position, state);
+                if let (Some(s), Some(plan)) = (&p.channel, &p.plan.live) {
+                    s.report(
+                        state,
+                        plan.edge_ms.saturating_sub(self.position).saturating_sub(if self.mode == SyncMode::Play {
+                            (now - self.at).max(0)
+                        } else {
+                            0
+                        }),
+                    );
+                } else {
+                    playback.player_position(p.ticket, position, state);
+                }
             }
         }
         true
@@ -962,6 +1044,7 @@ impl Group {
         home: bool,
     ) -> SessionInfo {
         SessionInfo {
+            live: self.live.as_ref().map(|l| l.info()),
             id: self.id,
             saved_group: self.saved.clone(),
             work: self.work,
@@ -975,9 +1058,9 @@ impl Group {
                 .map(|p| MemberInfo {
                     target: p.target,
                     status: p.plan.status,
-                    confirmed: p
-                        .confirmed_media(targets, viewer)
-                        .is_some_and(|media| playback.reserved_session(p.ticket) == Some(Some(media))),
+                    confirmed: p.confirmed_media(targets, viewer).is_some_and(|media| {
+                        p.channel.is_some() || playback.reserved_session(p.ticket) == Some(Some(media))
+                    }),
                 })
                 .collect(),
             queue_version: (viewer.profile == self.owner.profile)

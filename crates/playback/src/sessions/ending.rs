@@ -92,6 +92,46 @@ impl Playback {
         }
     }
 
+    /// The titles a group would replace on these browsers. A newer play
+    /// while a channel was tuning must win, including a still unseen one.
+    pub fn device_titles(&self, profile: Uuid, devices: &[Uuid]) -> Vec<Uuid> {
+        let mut titles: Vec<_> = self
+            .state()
+            .sessions
+            .values()
+            .filter(|s| s.ended.is_none() && s.profile == profile && devices.contains(&s.device))
+            .map(|s| s.id)
+            .collect();
+        titles.sort_unstable();
+        titles
+    }
+
+    /// Commit all replacements before publishing a live group. Only the
+    /// captured sessions end. Progress and job cleanup outlive the request.
+    pub fn replace_titles(&self, profile: Uuid, devices: &[Uuid], titles: &[Uuid]) -> bool {
+        let now = self.now();
+        let mut state = self.state();
+        if state.sessions.values().any(|s| {
+            s.ended.is_none() && s.profile == profile && devices.contains(&s.device) && !titles.contains(&s.id)
+        }) {
+            return false;
+        }
+        for &device in devices {
+            state.cancel_unloaded(super::Who { profile, device });
+        }
+        for &id in titles {
+            if state.sessions.get(&id).is_some_and(|s| s.profile == profile && devices.contains(&s.device))
+                && let Some(ended) = end(&mut state, id, now)
+            {
+                let this = self.clone();
+                spawn_cleanup(async move {
+                    this.finish(ended).await;
+                });
+            }
+        }
+        true
+    }
+
     /// Ends what `profile` plays on `device`, writing its progress: one
     /// thing plays at a time on a device, so a channel starting there ends
     /// its film (web.md#live-tv). Whether anything was playing.
