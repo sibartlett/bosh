@@ -84,11 +84,11 @@ async fn control_tv(
             let player = g.players.iter().find(|p| p.target == target).ok_or(TargetError::Gone)?;
             let replacing = player.replacing;
             player.leave(playback);
-            g.remove(playback, target, at, false);
+            g.withdraw(playback, target, at);
             if let Some(destination) = replacing
                 && let Some(next) = groups.get_mut(&destination)
             {
-                next.remove(playback, target, at, false);
+                next.withdraw(playback, target, at);
                 tick(&mut groups, playback, destination, at);
             }
             tick(&mut groups, playback, id, at);

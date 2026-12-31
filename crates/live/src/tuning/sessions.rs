@@ -650,10 +650,10 @@ impl Inner {
         most: usize,
     ) -> Result<(), TuneError> {
         let mut holding = self.streams_of(state, profile, device, replaces);
-        if let Some(plays) = self.plays.get() {
-            holding.extend(plays.streams_of(profile, device));
-        }
         holding.retain(|id| !uncounted.contains(id));
+        if let Some(plays) = self.plays.get() {
+            holding.extend(plays.streams_except(profile, device, uncounted));
+        }
         if holding.len() >= most {
             return Err(TuneError::StreamsLimit(holding));
         }

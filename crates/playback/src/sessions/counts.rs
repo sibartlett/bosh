@@ -19,6 +19,12 @@ pub trait OtherStreams: Send + Sync + 'static {
     /// there ends.
     fn streams_of(&self, profile: Uuid, device: Uuid) -> Vec<Uuid>;
 
+    /// Live TV can replace several plays at once. Exclude them before
+    /// picking one representative of each shared title.
+    fn streams_except(&self, profile: Uuid, device: Uuid, replaced: &[Uuid]) -> Vec<Uuid> {
+        self.streams_of(profile, device).into_iter().filter(|id| !replaced.contains(id)).collect()
+    }
+
     /// The count both sides hold while they count a profile's streams and
     /// start one, so a film and a channel starting at the same moment
     /// can't both get past the limit: playback's own. `None` where there's
@@ -44,6 +50,10 @@ pub trait OtherStreams: Send + Sync + 'static {
 impl OtherStreams for Playback {
     fn streams_of(&self, profile: Uuid, device: Uuid) -> Vec<Uuid> {
         Playback::streams_of(self, profile, device)
+    }
+
+    fn streams_except(&self, profile: Uuid, device: Uuid, replaced: &[Uuid]) -> Vec<Uuid> {
+        profile_streams(&self.state(), Who { profile, device }, None, None, replaced)
     }
 
     fn counting(&self) -> Option<StreamsCount> {
@@ -84,7 +94,7 @@ impl Playback {
     /// there ends: its streams, as Live TV counts them with its sessions.
     pub fn streams_of(&self, profile: Uuid, device: Uuid) -> Vec<Uuid> {
         let state = self.state();
-        profile_streams(&state, Who { profile, device }, None, None)
+        profile_streams(&state, Who { profile, device }, None, None, &[])
     }
 
     pub(super) fn check_streams(
@@ -183,7 +193,13 @@ pub(super) fn count_conversions(state: &State, keep: impl Fn(&Session) -> bool) 
 
 // Keep a real session id for the limit answer. A group counts even when
 // the device that first joined it leaves.
-fn profile_streams(state: &State, who: Who, replaces: Option<Uuid>, joining: Option<Uuid>) -> Vec<Uuid> {
+fn profile_streams(
+    state: &State,
+    who: Who,
+    replaces: Option<Uuid>,
+    joining: Option<Uuid>,
+    excluded: &[Uuid],
+) -> Vec<Uuid> {
     let mut counted: HashSet<_> = joining.into_iter().collect();
     state
         .sessions
@@ -197,7 +213,7 @@ fn profile_streams(state: &State, who: Who, replaces: Option<Uuid>, joining: Opt
             };
             next.synchronized.is_some_and(|b| joining == Some(b.group) || b.peer(state, who.profile, next.id).is_some())
         })
-        .filter(|s| counted.insert(s.queue_id()))
+        .filter(|s| !excluded.contains(&s.id) && counted.insert(s.queue_id()))
         .map(|s| s.id)
         .collect()
 }
@@ -212,7 +228,7 @@ pub(super) fn streams_limit(
     other: &[Uuid],
     group: Option<Uuid>,
 ) -> Result<Option<Uuid>, PlayError> {
-    let mut own = profile_streams(state, who, replaces, group);
+    let mut own = profile_streams(state, who, replaces, group, &[]);
     own.extend(other.iter().copied());
     if own.len() < streams {
         return Ok(None);

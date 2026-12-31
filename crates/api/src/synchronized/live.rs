@@ -20,7 +20,8 @@ pub(super) struct Broadcast {
     pub timeline: Timeline,
     name: String,
     number: Option<String>,
-    pub changing: bool,
+    /// Only explicit withdrawals can advance this while a channel is tuning.
+    pub tuning_epoch: Option<u64>,
     generation: Uuid,
 }
 
@@ -252,7 +253,7 @@ fn install(
         timeline: timeline.clone(),
         name: row.name.clone(),
         number: row.number.clone(),
-        changing: false,
+        tuning_epoch: None,
         generation,
     };
     let ids: Vec<_> = streams.iter().map(|s| s.watching.session).collect();
@@ -287,7 +288,8 @@ fn install(
             tokio::time::sleep(Duration::from_millis(500)).await;
             let Some(inner) = weak.upgrade() else { break };
             let state = AppState(inner);
-            let current = |g: &Group| g.live.as_ref().is_some_and(|b| b.generation == generation && !b.changing);
+            let current =
+                |g: &Group| g.live.as_ref().is_some_and(|b| b.generation == generation && b.tuning_epoch.is_none());
             if !state.synchronized.lock().get(&id).is_some_and(current) {
                 break;
             }
@@ -347,7 +349,8 @@ pub(super) async fn act(
         let groups = state.synchronized.lock();
         let g = groups.get(&id).filter(|g| stopping || g.epoch == epoch).ok_or_else(conflict)?;
         let b = g.live.as_ref().ok_or_else(conflict)?;
-        if b.changing && !matches!(action, Control::Stop | Control::Channel { .. } | Control::Next | Control::Previous)
+        if b.tuning_epoch.is_some()
+            && !matches!(action, Control::Stop | Control::Channel { .. } | Control::Next | Control::Previous)
         {
             return Err(conflict());
         }
@@ -419,7 +422,7 @@ pub(super) async fn act(
             {
                 return Err(conflict());
             }
-            if !g.remove(playback, target, at, false) {
+            if !g.withdraw(playback, target, at) {
                 return Err(ApiError::not_found());
             }
         }
@@ -441,7 +444,7 @@ impl Drop for Changing<'_> {
     fn drop(&mut self) {
         let mut groups = self.state.synchronized.lock();
         if let Some(g) = groups.get_mut(&self.id)
-            && g.live.as_ref().is_some_and(|b| b.generation == self.generation && b.changing)
+            && g.live.as_ref().is_some_and(|b| b.generation == self.generation && b.tuning_epoch.is_some())
             && let Some(playback) = self.state.playback.get()
         {
             g.finish_players(playback, now(self.state), true);
@@ -484,7 +487,7 @@ async fn change(
     if channel == next {
         return Ok(());
     }
-    let selection = receivers::choices(state, viewer, &targets).await?;
+    let mut selection = receivers::choices(state, viewer, &targets).await?;
     check(state, viewer, &selection)?;
     let effective = allowed(state, viewer, next).await?;
     if selection.len() > effective.playing.streams_at_once() {
@@ -495,7 +498,7 @@ async fn change(
     let playback = playback(state)?;
     // Release only this group's viewers. A recording or another viewer
     // retains its connection, even on a one-connection provider.
-    let (_changing, held_epoch) = {
+    let (changing, mut held_epoch) = {
         let mut groups = state.synchronized.lock();
         let g = groups.get_mut(&id).filter(|g| g.epoch == epoch).ok_or_else(conflict)?;
         let at = now(state);
@@ -505,7 +508,7 @@ async fn change(
             return Err(conflict());
         }
         let b = g.live.as_mut().ok_or_else(conflict)?;
-        b.changing = true;
+        b.tuning_epoch = Some(g.epoch);
         let guard = Changing { state, id, generation: b.generation };
         for p in &g.players {
             if let Some(s) = &p.channel {
@@ -515,11 +518,26 @@ async fn change(
         // The old window may have moved and held the clock again during tick.
         (guard, g.epoch)
     };
-    let prepared = prepare(state, viewer, next, &selection, None, zap).await?;
-    let mut groups = state.synchronized.lock();
-    let g = groups.get_mut(&id).filter(|g| g.epoch == held_epoch).ok_or_else(conflict)?;
-    let at = now(state);
-    install(state, g, selection, prepared, at)?;
-    g.tick(playback, at);
-    Ok(())
+    loop {
+        let prepared = prepare(state, viewer, next, &selection, None, zap).await;
+        let mut groups = state.synchronized.lock();
+        let g = groups
+            .get_mut(&id)
+            .filter(|g| {
+                g.live.as_ref().is_some_and(|b| b.generation == changing.generation && b.tuning_epoch == Some(g.epoch))
+            })
+            .ok_or_else(conflict)?;
+        if g.epoch != held_epoch {
+            // A shared TV stopped during the tune. Release the prepared
+            // viewers and check the smaller selection from scratch so no
+            // replacement or stream allowance survives for that TV.
+            selection.retain(|(target, _)| g.players.iter().any(|p| p.target == *target));
+            held_epoch = g.epoch;
+            continue;
+        }
+        let at = now(state);
+        install(state, g, selection, prepared?, at)?;
+        g.tick(playback, at);
+        return Ok(());
+    }
 }

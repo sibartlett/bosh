@@ -15,6 +15,7 @@ pub(in crate::remote) async fn serve(
     db: db::Db,
     connections: integrations::Connections,
     dir: &std::path::Path,
+    barrier: Option<Arc<tokio::sync::Barrier>>,
 ) -> Api {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
@@ -41,7 +42,17 @@ pub(in crate::remote) async fn serve(
         .route(
             "/v1/live",
             post(move || {
-                std::future::ready(Json(LiveCreated { id: format!("live{}", ids.fetch_add(1, Ordering::SeqCst)) }))
+                let n = ids.fetch_add(1, Ordering::SeqCst);
+                let barrier = barrier.clone();
+                async move {
+                    if n == 1
+                        && let Some(gate) = barrier
+                    {
+                        gate.wait().await;
+                        gate.wait().await;
+                    }
+                    Json(LiveCreated { id: format!("live{n}") })
+                }
             }),
         )
         .route(
@@ -90,8 +101,12 @@ pub(in crate::remote) async fn serve(
 }
 
 async fn rooms() -> (Server, Receivers, Value) {
+    rooms_with(None).await
+}
+
+async fn rooms_with(barrier: Option<Arc<tokio::sync::Barrier>>) -> (Server, Receivers, Value) {
     let screens = Receivers::default();
-    let s = server_made(Duration::from_secs(30), Devices::Channels(screens.clone())).await;
+    let s = server_made(Duration::from_secs(30), Devices::Channels(screens.clone(), barrier)).await;
     let (status, channels) = call(&s, "sam", "GET", "/api/v1/live/channels", None).await;
     assert_eq!(status, 200, "{channels}");
     let channel = channels["items"][0]["id"].clone();
@@ -274,5 +289,75 @@ async fn replacing_the_selected_viewers_counts_each_device_once_in_either_order(
         let active = sessions(&s, "sam").await;
         assert_eq!(active[0]["id"], group["id"]);
         assert_eq!(active[0]["members"].as_array().unwrap().len(), 2);
+    }
+}
+
+#[tokio::test]
+async fn a_movie_still_playing_on_another_member_counts_against_a_live_start() {
+    let (s, _, channel) = rooms().await;
+    let mut players = Vec::new();
+    for n in 11..14 {
+        players.push(Player::announce(&s, "sam", n, true).await);
+    }
+    let ids: Vec<_> = players.iter().map(|p| p.id.clone()).collect();
+    let body = json!({"members":ids,"work":s.films[0]});
+    let (status, movie) = call(&s, "sam", "POST", SESSIONS, Some(body)).await;
+    assert_eq!(status, 201, "{movie}");
+    for p in &mut players {
+        p.load(&s).await;
+    }
+    let limits = limits::ProfileLimits::new(Context::system(), s.db.clone());
+    limits.set(SAM.profile, limits::Limits { streams: 2, ..Default::default() }).await.unwrap();
+    // Every possible representative of the shared queue.
+    for i in 0..3 {
+        let body = json!({"members":[ids[i],ids[(i+1)%3]],"channel":channel});
+        let (status, answer) = call(&s, "sam", "POST", SESSIONS, Some(body)).await;
+        assert_eq!(status, 429, "{answer}");
+    }
+    assert_eq!(sessions(&s, "sam").await[0]["id"], movie["id"]);
+    assert_eq!(control(&s, "sam", movie["id"].as_str().unwrap(), json!({"action":"stop"})).await, 204);
+}
+
+#[tokio::test]
+async fn a_shared_tv_can_leave_before_readiness_or_during_a_channel_change() {
+    for changing in [false, true] {
+        let gate = Arc::new(tokio::sync::Barrier::new(2));
+        let (s, screens, channel) = rooms_with(Some(gate.clone())).await;
+        let tv = cast::target_id("airplay:tv");
+        let mut web = Player::announce(&s, "sam", 11, true).await;
+        let body = json!({"members":[web.id,tv],"channel":channel});
+        let (status, session) = call(&s, "sam", "POST", SESSIONS, Some(body)).await;
+        assert_eq!(status, 201, "{session}");
+        let id = session["id"].as_str().unwrap();
+        web.expect("prepare").await;
+        let clock = airplay::pause();
+        airplay::advance(&s, 10).await;
+        assert_eq!(screens.screen("tv").loads.len(), 1);
+        tokio::time::resume();
+        drop(clock);
+        let alex = targets::Who { account: ALEX.account, profile: ALEX.profile };
+        let stop = async {
+            if changing {
+                gate.wait().await;
+            }
+            s.api.targets().send(&alex, tv, targets::Command::Stop).await.unwrap();
+            if changing {
+                gate.wait().await;
+            }
+        };
+        if changing {
+            let tune = control(&s, "sam", id, json!({"action":"next"}));
+            let (status, ()) =
+                tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(tune, stop) }).await.unwrap();
+            assert_eq!(status, 204);
+        } else {
+            stop.await;
+        }
+        let list = sessions(&s, "sam").await;
+        assert_eq!(list[0]["members"].as_array().unwrap().len(), 1, "{list}");
+        assert_eq!(list[0]["members"][0]["target"], web.id);
+        assert_eq!(list[0]["work"] != channel, changing);
+        assert_eq!(screens.screen("tv").loads.len(), 1);
+        assert_eq!(control(&s, "sam", id, json!({"action":"stop"})).await, 204);
     }
 }

@@ -599,6 +599,22 @@ impl Group {
         }
     }
 
+    // An explicit departure releases a live player from the startup
+    // barrier too. A failure or disconnect still fails a required start.
+    pub fn withdraw(&mut self, playback: &Playback, target: Uuid, now: i64) -> bool {
+        let previous = self.epoch;
+        if !self.remove(playback, target, now, false) {
+            return false;
+        }
+        if let Some(live) = &mut self.live {
+            self.required.retain(|id| *id != target);
+            if live.tuning_epoch == Some(previous) {
+                live.tuning_epoch = Some(self.epoch);
+            }
+        }
+        true
+    }
+
     pub fn remove(&mut self, playback: &Playback, target: Uuid, now: i64, unavailable: bool) -> bool {
         let Some(index) = self.players.iter().position(|p| p.target == target) else { return false };
         self.players.remove(index).stop(playback, now, unavailable);
@@ -846,7 +862,7 @@ impl Group {
     /// prevent a scheduled start, expiry or the removal of an ended play.
     pub fn tick(&mut self, playback: &Playback, now: i64) -> bool {
         if let Some(live) = &self.live {
-            if live.changing {
+            if live.tuning_epoch.is_some() {
                 return !self.players.is_empty();
             }
             let range = live.timeline.range();
