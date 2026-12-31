@@ -1739,7 +1739,7 @@ mod tests {
         let dir = crate::testing::tempdir();
         let ffmpeg = vaapi_failing(dir.path());
         let (trickplay, _, req) = with_tools(dir.path(), ffmpeg, dir.path().join("no-ffprobe"), vaapi_for(&["h264"]));
-        makes(dir.path(), 0..3);
+        makes(dir.path(), 0..4);
         std::fs::write(dir.path().join("fails"), b"").unwrap();
         assert!(matches!(trickplay.generate(&req).await, Err(ApiError::Failed(_))));
         assert!(trickplay.vaapi_failed.lock().is_empty());
