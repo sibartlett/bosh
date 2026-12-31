@@ -1736,7 +1736,10 @@ it or **Edit** to rename it, change its devices or delete it.
   large or common error toward the clock itself. For small opposing
   errors, prefer the player that loses less time changing speed. Skip
   a change that would cost more than the gap when the room is already
-  within 20 ms. This never makes a player count as in sync.
+  within 20 ms. After three seconds of play on a pair of live TVs,
+  keep skipping such a change even if a TV moves more than 20 ms from
+  the clock, provided both have fresh readings at normal speed within
+  100 ms of the clock. This never makes a player count as in sync.
 - A browser measures motion after play, resume, seeking and changes of
   speed. It uses three consistent readings at one speed. It keeps the
   last five delays of each kind for up to 30 minutes in the same tab,

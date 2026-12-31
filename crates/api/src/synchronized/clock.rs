@@ -646,7 +646,7 @@ impl Group {
         }
         let mut low = i64::MAX;
         let mut high = i64::MIN;
-        let cost = (gap.abs() <= 20).then(|| self.players[index].cost(now));
+        let cost = self.players[index].cost(now);
         let mut cheaper = false;
         for (i, p) in self.players.iter().enumerate() {
             if i == index || !p.playing || !p.fresh(now) || p.replacing.is_some() || p.plan.rate_per_mille != NORMAL {
@@ -658,7 +658,7 @@ impl Group {
             }
             low = low.min(offset);
             high = high.max(offset);
-            if let Some(cost) = cost
+            if gap.abs() <= 20
                 && !cheaper
                 && p.can_adjust()
                 && offset.abs() > p.tolerance()
@@ -672,7 +672,18 @@ impl Group {
         // already meets its target, leave this player alone. Otherwise
         // prefer the cheaper of two opposing corrections. Break ties
         // consistently so two costly players never wait for each other.
-        if cost.is_some_and(|cost| if spread <= tolerance * 2 { cost > gap.abs() } else { cheaper }) {
+        if spread <= tolerance * 2 {
+            // Two live TVs can drift together past 20 ms from the clock.
+            // After startup, keep comparing the switch cost while both
+            // have fresh, normal-speed offsets within 100 ms of the clock.
+            let live_pair = low <= high
+                && self.live.is_some()
+                && self.players.len() == 2
+                && self.players.iter().all(|p| p.tv.is_some() && now - p.plan.at_ms >= 3000);
+            if (gap.abs() <= 20 || live_pair) && cost > gap.abs() {
+                return None;
+            }
+        } else if cheaper {
             return None;
         }
         // Aim between the remaining extremes, keeping half the 10 ms
