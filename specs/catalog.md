@@ -793,6 +793,8 @@ the administrator turns it off.
 - An actor from an NFO shares a person with other local credits under
   the exact same name. A name alone never links that person to a
   provider record or imports a photo.
+- A credit TMDB lists without its person's id is left out; the rest of the
+  title's details are kept.
 - People are matched by their provider's id, so the same person credited
   in two works is one person. Their photo is fetched into the blob store
   after works' pictures, with the same tries; their biography, dates and
