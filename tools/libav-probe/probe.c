@@ -7,6 +7,7 @@
 
 #include <libavcodec/avcodec.h>
 #include <libavformat/avformat.h>
+#include <libavutil/common.h>
 #include <libavutil/frame.h>
 
 static void check(int result) {
@@ -45,10 +46,12 @@ static int64_t ms(int64_t ticks, AVRational time_base) {
 
 static void probe(const char *file) {
     require(!strncmp(file, "file:", 5), "Expected a local file");
+    const AVInputFormat *mov = av_find_input_format("mov");
+    require(mov != NULL, "Missing MP4 demuxer");
     AVFormatContext *input = NULL;
     AVDictionary *options = NULL;
     check(av_dict_set(&options, "protocol_whitelist", "file", 0));
-    check(avformat_open_input(&input, file, av_find_input_format("mov"), &options));
+    check(avformat_open_input(&input, file, mov, &options));
     av_dict_free(&options);
     check(avformat_find_stream_info(input, NULL));
     require(input->nb_streams == 2 && input->start_time == 0 && input->duration > AV_TIME_BASE,
@@ -104,7 +107,7 @@ static void probe(const char *file) {
         int i = pkt->stream_index;
         require(i >= 0 && i < 2 && pkt->pts != AV_NOPTS_VALUE, "Unexpected packet");
         AVRational tb = input->streams[i]->time_base;
-        int64_t end = ms(pkt->pts, tb) + ms(pkt->duration, tb);
+        int64_t end = av_sat_add64(ms(pkt->pts, tb), ms(pkt->duration, tb));
         if (end > ends[i])
             ends[i] = end;
         av_packet_unref(pkt);
