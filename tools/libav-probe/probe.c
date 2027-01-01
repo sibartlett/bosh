@@ -1,4 +1,4 @@
-// Local benchmark only. The runner supplies generated H.264 + AAC MP4s.
+// Local benchmark only. The runner supplies generated MP4 and Matroska clips.
 // One process handles its arguments in order with fresh state for each file.
 #include <inttypes.h>
 #include <stdio.h>
@@ -9,6 +9,8 @@
 #include <libavformat/avformat.h>
 #include <libavutil/common.h>
 #include <libavutil/frame.h>
+#include <libavutil/mastering_display_metadata.h>
+#include <libavutil/pixdesc.h>
 
 static void check(int result) {
     if (result < 0) {
@@ -33,8 +35,14 @@ static void decode(AVCodecContext *decoder, AVPacket *packet, AVFrame *frame, in
         if (result == AVERROR_EOF || result == AVERROR(EAGAIN))
             break;
         check(result);
-        printf("%s[%d,%d]", *count ? "," : "", !!(frame->flags & AV_FRAME_FLAG_KEY),
-               av_frame_get_side_data(frame, AV_FRAME_DATA_A53_CC) != NULL);
+        const AVFrameSideData *display = av_frame_get_side_data(frame, AV_FRAME_DATA_MASTERING_DISPLAY_METADATA);
+        const AVFrameSideData *light = av_frame_get_side_data(frame, AV_FRAME_DATA_CONTENT_LIGHT_LEVEL);
+        const AVMasteringDisplayMetadata *master = display ? (const AVMasteringDisplayMetadata *)display->data : NULL;
+        int64_t peak = master && master->has_luminance ? av_rescale(1, master->max_luminance.num,
+                                                                   master->max_luminance.den) : 0;
+        unsigned max_cll = light ? ((const AVContentLightMetadata *)light->data)->MaxCLL : 0;
+        printf("%s[%d,%d,%" PRId64 ",%u]", *count ? "," : "", !!(frame->flags & AV_FRAME_FLAG_KEY),
+               av_frame_get_side_data(frame, AV_FRAME_DATA_A53_CC) != NULL, peak, max_cll);
         ++*count;
         av_frame_unref(frame);
     }
@@ -44,23 +52,55 @@ static int64_t ms(int64_t ticks, AVRational time_base) {
     return av_rescale_q(ticks, time_base, (AVRational){1, 1000});
 }
 
+enum { MAX_STREAMS = 4 };
+
+static const char *name(const char *value) {
+    require(value != NULL, "Missing pixel format or color information");
+    return value;
+}
+
+static void streams(const AVFormatContext *input) {
+    printf("{\"streams\":[");
+    for (unsigned i = 0; i < input->nb_streams; ++i) {
+        const AVStream *stream = input->streams[i];
+        const AVCodecParameters *p = stream->codecpar;
+        const AVDictionaryEntry *tag = av_dict_get(stream->metadata, "language", NULL, 0);
+        const char *lang = tag ? tag->value : "";
+        require(!lang[strspn(lang, "abcdefghijklmnopqrstuvwxyz")], "Unexpected language");
+        printf("%s[\"%s\",\"%s\",%d,%d", i ? "," : "", avcodec_get_name(p->codec_id), lang,
+               !!(stream->disposition & AV_DISPOSITION_DEFAULT), !!(stream->disposition & AV_DISPOSITION_FORCED));
+        if (p->codec_type == AVMEDIA_TYPE_VIDEO) {
+            printf(",%d,%d,\"%s\",\"%s\",\"%s\",\"%s\"", p->width, p->height, name(av_get_pix_fmt_name(p->format)),
+                   name(av_color_primaries_name(p->color_primaries)), name(av_color_transfer_name(p->color_trc)),
+                   name(av_color_space_name(p->color_space)));
+        } else if (p->codec_type == AVMEDIA_TYPE_AUDIO) {
+            printf(",%d,%d", p->ch_layout.nb_channels, p->sample_rate);
+        }
+        printf("]");
+    }
+    printf("],\"duration\":%" PRId64, ms(input->duration, AV_TIME_BASE_Q));
+}
+
 static void probe(const char *file) {
     require(!strncmp(file, "file:", 5), "Expected a local file");
-    const AVInputFormat *mov = av_find_input_format("mov");
-    require(mov != NULL, "Missing MP4 demuxer");
     AVFormatContext *input = NULL;
     AVDictionary *options = NULL;
     check(av_dict_set(&options, "protocol_whitelist", "file", 0));
-    check(avformat_open_input(&input, file, mov, &options));
+    check(av_dict_set(&options, "format_whitelist", "mov,matroska", 0));
+    int opened = avformat_open_input(&input, file, NULL, &options);
     av_dict_free(&options);
+    if (opened == AVERROR_INVALIDDATA) {
+        puts("null");
+        return;
+    }
+    check(opened);
     check(avformat_find_stream_info(input, NULL));
-    require(input->nb_streams == 2 && input->start_time == 0 && input->duration > AV_TIME_BASE,
-            "Expected two streams starting at zero");
+    require(input->nb_streams >= 2 && input->nb_streams <= MAX_STREAMS &&
+            input->start_time == 0 && input->duration > AV_TIME_BASE, "Unexpected stream count or timing");
     const AVCodecParameters *v = input->streams[0]->codecpar;
-    const AVCodecParameters *a = input->streams[1]->codecpar;
-    require(v->codec_id == AV_CODEC_ID_H264 && a->codec_id == AV_CODEC_ID_AAC, "Expected H.264 then AAC");
+    require(v->codec_id == AV_CODEC_ID_H264 || v->codec_id == AV_CODEC_ID_HEVC, "Expected H.264 or HEVC");
     const AVCodec *codec = avcodec_find_decoder(v->codec_id);
-    require(codec != NULL, "Missing H.264 decoder");
+    require(codec != NULL, "Missing video decoder");
     AVCodecContext *decoder = avcodec_alloc_context3(codec);
     AVPacket *pkt = av_packet_alloc();
     AVFrame *frame = av_frame_alloc();
@@ -69,54 +109,62 @@ static void probe(const char *file) {
     decoder->thread_count = 1;
     check(avcodec_open2(decoder, codec, NULL));
 
-    printf("{\"video\":[\"%s\",%d,%d],\"audio\":[\"%s\",%d,%d],\"duration\":%" PRId64,
-           avcodec_get_name(v->codec_id), v->width, v->height, avcodec_get_name(a->codec_id),
-           a->ch_layout.nb_channels, a->sample_rate, ms(input->duration, AV_TIME_BASE_Q));
+    streams(input);
     int frames = 0, video_packets = 0;
     struct {
         int stream;
         int64_t pts, dts;
     } packets[128];
     printf(",\"frames\":[");
-    for (size_t i = 0; i < FF_ARRAY_ELEMS(packets); ++i) {
+    // Only MP4 needs timestamps to check decode order. For Matroska
+    // stop as soon as the frame sample is complete.
+    size_t count = input->iformat == av_find_input_format("mov") ? FF_ARRAY_ELEMS(packets) : 0;
+    for (size_t i = 0; i < count || video_packets < 12; ++i) {
         check(av_read_frame(input, pkt));
-        packets[i].stream = pkt->stream_index;
-        packets[i].pts = pkt->pts;
-        packets[i].dts = pkt->dts;
+        if (i < count) {
+            packets[i].stream = pkt->stream_index;
+            packets[i].pts = pkt->pts;
+            packets[i].dts = pkt->dts;
+        }
         if (pkt->stream_index == 0 && video_packets < 12) {
             decode(decoder, pkt, frame, &frames);
             ++video_packets;
         }
         av_packet_unref(pkt);
     }
-    require(video_packets == 12, "Too few video packets");
     decode(decoder, NULL, frame, &frames);
     avcodec_free_context(&decoder);
     av_frame_free(&frame);
     printf("],\"packets\":[");
-    for (size_t i = 0; i < FF_ARRAY_ELEMS(packets); ++i)
+    for (size_t i = 0; i < count; ++i)
         printf("%s[%d,%" PRId64 ",%" PRId64 "]", i ? "," : "",
                packets[i].stream, packets[i].pts, packets[i].dts);
 
     // Read packets from the preceding keyframe. No need to decode the tail.
     int64_t target = input->duration - AV_TIME_BASE;
     check(avformat_seek_file(input, -1, INT64_MIN, target, INT64_MAX, 0));
-    int64_t ends[2] = {0, 0};
+    int64_t ends[MAX_STREAMS] = {0};
     for (;;) {
         int result = av_read_frame(input, pkt);
         if (result == AVERROR_EOF)
             break;
         check(result);
         int i = pkt->stream_index;
-        require(i >= 0 && i < 2 && pkt->pts != AV_NOPTS_VALUE, "Unexpected packet");
+        require((unsigned)i < input->nb_streams && i < MAX_STREAMS && pkt->pts != AV_NOPTS_VALUE, "Unexpected packet");
         AVRational tb = input->streams[i]->time_base;
         int64_t end = av_sat_add64(ms(pkt->pts, tb), ms(pkt->duration, tb));
         if (end > ends[i])
             ends[i] = end;
         av_packet_unref(pkt);
     }
-    require(ends[0] && ends[1], "Missing track end");
-    printf("],\"ends\":[%" PRId64 ",%" PRId64 "]}\n", ends[0], ends[1]);
+    printf("],\"ends\":[");
+    for (unsigned i = 0; i < input->nb_streams; ++i) {
+        if (input->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_SUBTITLE)
+            continue;
+        require(ends[i] > 0, "Missing track end");
+        printf("%s%" PRId64, i ? "," : "", ends[i]);
+    }
+    puts("]}");
     av_packet_free(&pkt);
     avformat_close_input(&input);
 }
