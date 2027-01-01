@@ -1276,6 +1276,17 @@ pub(crate) async fn local_artwork(
     context: &Context,
     work: Uuid,
 ) -> Result<(), CatalogError> {
+    local_artwork_for(tx, context, work, |_| true).await
+}
+
+/// As [`local_artwork`], skipping seasons and shows already covered
+/// in the same batch.
+pub(crate) async fn local_artwork_for(
+    tx: &mut Transaction<'static, Sqlite>,
+    context: &Context,
+    work: Uuid,
+    mut include: impl FnMut(Uuid) -> bool,
+) -> Result<(), CatalogError> {
     let Some(tree) = sqlx::query!(
         r#"SELECT kind, parent_id AS "parent?: Uuid", root_id AS "root!: Uuid" FROM works WHERE id = ?1"#,
         work
@@ -1289,10 +1300,13 @@ pub(crate) async fn local_artwork(
     if tree.kind == "episode" {
         if let Some(parent) = tree.parent
             && parent != tree.root
+            && include(parent)
         {
             own_artwork(tx, context, parent, "season").await?;
         }
-        own_artwork(tx, context, tree.root, "show").await?;
+        if include(tree.root) {
+            own_artwork(tx, context, tree.root, "show").await?;
+        }
     }
     Ok(())
 }
