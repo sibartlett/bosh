@@ -125,7 +125,7 @@ async function probeFiles({ api, pid }, db, fixture) {
   await api("jobs/kinds/playback.probe/resume", null, "POST");
   let last = 0;
   let changed = start;
-  let next = 0;
+  let next = 10_000;
   for (;;) {
     const done = count - pending.get().n;
     const now = performance.now();
@@ -156,7 +156,7 @@ async function probeFiles({ api, pid }, db, fixture) {
     if (ms >= next) {
       peak = Math.max(peak, usage(pid).rss_KiB);
       console.error("Probe results", done, "of", count, "after", Math.round(ms), "ms");
-      next = ms + 10000;
+      next = ms + 10_000;
     }
     await delay(smoke ? 50 : 250);
   }
@@ -209,7 +209,7 @@ const browser = await chromium.launch();
 try {
   const workloads = [];
   if (!memory && !probe) workloads.push({ count: smoke ? 250 : 10000, trials: runs, rescans: 0 });
-  workloads.push({ count: smoke ? 500 : 50000, trials: 1, rescans: probe ? 0 : memory ? 15 : runs });
+  workloads.push({ count: smoke ? 500 : 50000, trials: 1, rescans: memory ? 15 : runs });
   let bytes;
   for (const { count, trials, rescans } of workloads) {
     const folder = mkdtempSync(join(tmpdir(), "bosh-scan-"));
