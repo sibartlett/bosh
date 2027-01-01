@@ -14,6 +14,13 @@ CARGO_BUILD_JOBS=4 python3 tools/library-bench.py run > /tmp/after.json
 python3 tools/library-bench.py compare --combined /tmp/before.json /tmp/after.json
 ```
 
+The combined read, `686cb0034`, isn't on `main`: pull request #1049 was squashed.
+Fetch it from the pull request:
+
+```sh
+git fetch origin refs/pull/1049/head
+```
+
 Each revision checked all 72 sequences against the same expected pages, cursor keys,
 positions, totals and 27 jump counts. The table shows median CPU and wall milliseconds
 for a Started page of 60 shows and its counts over five warm runs. Peak resident memory

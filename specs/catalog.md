@@ -322,7 +322,9 @@ people already use for Plex and Jellyfin:
   spaces and punctuation, so "Director's Cut" and "directors cut" are one
   edition, and with an accent and its letter as one character, so an
   edition a Mac names with "e" and its accent apart is one with the same
-  edition written "é". A
+  edition written "é". Greek's `ς` and `σ` stay two letters here, unlike in
+  files' names: the keys are stored with people's places, and two places
+  can't become one without losing one. A
   copy a scan finds under another edition (its file renamed from
   Director's Cut to Final Cut) takes the places made in it along.
 - **The same work elsewhere**: files matched to the same external id, in

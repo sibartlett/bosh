@@ -13,6 +13,13 @@ CARGO_BUILD_JOBS=4 python3 tools/library-bench.py run > /tmp/after.json
 python3 tools/library-bench.py compare /tmp/before.json /tmp/after.json
 ```
 
+Neither `fcc24b902` nor `d66f8ea87` (the [final check](#final-check)) is on `main`:
+pull request #1051 was squashed. Fetch them from the pull request:
+
+```sh
+git fetch origin refs/pull/1051/head
+```
+
 Both builds checked all 72 sequences, including IDs, keys, offsets, totals and all
 27 counts. Each cell gives **before / after**, in milliseconds except for peak
 resident memory in MiB. CPU covers all threads. The peak covers the reader process,

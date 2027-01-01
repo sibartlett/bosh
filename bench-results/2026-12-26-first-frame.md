@@ -7,6 +7,13 @@ disk, Apple M1 Max with 32 GiB, macOS 27.2.1, Rust 1.99.1, Bun 1.4.4, Node 22.23
 159.0.8154.6 and FFmpeg 9.0.2. Both used debug servers with production clients. These small local clips
 don't measure a remote library, a cold disk or a TV.
 
+The candidate, `b4f38b291`, isn't on `main`: pull request #1052 was squashed. Fetch it from the pull
+request:
+
+```sh
+git fetch origin refs/pull/1052/head
+```
+
 Each build passed all 54 actions. Times in ms end at the expected display time of the first frame callback observed. The first
 column pair is one sequence, the second the median of the next five. The last two rows end at the
 playing event, after the live buffer fills.

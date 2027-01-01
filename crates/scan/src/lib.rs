@@ -1404,12 +1404,13 @@ pub async fn queue(jobs: &jobs::Jobs, locations: &[Uuid], class: Class) -> Resul
 /// read.
 struct Listing {
     movies: Vec<Entry>,
-    /// NFO files, by their paths as [`names::fold`] makes them: names that differ only in
-    /// case are several.
+    /// NFO files, by their paths as [`names::fold_file`] makes them: names
+    /// that differ only in case are several.
     nfos: HashMap<String, Vec<Entry>>,
     /// Pictures, by their paths without their extensions, folded so too.
     pictures: HashMap<String, Vec<Entry>>,
-    /// Subtitle files, each with its name folded so, by their folders.
+    /// Subtitle files, each with its name as [`names::fold`] makes it, by
+    /// their folders.
     subtitles: HashMap<String, Vec<(String, Entry)>>,
     /// The folders other drives are mounted at.
     drives: Vec<Mounted>,
@@ -1480,7 +1481,7 @@ async fn list(source: &dyn Source) -> Result<Option<Listing>, ScanError> {
         files.into_iter().partition(|entry| media::nfo_file(&entry.path, &ignored));
     let mut by_path: HashMap<String, Vec<Entry>> = HashMap::new();
     for entry in nfos {
-        by_path.entry(names::fold(entry.path.as_str())).or_default().push(entry);
+        by_path.entry(names::fold_file(entry.path.as_str())).or_default().push(entry);
     }
     let nfos = by_path;
     let (pictures, files): (Vec<Entry>, Vec<Entry>) =
@@ -1488,7 +1489,7 @@ async fn list(source: &dyn Source) -> Result<Option<Listing>, ScanError> {
     let mut by_stem: HashMap<String, Vec<Entry>> = HashMap::new();
     for entry in pictures {
         let path = entry.path.as_str();
-        let stem = names::fold(path.rsplit_once('.').map_or(path, |(stem, _)| stem));
+        let stem = names::fold_file(subtitles::stem(path));
         by_stem.entry(stem).or_default().push(entry);
     }
     let pictures = by_stem;
