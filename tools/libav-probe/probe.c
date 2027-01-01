@@ -73,14 +73,16 @@ static void probe(const char *file) {
            avcodec_get_name(v->codec_id), v->width, v->height, avcodec_get_name(a->codec_id),
            a->ch_layout.nb_channels, a->sample_rate, ms(input->duration, AV_TIME_BASE_Q));
     int frames = 0, video_packets = 0;
-    int streams[128];
-    int64_t pts[128], dts[128];
+    struct {
+        int stream;
+        int64_t pts, dts;
+    } packets[128];
     printf(",\"frames\":[");
-    for (int i = 0; i < 128; ++i) {
+    for (size_t i = 0; i < FF_ARRAY_ELEMS(packets); ++i) {
         check(av_read_frame(input, pkt));
-        streams[i] = pkt->stream_index;
-        pts[i] = pkt->pts;
-        dts[i] = pkt->dts;
+        packets[i].stream = pkt->stream_index;
+        packets[i].pts = pkt->pts;
+        packets[i].dts = pkt->dts;
         if (pkt->stream_index == 0 && video_packets < 12) {
             decode(decoder, pkt, frame, &frames);
             ++video_packets;
@@ -92,8 +94,9 @@ static void probe(const char *file) {
     avcodec_free_context(&decoder);
     av_frame_free(&frame);
     printf("],\"packets\":[");
-    for (int i = 0; i < 128; ++i)
-        printf("%s[%d,%" PRId64 ",%" PRId64 "]", i ? "," : "", streams[i], pts[i], dts[i]);
+    for (size_t i = 0; i < FF_ARRAY_ELEMS(packets); ++i)
+        printf("%s[%d,%" PRId64 ",%" PRId64 "]", i ? "," : "",
+               packets[i].stream, packets[i].pts, packets[i].dts);
 
     // Read packets from the preceding keyframe. No need to decode the tail.
     int64_t target = input->duration - AV_TIME_BASE;

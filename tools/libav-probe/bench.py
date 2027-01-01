@@ -18,6 +18,7 @@ FORMATS = "".join(re.findall(r'"([^"]+)"', (SRC / "util.rs").read_text()
                              .split("const MEDIA_DEMUXERS:")[1].split(");")[0]))
 FRAMES = re.sub(r"\\\s*", "", (SRC / "probe.rs").read_text()
                 .split('const FRAME_ENTRIES: &str = "')[1].split('";')[0])
+WORKERS = 4
 MODES = ["ffprobe", "per_file", "reused"]
 
 
@@ -76,9 +77,19 @@ def fixtures(ffmpeg, folder, smoke):
         yield name, [movie(name, size, 24, 24, "veryfast")] * (4 if smoke else 16)
 
 
+def compare(outputs):
+    for key in MODES[1:]:
+        for i, (expected, found) in enumerate(zip(outputs["ffprobe"], outputs[key])):
+            if len(found) != len(expected):
+                raise ValueError(f"{key} returned the wrong result count in lane {i}")
+            for a, b in zip(expected, found):
+                if a != b:
+                    raise ValueError(f"{key} disagrees on {[k for k in a if a[k] != b.get(k)]}")
+
+
 def measure(pool, worker, ffprobe, paths, smoke):
     files = ["file:" + str(p) for p in paths]
-    lanes = [files[i::4] for i in range(min(len(files), 4))]
+    lanes = [files[i::WORKERS] for i in range(min(len(files), WORKERS))]
 
     def lane(batch):
         if mode == "ffprobe":
@@ -96,13 +107,7 @@ def measure(pool, worker, ffprobe, paths, smoke):
             elapsed = time.monotonic() - start
             samples[mode].append(round(elapsed, 4))
             print(mode, len(paths), round(elapsed, 3), file=sys.stderr, flush=True)
-        for key in MODES[1:]:
-            for i, (expected, found) in enumerate(zip(outputs["ffprobe"], outputs[key])):
-                if len(found) != len(expected):
-                    raise ValueError(f"{key} returned the wrong result count in lane {i}")
-                for a, b in zip(expected, found):
-                    if a != b:
-                        raise ValueError(f"{key} disagrees on {[k for k in a if a[k] != b.get(k)]}")
+        compare(outputs)
     return {"files": len(paths), "bytes_each": paths[0].stat().st_size, "seconds": samples,
             "median_s": {key: statistics.median(values) for key, values in samples.items()}}
 
@@ -116,7 +121,7 @@ def main():
     ffprobe = prefix / "bin/ffprobe"
     version = run(ffprobe, "-version").decode().split()[2]
     cases = {}
-    with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(4) as pool:
+    with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor(WORKERS) as pool:
         folder = Path(tmp)
         worker = folder / "probe"
         run("cc", "-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", "-I", prefix / "include",
