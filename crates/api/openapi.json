@@ -35989,7 +35989,7 @@
           },
           "settled": {
             "type": "string",
-            "description": "What settled it: `score` (it scored best, but not by much),\n`runtime` (only its runtime is near the copy's), `accents` (only its\ntitle has the accents the file's name has), `votes`,\n`popularity` or `order` (the provider's); or, taken by its title\nalone with a year more than one off (`chosen.years_off` says how\nfar), `title` (the only one with it) or `year` (the nearest year of\nthose with it), as well as `runtime` and the rest. More may come."
+            "description": "What settled it: `score` (it scored best, but not by much),\n`runtime` (only its runtime is near the copy's), `accents` (only its\ntitle is spelled as the file's name is, with its accents and letters\nsuch as `ø`), `votes`, `popularity` or `order` (the provider's); or,\ntaken by its title alone with a year more than one off\n(`chosen.years_off` says how far), `title` (the only one with it) or\n`year` (the nearest year of those with it), as well as `runtime` and\nthe rest. More may come."
           },
           "title": {
             "type": "string",

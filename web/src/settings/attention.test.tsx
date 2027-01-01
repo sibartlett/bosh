@@ -371,6 +371,7 @@ test("each way a close call was settled is said", async () => {
   expect(said({ settled: "runtime", chosen: { ...wish.chosen, runtime: 95 } })).toBe(
     "Its runtime, 95 min, is the one close to this copy's.",
   );
+  expect(said({ settled: "accents" })).toBe("Its title is the one spelled as in the path, accents included.");
   expect(said({ settled: "popularity" })).toBe("It's the most popular on TMDB of the 2 others that scored the same.");
   expect(said({ settled: "order", runners_up: [wish.runners_up[0]] })).toBe(
     "TMDB listed it before the 1 other that scored the same.",

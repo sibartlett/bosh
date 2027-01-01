@@ -692,6 +692,7 @@
         "year": "Of those with the same title, its year is nearest.",
         "runtimeIs": "Its runtime, {{minutes, number}} min, is the one close to this copy's.",
         "runtime": "Its runtime is the one close to this copy's.",
+        "accents": "Its title is the one spelled as in the path, accents included.",
         "votesAre_one": "It has the most votes on TMDB: {{votes}}, against {{next}}.",
         "votesAre_other": "It has the most votes on TMDB: {{votes}}, against {{next}}.",
         "votes": "It has the most votes on TMDB.",

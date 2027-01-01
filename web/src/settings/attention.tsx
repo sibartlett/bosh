@@ -346,6 +346,8 @@ function settledHow(item: CloseCall): string {
       return chosen.runtime != null
         ? translate("settings:attention.close.settled.runtimeIs", { minutes: chosen.runtime })
         : translate("settings:attention.close.settled.runtime");
+    case "accents":
+      return translate("settings:attention.close.settled.accents");
     case "votes": {
       const next = Math.max(0, ...alike.map((other) => other.votes ?? 0));
       return chosen.votes != null
