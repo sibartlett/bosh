@@ -172,7 +172,7 @@ pub use scanned::{
     DriveFile, FileFacts, Group, GroupFile, GroupPart, Guess, KnownDrive, KnownFile, MISSING_FOR, NewPart, Regrouped,
     ScanTarget, WatchTarget, WorkSummary, WorksPage, edition_key, sort_title,
 };
-pub use search::{BUILD_EVERY, Found, QUERY_AT_MOST, RESULTS, RESULTS_AT_MOST, Search, fold};
+pub use search::{BUILD_EVERY, Found, QUERY_AT_MOST, RESULTS, RESULTS_AT_MOST, Search, fold, plain};
 pub use show_pages::{AlsoInRow, EpisodeListed, EpisodePlace, SeasonListed, ShowOwnFacts};
 pub use shows::{
     EPISODES_PER_WRITE, EpisodeFound, EpisodeGuess, SeasonFound, ShowFacts, ShowToFill, season_folder, season_title,

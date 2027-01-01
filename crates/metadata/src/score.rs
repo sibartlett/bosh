@@ -1,7 +1,7 @@
 //! Telling which of a search's candidates a work is
 //! ([scanning.md](../../../specs/scanning.md#identifying)): titles compared
-//! after folding case, accents, punctuation and articles, and years the
-//! same or one off.
+//! after folding case, accents, letters also written with plain ones (ø),
+//! punctuation and articles, and years the same or one off.
 //!
 //! Matches are taken as Plex's are: whenever the best candidate has the
 //! same title and a year at most one off ([`TAKE_AT`]), even when another
@@ -10,7 +10,8 @@
 //! check ([`Decision::Close`]), with what settled it and the runners-up.
 //! Candidates with the same top score are told apart, in order, by the
 //! copy's runtime (within 10 % of the candidate's, where both are known),
-//! then, with a year, by the accents the name has, then TMDB's vote count,
+//! then, with a year, by the spelling the name has (its accents, and
+//! letters such as ø), then TMDB's vote count,
 //! then its popularity, then its own order.
 //!
 //! Without a year, remakes and namesakes ("Dune" 1984 and 2021) can't be
@@ -138,7 +139,8 @@ pub enum Settled {
     /// Taken by its title alone: of those with it, its year is nearest the
     /// file name's.
     Year,
-    /// Of those, only it has the accents the file's name has.
+    /// Of those, only it is spelled as the file's name is, with its accents
+    /// and letters such as ø.
     Accents,
     /// Of those, it has the most votes on the provider.
     Votes,
@@ -487,8 +489,8 @@ pub fn scored<'a>(title: &str, year: Option<i32>, candidates: &'a [MovieCandidat
 /// A work's title, folded once to be compared with each candidate's.
 struct Wanted {
     title: String,
-    /// The title with its accents, where it has any. One without says nothing
-    /// of them, as file names often leave them out.
+    /// The title with its accents and letters such as ø, where it has any. One
+    /// without says nothing of them, as file names often leave them out.
     accented: Option<String>,
 }
 
@@ -557,7 +559,11 @@ fn score(wanted: &Wanted, year: Option<i32>, candidate: &MovieCandidate) -> (i64
 }
 
 /// A title folded for comparing: lower case, without accents or
-/// punctuation, `&` as "and", and without a leading article.
+/// punctuation, letters also written with plain ones so ([`catalog::plain`]: "Kærlighed"
+/// is "Kaerlighed"), `&` as "and", and without a leading article.
+///
+/// "ue" isn't read as ü, nor "oe" as ö: most are letters of their own ("Blue",
+/// "Poem"). Pley reads neither.
 pub fn fold(title: &str) -> String {
     folded(title, true)
 }
@@ -566,7 +572,7 @@ pub fn fold(title: &str) -> String {
 /// that writers of Arabic, Hebrew and Indic scripts often leave out, or one that
 /// only chooses how a character is drawn. Others make another letter or are its
 /// vowel ("バリー" isn't "ハリー", nor "काला" "कला").
-fn is_accent(c: char) -> bool {
+pub fn is_accent(c: char) -> bool {
     matches!(c,
         '\u{300}'..='\u{36F}' | '\u{483}'..='\u{489}' | '\u{1AB0}'..='\u{1AFF}' | '\u{1DC0}'..='\u{1DFF}'
         | '\u{20D0}'..='\u{20FF}' | '\u{2DE0}'..='\u{2DFF}' | '\u{A66F}'..='\u{A67D}' | '\u{A69E}'..='\u{A69F}'
@@ -594,13 +600,25 @@ fn is_often_left_out(c: char) -> bool {
             '\u{93C}' | '\u{9BC}' | '\u{A3C}' | '\u{ABC}' | '\u{AFD}'..='\u{AFF}' | '\u{B3C}' | '\u{C3C}' | '\u{CBC}')
 }
 
-/// [`fold`], leaving accents where they aren't `dropped`.
+/// Whether `c` is only how a word is drawn: the joiner inside a Hindi word, which
+/// can't be seen, and the line that stretches an Arabic one.
+fn is_drawing(c: char) -> bool {
+    matches!(c, '\u{200D}' | '\u{640}')
+}
+
+/// [`fold`], leaving accents and the letters it spells plainly where they
+/// aren't `dropped`.
 fn folded(title: &str, dropped: bool) -> String {
     let mut plain = String::with_capacity(title.len());
     // Letters and the marks left are put together again: a Korean syllable is
     // one letter, and so is "バ".
-    for c in title.nfkd().filter(|c| !(dropped && is_accent(*c))).flat_map(char::to_lowercase).nfc() {
+    let kept = title.nfkd().filter(|c| !is_drawing(*c) && !(dropped && is_accent(*c)));
+    // Capitals have one sigma, small letters another at a word's end.
+    for c in kept.flat_map(char::to_lowercase).map(|c| if c == 'ς' { 'σ' } else { c }).nfc() {
         match c {
+            // An alef and its sign, which is often left out as a mark is.
+            'ٱ' if dropped => plain.push('ا'),
+            c if dropped && let Some(letters) = catalog::plain(c) => plain.push_str(letters),
             c if c.is_alphanumeric() || is_combining_mark(c) => plain.push(c),
             '&' => plain.push_str(" and "),
             _ => plain.push(' '),
@@ -664,7 +682,7 @@ mod tests {
         assert_eq!(fold("Se7en"), "se7en");
         assert_eq!(fold("The"), "the");
         assert_eq!(fold("Wall·E"), "wall e");
-        assert_eq!(fold("Οδυσσέας"), "οδυσσεας");
+        assert_eq!(fold("Οδυσσέας"), "οδυσσεασ");
         assert_eq!(fold("Чёрный"), "черныи");
         assert_eq!(fold("Tiếng Việt"), "tieng viet");
         assert_eq!(fold("I ❤\u{FE0F} Huckabees"), "i huckabees");
@@ -759,6 +777,58 @@ mod tests {
             let (score, reasons) = explain(wanted, Some(2020), &films[0]);
             assert_eq!((percent(score), reasons[0]), (100, Reason::TitleSame), "{wanted}");
             assert!(matches!(decide(wanted, Some(2020), &films), Decision::Take(_)), "{wanted}");
+        }
+    }
+
+    /// Other ways to write a title, however it's the file or the provider that
+    /// has them.
+    #[test]
+    fn titles_match_their_other_spellings() {
+        for (one, other) in [
+            ("ΟΔΥΣΣΕΥΣ", "Οδυσσεύς"),
+            ("Ο ΤΕΛΕΥΤΑΊΟΣ ΧΟΡΌΣ", "Ο τελευταίος χορός"),
+            ("Kærlighed", "Kaerlighed"),
+            ("KÆRLIGHED", "kaerlighed"),
+            ("Smørrebrød", "Smorrebrod"),
+            ("Straße", "STRASSE"),
+            ("Miłość", "Milosc"),
+            ("Sacré-Cœur", "Sacre Coeur"),
+            ("Đorđe", "Dorde"),
+            ("Kadın", "KADIN"),
+            ("क\u{94D}\u{200D}या", "क\u{94D}या"),
+            ("ٱلرسالة", "الرسالة"),
+            ("الرســـالة", "الرسالة"),
+        ] {
+            for (wanted, title) in [(one, other), (other, one)] {
+                let films = [movie("1", title, Some(2001))];
+                assert!(matches!(decide(wanted, Some(2001), &films), Decision::Take(_)), "{wanted} is {title}");
+            }
+        }
+        // Neither letters that only look alike nor two letters for one with
+        // dots.
+        for (one, other) in [("Für", "Fuer"), ("Björn", "Bjoern"), ("Þór", "Thor"), ("كتاب", "کتاب")] {
+            assert_ne!(fold(one), fold(other), "{one} and {other}");
+        }
+    }
+
+    /// Of two such titles, the one spelled as the name is comes first. One
+    /// stretched or joined out of sight is the same spelling, as is a sigma in
+    /// capitals.
+    #[test]
+    fn a_title_spelled_as_the_name_is_comes_first() {
+        for (wanted, plain, same) in [
+            ("Kærlighed", "Kaerlighed", "KÆRLIGHED"),
+            ("Øst", "Ost", "øst"),
+            ("Straße", "Strasse", "Straße"),
+            ("ٱلرســالة", "الرسالة", "ٱلرسالة"),
+            ("ΟΔΥΣΣΕΎΣ", "Οδυσσευς", "Οδυσσεύς"),
+        ] {
+            let films = [rated("1", plain, Some(2001), 5000, 9.0), rated("2", same, Some(2001), 10, 1.0)];
+            let decision = decide(wanted, Some(2001), &films);
+            assert_eq!((taken(&decision), close(&decision)), (Some("2"), Some((Settled::Accents, vec!["1"]))));
+            // A plain name may be either's.
+            let decision = decide(plain, Some(2001), &films);
+            assert_eq!((taken(&decision), close(&decision)), (Some("1"), Some((Settled::Votes, vec!["2"]))));
         }
     }
 

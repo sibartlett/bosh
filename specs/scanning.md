@@ -696,7 +696,7 @@ A copy's work is decided by the first of these that answers:
 
 | Signal | Counts |
 |---|---|
-| Title | Compared after folding case, accents, punctuation and articles, against the work's title, original title and aliases; an exact match counts most. Accents are the marks of Latin, Greek and Cyrillic letters, and those that writers of other scripts often leave out: in Arabic the vowel marks, the superscript alef, and the hamza and madda above or below a letter (أبو and ابو), in Hebrew the points and cantillation marks, and in Hindi and other Indic scripts the nukta (ज़ and ज). Other marks make another letter or are its vowel (Japanese ガ and カ, Hindi काला and कला), so they count. Of titles that are otherwise the same, one with the accents the file name has is listed first. A name without any says nothing of them, since names often leave them out |
+| Title | Compared after folding case, accents, letters also written with plain ones, punctuation and articles, against the work's title, original title and aliases; an exact match counts most. Accents are the marks of Latin, Greek and Cyrillic letters, and those that writers of other scripts often leave out: in Arabic the vowel marks, the superscript alef, and the hamza and madda above or below a letter (أبو and ابو), in Hebrew the points and cantillation marks, and in Hindi and other Indic scripts the nukta (ज़ and ज). Other marks make another letter or are its vowel (Japanese ガ and カ, Hindi काला and कला), so they count. Letters also written with plain ones are those search reads so: æ as ae, œ as oe, ß as ss, ø as o, ł as l, đ as d and ı as i. Arabic's ٱ is ا, its stretching line (ـ) and the invisible joiner in Hindi words (U+200D) say nothing, and Greek's ς is σ. "ue" isn't ü, nor "oe" ö: too many words have those letters. Of titles that are otherwise the same, one spelled as the file name is, with its accents and letters such as ø, is listed first. A name without any says nothing of them, since names often leave them out |
 | Year | The same, or one off (release dates differ by country) |
 | Kind | A movie library's file is a movie; a show's, a series |
 | Runtime | The copy's duration within 10 % of the work's, where both are known |
@@ -715,7 +715,7 @@ A copy's work is decided by the first of these that answers:
   order by the runtime (the copy's duration within 10 % of the
   candidate's, where both are known: the provider is asked for the tied
   candidates' runtimes, each its details alone, and for the one taken
-  whole after), with a year by the accents the name has, TMDB's vote count
+  whole after), with a year by the accents the name has (and letters such as ø), TMDB's vote count
   (steadier than its popularity), its popularity, and last its own order. The probe runs as
   its own job, so a copy matched soon after its scan often has no
   duration yet: a tie with a file the probe is yet to read (not tried, or
@@ -805,8 +805,7 @@ come from that library. A file shared by two episodes counts once.
   without a clear lead, with what settled it (a score only a little
   ahead, the runtime, accents, votes, popularity or the provider's order; taken
   by the title alone, how far off its year is, and that it was the only
-  one with the title or the nearest year; not worded yet: accents, of which it
-  says that others scored the same), the candidate taken and the
+  one with the title or the nearest year), the candidate taken and the
   runners-up. A movie's are kept per copy, for the copies it matched,
   each listed with its own file (a show's, with its folder): one that went into a work matched
   already (by an id it shares) is kept and listed too, while the work's
