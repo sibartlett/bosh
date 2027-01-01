@@ -180,6 +180,12 @@ export default function LivePlayer(props: {
     behind.current = 0;
     held.current = NOTHING_HELD;
     setShown({ behind: 0, held: 0 });
+    // As on the first try: the spinner until there's a picture, and no still to show before it.
+    setWaiting(true);
+    if (snapshot.current) snapshot.current.width = 0;
+    // A switch of feeds is the last session's: this one didn't make it. Other notices still hold.
+    wasFailing.current = false;
+    if (notice === t("watch.switched")) setNotice(null);
     void (async () => {
       await stopping;
       if (cancelled) return;
