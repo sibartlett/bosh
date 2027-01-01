@@ -86,8 +86,9 @@ impl Name {
                 let own = e.title.clone().filter(|_| e.numbers.is_empty() && e.date.is_none());
                 (e.season, e.numbers.clone(), e.date.clone(), own)
             });
-            // In capitals or not, Greek's too, which the key alone tells apart.
-            (catalog::edition_key(Some(&names::fold(&guess.title))), place)
+            // In any case, as a work's title is: the key alone tells Greek's two
+            // small sigmas apart.
+            (catalog::edition_key(Some(&catalog::alike(&guess.title))), place)
         };
         let show = one.episode.is_some() && (one.year.is_none() || other.year.is_none());
         let ids = one.ids == other.ids || one.ids.is_empty() || other.ids.is_empty();
@@ -195,6 +196,7 @@ mod tests {
         for (one, other) in [
             ("ΟΔΥΣΣΕΥΣ (1954).mkv", "Οδυσσευς (1954).mkv"),
             ("ΟΔΥΣΣΕΎΣ (1954).mkv", "Οδυσσευ\u{301}ς (1954).mkv"),
+            ("KADIN (2001).mkv", "Kadın (2001).mkv"),
             ("Spider-Man (2002).mkv", "SPIDERMAN (2002).mkv"),
         ] {
             assert!(same(Kind::Movies, one, other) && same(Kind::Movies, other, one), "{one} and {other}");

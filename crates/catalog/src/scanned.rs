@@ -1091,11 +1091,7 @@ impl Catalog {
                 return Ok(work);
             }
         }
-        let named = match written_as(tx, library, guess).await? {
-            Some(work) => Some(work),
-            None => named_alike(tx, library, guess.kind, (&guess.title, guess.year), !has_ids).await?,
-        };
-        if let Some(work) = named {
+        if let Some(work) = named(tx, library, guess.kind, (&guess.title, guess.year), !has_ids).await? {
             add_ids(tx, work, guess).await?;
             return Ok(work);
         }
@@ -1107,45 +1103,20 @@ impl Catalog {
     }
 }
 
-/// The work of `library` not yet identified with the title and year of `guess`,
-/// A to Z in any case (one without ids, when the name gives some).
-async fn written_as(
-    tx: &mut Transaction<'static, Sqlite>,
-    library: &Library,
-    guess: &Guess,
-) -> Result<Option<Uuid>, CatalogError> {
-    let has_ids = !guess.ids.is_empty();
-    // A scan asks this of each new film. The index and the order are named
-    // because some statistics have SQLite read the whole library instead.
-    Ok(sqlx::query_scalar!(
-        r#"SELECT w.id AS "w!: Uuid"
-           FROM works w INDEXED BY works_by_name CROSS JOIN library_works lw ON lw.work_id = w.id
-           WHERE lw.library_id = ?1 AND w.kind = ?2 AND w.origin = 'unidentified'
-             AND w.parent_id IS NULL AND w.title = ?3 COLLATE NOCASE AND w.year IS ?4
-             AND NOT (?5 AND EXISTS (SELECT 1 FROM work_ids i WHERE i.work_id = w.id))
-           LIMIT 1"#,
-        library.id,
-        guess.kind,
-        guess.title,
-        guess.year,
-        has_ids
-    )
-    .fetch_optional(&mut **tx)
-    .await?)
-}
-
-/// The first work of `kind` in `library` named alike ([`crate::alike`]) in any
-/// script's letters, of the same year: where none is written so, as SQLite
-/// ignores case only from A to Z. Two a library has already stay two: what is
-/// written as one of them is that one's. A movie is one not yet identified; a
-/// show, and a movie whose name gives ids (not `ids_too`), one without ids.
-pub(crate) async fn named_alike(
+/// The work of `kind` in `library` with this title and year, whatever its case:
+/// the one written so ([`written_as`]), else the first named alike
+/// ([`crate::alike`]), as SQLite ignores case only from A to Z. Two a library has
+/// already stay two: what is written as one of them is that one's.
+pub(crate) async fn named(
     tx: &mut Transaction<'static, Sqlite>,
     library: &Library,
     kind: &str,
     (title, year): (&str, Option<i32>),
     ids_too: bool,
 ) -> Result<Option<Uuid>, CatalogError> {
+    if let Some(work) = written_as(tx, library, kind, (title, year), ids_too).await? {
+        return Ok(Some(work));
+    }
     // Names alike sort alike, and there's an index for that.
     let sort = sort_title(title);
     let rows = sqlx::query!(
@@ -1166,6 +1137,35 @@ pub(crate) async fn named_alike(
     // Without its article, a title sorts as another does.
     let alike = crate::alike(title);
     Ok(rows.into_iter().find(|w| crate::alike(&w.title) == alike).map(|w| w.id))
+}
+
+/// The first work of `kind` in `library` with this title, A to Z in any case, and
+/// year: a show, or a movie not yet identified. Only one without ids, unless
+/// `ids_too`.
+async fn written_as(
+    tx: &mut Transaction<'static, Sqlite>,
+    library: &Library,
+    kind: &str,
+    (title, year): (&str, Option<i32>),
+    ids_too: bool,
+) -> Result<Option<Uuid>, CatalogError> {
+    // A scan asks this of each new film. The index and the order are named
+    // because some statistics have SQLite read the whole library instead.
+    Ok(sqlx::query_scalar!(
+        r#"SELECT w.id AS "w!: Uuid"
+           FROM works w INDEXED BY works_by_name CROSS JOIN library_works lw ON lw.work_id = w.id
+           WHERE lw.library_id = ?1 AND w.kind = ?2 AND w.title = ?3 COLLATE NOCASE AND w.year IS ?4
+             AND w.parent_id IS NULL AND (w.kind = 'show' OR w.origin = 'unidentified')
+             AND (?5 OR NOT EXISTS (SELECT 1 FROM work_ids i WHERE i.work_id = w.id))
+           ORDER BY w.id LIMIT 1"#,
+        library.id,
+        kind,
+        title,
+        year,
+        ids_too
+    )
+    .fetch_optional(&mut **tx)
+    .await?)
 }
 
 /// Makes `id` a work of `kind` waiting to be identified, in `language`,
@@ -1402,9 +1402,11 @@ impl Candidate {
             Some(episode) => crate::shows::names_episode(tx, library, first, row.work, guess, episode).await?,
             // Alike in another script's letters too, but not where another work
             // is written as the name is: the file was renamed to join that one.
+            None if row.written || !row.same_year => row.same_year,
             None => {
-                let alike = || crate::alike(&row.title) == crate::alike(&guess.title);
-                row.same_year && (row.written || (alike() && written_as(tx, library, guess).await?.is_none()))
+                let name = (guess.title.as_str(), guess.year);
+                crate::alike(&row.title) == crate::alike(&guess.title)
+                    && written_as(tx, library, guess.kind, name, guess.ids.is_empty()).await?.is_none()
             }
         };
         Ok(Self { id: copy, work: row.work, by_owner: row.by_owner, named, ours: 0, kept: false, left: false })

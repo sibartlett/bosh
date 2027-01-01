@@ -696,7 +696,7 @@ A copy's work is decided by the first of these that answers:
 
 | Signal | Counts |
 |---|---|
-| Title | Compared after folding case, accents, letters also written with plain ones, punctuation and articles, against the work's title, original title and aliases; an exact match counts most. Accents are the marks of Latin, Greek and Cyrillic letters, and those that writers of other scripts often leave out: in Arabic the vowel marks, the superscript alef, and the hamza and madda above or below a letter (أبو and ابو), in Hebrew the points and cantillation marks, and in Hindi and other Indic scripts the nukta (ज़ and ज). Other marks make another letter or are its vowel (Japanese ガ and カ, Hindi काला and कला), so they count. Letters also written with plain ones are those search reads so: æ as ae, œ as oe, ß as ss, ø as o, ł as l, đ as d and ı as i. Arabic's ٱ is ا, its stretching line (ـ) and the invisible joiner in Hindi words (U+200D) say nothing, and Greek's ς is σ. "ue" isn't ü, nor "oe" ö: too many words have those letters. Of titles that are otherwise the same, one spelled as the file name is, with its accents and letters such as ø, is listed first. A name without any says nothing of them, since names often leave them out |
+| Title | Compared after folding case, accents, letters also written with plain ones, punctuation and articles, against the work's title, original title and aliases; an exact match counts most (**Spellings**, below) |
 | Year | The same, or one off (release dates differ by country) |
 | Kind | A movie library's file is a movie; a show's, a series |
 | Runtime | The copy's duration within 10 % of the work's, where both are known |
@@ -704,6 +704,23 @@ A copy's work is decided by the first of these that answers:
 | Music | Track count and lengths against a release's; the artist's name |
 | Books | Author and narrator; the duration against the book's |
 
+- **Spellings** of a title that are the same:
+  - Without its accents: the marks of Latin, Greek and Cyrillic letters, and
+    those that writers of other scripts often leave out. In Arabic they are the
+    vowel marks, the superscript alef, and the hamza and madda above or below a
+    letter (أبو and ابو), in Hebrew the points and cantillation marks, and in
+    Hindi and other Indic scripts the nukta (ज़ and ज). Other marks make another
+    letter or are its vowel (Japanese ガ and カ, Hindi काला and कला), so they
+    count.
+  - With plain letters, as search reads them: æ as ae, œ as oe, ß as ss, ø as o,
+    ł as l, đ as d, ı as i and Arabic's ٱ as ا. "ue" isn't ü, nor "oe" ö: too
+    many words have those letters.
+  - Drawn otherwise: Arabic's stretching line (ـ), the invisible joiner in
+    Hindi words (U+200D), and Greek's ς for σ.
+
+  Of titles that are otherwise the same, one with the accents and letters the
+  file name has is listed first. A name without any says nothing of them, since
+  names often leave them out.
 - **Taken automatically** as Plex and Pley take matches: whenever the best
   candidate has the same title and a year at most one off, even when
   another scores as well. Fifteen points (of 90) ahead of the next, it's a
@@ -715,9 +732,9 @@ A copy's work is decided by the first of these that answers:
   order by the runtime (the copy's duration within 10 % of the
   candidate's, where both are known: the provider is asked for the tied
   candidates' runtimes, each its details alone, and for the one taken
-  whole after), with a year by the accents the name has (and letters such as ø), TMDB's vote count
-  (steadier than its popularity), its popularity, and last its own order. The probe runs as
-  its own job, so a copy matched soon after its scan often has no
+  whole after), with a year by the accents the name has (and letters such as
+  ø), TMDB's vote count (steadier than its popularity), its popularity, and
+  last its own order. The probe runs as its own job, so a copy matched soon after its scan often has no
   duration yet: a tie with a file the probe is yet to read (not tried, or
   to be tried again) waits for it, up to 30 minutes after that file's copy
   arrived (2 minutes while probing is behind in its library: a reachable
