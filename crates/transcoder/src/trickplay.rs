@@ -216,15 +216,20 @@ const IN_SOFTWARE: &str = "software";
 /// ([`WHOLE`]), which then added none. 0 where there's no such folder, or
 /// nothing whole in it. Blocking.
 fn sheets_kept(part: &Path) -> u32 {
-    let made = count_sheets(part);
-    let marker = part.join(WHOLE);
-    let before = std::fs::read_to_string(&marker).ok().and_then(|whole| whole.parse::<u32>().ok()).unwrap_or(0);
-    let whole = before.min(made).max(made.saturating_sub(1));
+    let (made, whole) = (count_sheets(part), whole_sheets(part));
     if whole == 0 {
         return 0;
     }
     let last_let_go = whole == made || std::fs::remove_file(part.join(format!("{whole}.jpg"))).is_ok();
-    if last_let_go && std::fs::write(&marker, whole.to_string()).is_ok() { whole } else { 0 }
+    if last_let_go && std::fs::write(part.join(WHOLE), whole.to_string()).is_ok() { whole } else { 0 }
+}
+
+/// How many of the sheets in `set`, numbered on from 0, are whole: all but the
+/// last, or that too where [`WHOLE`] says so. Blocking.
+fn whole_sheets(set: &Path) -> u32 {
+    let made = count_sheets(set);
+    let before = std::fs::read_to_string(set.join(WHOLE)).ok().and_then(|whole| whole.parse::<u32>().ok()).unwrap_or(0);
+    before.min(made).max(made.saturating_sub(1))
 }
 
 /// What a set's FFmpeg reads, for thumbnails `interval` ms apart.
@@ -1028,13 +1033,11 @@ fn count_sheets(dir: &Path) -> u32 {
 }
 
 /// How far (ms) into the file `key` the whole sheets of its sets in `dir`
-/// reach, however far apart their thumbnails are: each set's but the last, which
-/// may be in part. 0 with none. Blocking.
+/// reach, however far apart their thumbnails are. 0 with none. Blocking.
 fn reached_ms(dir: &Path, key: &str) -> i64 {
     let reached = |set: std::fs::DirEntry| {
         let interval: i64 = set.file_name().to_str()?.strip_prefix(key)?.split('-').nth(1)?.parse().ok()?;
-        let whole = count_sheets(&set.path()).saturating_sub(1);
-        Some(i64::from(whole * COLUMNS * ROWS).saturating_mul(interval))
+        Some(i64::from(whole_sheets(&set.path()) * COLUMNS * ROWS).saturating_mul(interval))
     };
     std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(reached).max().unwrap_or(0)
 }
@@ -2476,8 +2479,9 @@ mod tests {
         let dir = crate::testing::tempdir();
         // 720 thumbnails 10 s apart.
         let ffprobe = finds(dir.path(), 7_200);
-        // The shorter film's thumbnails are 10 s apart too, or 2 s: another set's.
-        for (at, shorter) in [4_000, 700].into_iter().enumerate() {
+        // The six whole sheets reach 6,000 s. The shorter film's thumbnails are 10 s
+        // apart too, or 2 s: another set's.
+        for (at, shorter) in [5_500, 4_000, 700].into_iter().enumerate() {
             let dir = dir.path().join(at.to_string());
             std::fs::create_dir(&dir).unwrap();
             let (trickplay, _, req) = with_tools(&dir, cut_short(&dir), ffprobe.clone(), Capabilities::default());
@@ -2485,6 +2489,11 @@ mod tests {
             makes(&dir, 0..8);
             assert!(trickplay.generate(&req).await.is_err());
             assert_eq!(left(&trickplay).len(), 7, "{shorter}");
+            // A run that adds nothing to those.
+            later().await;
+            makes(&dir, 0..0);
+            assert!(trickplay.generate(&req).await.is_err());
+            assert_eq!(left(&trickplay).len(), 6, "{shorter}");
             std::fs::write(folder(&trickplay).unwrap().join("0.jpg"), b"whole").unwrap();
 
             taken_for(&trickplay, &req, shorter);
