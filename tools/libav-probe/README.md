@@ -1,15 +1,15 @@
 # Probing through FFmpeg's libraries
 
-This experiment measures the cost of starting FFprobe and opening the same
-file repeatedly. It runs outside Bosh. Use only the generated clips.
+This experiment compares FFprobe with a worker that calls libavformat
+and libavcodec directly. It runs outside Bosh. Use only the generated clips.
 The worker assumes a local, seekable, two-stream MP4 with H.264 followed
 by AAC, a zero start time, at least 128 packets and both track ends
 visible after a seek to the last second.
 
 From the repository root on macOS or Linux, use Python 3.9 or newer, a C
-compiler and one FFmpeg installation with shared libraries, development
+compiler and one FFmpeg 9 installation with shared libraries, development
 headers, FFprobe, lavfi, libx264 and AAC. The prefix must have `bin`,
-`include` and `lib` directories. For example, with Homebrew:
+`include` and `lib` directories. With Homebrew, run
 
 ```sh
 prefix="$(brew --prefix ffmpeg-full)"
@@ -18,8 +18,9 @@ python3 tools/libav-probe/bench.py "$prefix" > /tmp/libav.json
 ```
 
 The runner compiles the worker in a temporary folder and generates all
-media there. It prints progress to stderr and writes JSON to stdout after
-the checks pass. Each trial splits the files across four lanes and times
+media there. Each command has a 120-second timeout, including the 4K encode.
+The runner prints progress to stderr and writes JSON to stdout after the
+checks pass. Each trial splits the files across four lanes and times
 each approach separately. The order rotates over three trials.
 
 - `ffprobe` runs the three commands Bosh uses for these clips. It reads
@@ -41,3 +42,5 @@ worker protocol.
 
 The smoke run takes one trial with eight small files and four reads per
 higher resolution. Both runs check one file whose audio stops early.
+
+See the [local MP4 results](../../bench-results/2026-12-31-libav-probing.md) for timings and limitations.
