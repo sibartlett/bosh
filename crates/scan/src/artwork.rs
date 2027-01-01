@@ -16,9 +16,9 @@ use metadata::Blobs;
 use metadata::picture::Format;
 use sources_api::{Entry, Source, SourceError};
 
-use crate::episodes;
 use crate::kinds::Kind;
-use crate::names::fold;
+use crate::names::{self, fold_file};
+use crate::{episodes, subtitles};
 
 /// Picture files read, in lower case.
 pub const EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp"];
@@ -82,8 +82,8 @@ const SEASON_IN_FOLDER: &[(&str, &[&str])] = &[
 ];
 
 /// A location's picture files, by their paths without their extensions as
-/// [`crate::names::fold`] makes them, the folders that hold one movie, and
-/// how names are read.
+/// [`crate::names::fold_file`] makes them, the folders that hold one movie,
+/// and how names are read.
 pub struct Listed<'a> {
     pub by_stem: &'a HashMap<String, Vec<Entry>>,
     pub one_movie: &'a HashSet<&'a str>,
@@ -94,9 +94,10 @@ pub struct Listed<'a> {
 /// The pictures a video at `path` may take, by kind, in the order they're
 /// tried: beside it, then beside its stack (`Heat-fanart.jpg` for
 /// `Heat - cd1.mkv`), then in its folder when that holds one movie, below
-/// the location's root. The first that's a picture is taken. Names are
-/// compared ignoring case, the same case first, then by extension in
-/// [`EXTENSIONS`]' order.
+/// the location's root. The first that's a picture is taken. Files' names
+/// are compared as [`crate::names::fold`] makes them, the one written the
+/// same first, then by extension in [`EXTENSIONS`]' order; folders' as
+/// they're written.
 pub fn pictures_for<'a>(listed: &Listed<'a>, path: &str) -> Vec<(&'static str, Vec<&'a Entry>)> {
     if listed.by_stem.is_empty() {
         return Vec::new();
@@ -104,33 +105,14 @@ pub fn pictures_for<'a>(listed: &Listed<'a>, path: &str) -> Vec<(&'static str, V
     if listed.kind == Kind::Shows {
         return episode_pictures(listed, path);
     }
-    let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
-    let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
-    // A stack's key is in lower case: its names have no case to keep.
-    let at = |wanted: String, exact: bool| {
-        let rank = |e: &Entry| {
-            let ext = e.path.as_str().rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase()).unwrap_or_default();
-            let same_case = exact && e.path.as_str().rsplit_once('.').is_some_and(|(stem, _)| stem == wanted);
-            (!same_case, EXTENSIONS.iter().position(|e| *e == ext), e.path.as_str().to_owned())
-        };
-        let mut found: Vec<&Entry> = listed.by_stem.get(&fold(&wanted)).into_iter().flatten().collect();
-        found.sort_by_key(|e| rank(e));
-        found
-    };
-    let in_folder = |name: &str| at(if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") }, true);
-    let stack = listed.kind.stack_key(path);
-    let stack = stack.trim_start_matches('/');
+    let (folder, _) = subtitles::split(path);
     let one_movie = !folder.is_empty() && listed.one_movie.contains(folder);
     let mut found = Vec::new();
     for (kind, suffixes) in BESIDE {
         let mut tried: Vec<&Entry> = Vec::new();
-        let names = suffixes
-            .iter()
-            .flat_map(|suffix| in_folder(&format!("{stem}{suffix}")))
-            .chain(suffixes.iter().flat_map(|suffix| at(format!("{stack}{suffix}"), false)));
         let folder_names = IN_FOLDER.iter().find(|(k, _)| k == kind).map(|(_, names)| *names).unwrap_or_default();
-        let in_one = folder_names.iter().filter(|_| one_movie).flat_map(|name| in_folder(name));
-        for entry in names.chain(in_one) {
+        let in_one = folder_names.iter().filter(|_| one_movie).flat_map(|name| named(listed, folder, name));
+        for entry in beside(listed, path, suffixes).into_iter().chain(in_one) {
             if !tried.iter().any(|t| t.path == entry.path) {
                 tried.push(entry);
             }
@@ -142,15 +124,26 @@ pub fn pictures_for<'a>(listed: &Listed<'a>, path: &str) -> Vec<(&'static str, V
     found
 }
 
-/// The entries named `wanted` (a path without its extension, in any case),
-/// the same case first, then by extension in [`EXTENSIONS`]' order.
-fn named<'a>(listed: &Listed<'a>, wanted: &str, exact: bool) -> Vec<&'a Entry> {
+/// The entries beside the video at `path` called its name and one of
+/// `suffixes`, in their order, then its stack's name where that's another.
+fn beside<'a>(listed: &Listed<'a>, path: &str, suffixes: &[&str]) -> Vec<&'a Entry> {
+    let (folder, file) = subtitles::split(path);
+    let mut names = vec![subtitles::stem(file), listed.kind.stack_stem(path)];
+    names.dedup();
+    let names = names.iter().flat_map(|name| suffixes.iter().map(move |suffix| format!("{name}{suffix}")));
+    names.flat_map(|name| named(listed, folder, &name)).collect()
+}
+
+/// The entries in `folder` called `name`, without their extensions, in any
+/// case: the same case first, then by extension in [`EXTENSIONS`]' order.
+fn named<'a>(listed: &Listed<'a>, folder: &str, name: &str) -> Vec<&'a Entry> {
+    let wanted = subtitles::join(folder, name);
     let rank = |e: &Entry| {
         let ext = e.path.as_str().rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase()).unwrap_or_default();
-        let same_case = exact && e.path.as_str().rsplit_once('.').is_some_and(|(stem, _)| stem == wanted);
-        (!same_case, EXTENSIONS.iter().position(|e| *e == ext), e.path.as_str().to_owned())
+        let unlike = names::unlike(subtitles::stem(e.path.as_str()), &wanted);
+        (unlike, EXTENSIONS.iter().position(|e| *e == ext), e.path.as_str().to_owned())
     };
-    let mut found: Vec<&Entry> = listed.by_stem.get(&fold(wanted)).into_iter().flatten().collect();
+    let mut found: Vec<&Entry> = listed.by_stem.get(&fold_file(&wanted)).into_iter().flatten().collect();
     found.sort_by_key(|e| rank(e));
     found
 }
@@ -161,12 +154,7 @@ fn named<'a>(listed: &Listed<'a>, wanted: &str, exact: bool) -> Vec<&'a Entry> {
 /// else in its season's folder (`poster.jpg`); its show's in its show's
 /// folder (`poster.jpg`, `fanart.jpg`).
 fn episode_pictures<'a>(listed: &Listed<'a>, path: &str) -> Vec<(&'static str, Vec<&'a Entry>)> {
-    let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
-    let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem);
-    let within =
-        |folder: &str, name: &str| if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") };
-    let stack = listed.kind.stack_key(path);
-    let stack = stack.trim_start_matches('/');
+    let (folder, _) = subtitles::split(path);
     let name = episodes::parse_episode(path, listed.max_year);
     let mut found: Vec<(&'static str, Vec<&'a Entry>)> = Vec::new();
     let mut add = |kind: &'static str, entries: Vec<&'a Entry>| {
@@ -181,12 +169,7 @@ fn episode_pictures<'a>(listed: &Listed<'a>, path: &str) -> Vec<(&'static str, V
         }
     };
     for (kind, suffixes) in EPISODE_BESIDE {
-        let entries = suffixes
-            .iter()
-            .flat_map(|suffix| named(listed, &within(folder, &format!("{stem}{suffix}")), true))
-            .chain(suffixes.iter().flat_map(|suffix| named(listed, &format!("{stack}{suffix}"), false)))
-            .collect();
-        add(kind, entries);
+        add(kind, beside(listed, path, suffixes));
     }
     // Pictures in the root are no show's: a flat folder of episodes has
     // no folder of its own to hold them.
@@ -205,15 +188,12 @@ fn episode_pictures<'a>(listed: &Listed<'a>, path: &str) -> Vec<(&'static str, V
         let in_show = season_names
             .iter()
             .flat_map(|season| suffixes.iter().map(move |suffix| format!("{season}{suffix}")))
-            .flat_map(|name| named(listed, &within(show, &name), true));
-        let own = folder_names
-            .iter()
-            .filter(|_| in_season_folder)
-            .flat_map(|name| named(listed, &within(folder, name), true));
+            .flat_map(|name| named(listed, show, &name));
+        let own = folder_names.iter().filter(|_| in_season_folder).flat_map(|name| named(listed, folder, name));
         add(kind, in_show.chain(own).collect());
     }
     for (kind, names) in SHOW_IN_FOLDER {
-        add(kind, names.iter().flat_map(|name| named(listed, &within(show, name), true)).collect());
+        add(kind, names.iter().flat_map(|name| named(listed, show, name)).collect());
     }
     found
 }
@@ -385,18 +365,26 @@ mod tests {
         Entry { path, kind: EntryKind::File, size: 10, modified: None, version: None, drive: None }
     }
 
-    fn taken(pictures: &[&str], one_movie: &[&str], video: &str) -> Vec<(&'static str, String)> {
+    /// Every picture `video` may take of those at `pictures`, by kind.
+    fn tried(kind: Kind, pictures: &[&str], one_movie: &[&str], video: &str) -> Vec<(&'static str, Vec<String>)> {
         let mut by_stem: HashMap<String, Vec<Entry>> = HashMap::new();
         for path in pictures {
-            let stem = fold(path.rsplit_once('.').unwrap().0);
+            let stem = fold_file(path.rsplit_once('.').unwrap().0);
             by_stem.entry(stem).or_default().push(entry(path));
         }
         let one_movie = one_movie.iter().copied().collect();
-        let listed = Listed { by_stem: &by_stem, one_movie: &one_movie, kind: Kind::Movies, max_year: 2028 };
+        let listed = Listed { by_stem: &by_stem, one_movie: &one_movie, kind, max_year: 2028 };
+        let path = |e: &Entry| e.path.as_str().to_owned();
         pictures_for(&listed, video)
             .into_iter()
-            .map(|(kind, tried)| (kind, tried.first().unwrap().path.as_str().to_owned()))
+            .map(|(kind, tried)| (kind, tried.into_iter().map(path).collect()))
             .collect()
+    }
+
+    /// The first of each kind a movie may take.
+    fn taken(pictures: &[&str], one_movie: &[&str], video: &str) -> Vec<(&'static str, String)> {
+        let tried = tried(Kind::Movies, pictures, one_movie, video);
+        tried.into_iter().map(|(kind, mut tried)| (kind, tried.remove(0))).collect()
     }
 
     /// EXIF turning a picture a quarter clockwise.
@@ -584,22 +572,39 @@ mod tests {
 
     #[test]
     fn every_picture_of_a_kind_is_tried_in_order() {
-        let mut by_stem: HashMap<String, Vec<Entry>> = HashMap::new();
-        for path in ["Heat/Heat-fanart.png", "Heat/fanart.jpg", "Heat/backdrop.jpg", "Heat/Heat-backdrop.jpg"] {
-            by_stem.entry(fold(path.rsplit_once('.').unwrap().0)).or_default().push(entry(path));
-        }
-        let one_movie = HashSet::from(["Heat"]);
-        let listed = Listed { by_stem: &by_stem, one_movie: &one_movie, kind: Kind::Movies, max_year: 2028 };
-        let found = pictures_for(&listed, "Heat/Heat.mkv");
-        let tried: Vec<&str> = found[0].1.iter().map(|e| e.path.as_str()).collect();
+        let pictures = ["Heat/Heat-fanart.png", "Heat/fanart.jpg", "Heat/backdrop.jpg", "Heat/Heat-backdrop.jpg"];
+        let found = tried(Kind::Movies, &pictures, &["Heat"], "Heat/Heat.mkv");
         assert_eq!(found[0].0, "backdrop");
-        assert_eq!(tried, ["Heat/Heat-fanart.png", "Heat/Heat-backdrop.jpg", "Heat/fanart.jpg", "Heat/backdrop.jpg"]);
+        assert_eq!(
+            found[0].1,
+            ["Heat/Heat-fanart.png", "Heat/Heat-backdrop.jpg", "Heat/fanart.jpg", "Heat/backdrop.jpg"]
+        );
     }
 
     #[test]
-    fn a_stacks_names_are_any_case() {
-        let found = taken(&["Heat/heat-poster.png", "Heat/Heat-poster.jpg"], &[], "Heat/Heat - cd1.mkv");
-        assert_eq!(found, [("poster", "Heat/Heat-poster.jpg".to_owned())], "by extension");
+    fn a_stacks_pictures_in_its_own_case_come_first() {
+        let pictures = ["Heat/HEAT-thumb.jpg", "Heat/Heat-thumb.png", "Heat/HEAT-poster.jpg", "Heat/Heat-poster.png"];
+        for (kind, its) in [(Kind::Movies, "poster"), (Kind::Shows, "thumb")] {
+            let found = tried(kind, &pictures, &[], "Heat/Heat - cd1.mkv");
+            let found = found.iter().find(|(kind, _)| *kind == its).unwrap();
+            assert_eq!(found.1, [format!("Heat/Heat-{its}.png"), format!("Heat/HEAT-{its}.jpg")]);
+        }
+        let pictures = ["F/AME\u{301}LIE-poster.jpg", "F/Ame\u{301}lie-poster.png"];
+        let found = taken(&pictures, &[], "F/Am\u{e9}lie - cd1.mkv");
+        assert_eq!(found, [("poster", pictures[1].to_owned())], "however its accents are written");
+        let found = taken(&["Heat/heat-poster.png", "Heat/HEAT-poster.jpg"], &[], "Heat/Heat - cd1.mkv");
+        assert_eq!(found, [("poster", "Heat/HEAT-poster.jpg".to_owned())], "else by extension");
+    }
+
+    #[test]
+    fn another_folders_pictures_are_none_of_its() {
+        for picture in ["Films/It/It-poster.jpg", "Films/It/poster.jpg"] {
+            assert_eq!(taken(&[picture], &["Films/IT", "Films/It"], "Films/IT/IT.mkv"), []);
+            assert_eq!(taken(&[picture], &["Films/IT", "Films/It"], "Films/It/It.mkv"), [("poster", picture.into())]);
+        }
+        let pictures = ["Lost/poster.jpg", "Lost/season01-poster.jpg", "Lost/Season 1/lost s01e01-thumb.jpg"];
+        assert_eq!(tried(Kind::Shows, &pictures, &[], "LOST/Season 1/Lost S01E01.mkv"), []);
+        assert_eq!(tried(Kind::Shows, &pictures, &[], "Lost/Season 1/Lost S01E01.mkv").len(), 3);
     }
 
     #[test]

@@ -6,4 +6,5 @@ mod failing;
 mod nfo;
 mod scan;
 mod shows;
+mod sidecar_names;
 mod watch;

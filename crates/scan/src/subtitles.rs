@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use catalog::SubtitleSidecar;
 use sources_api::Entry;
 
-use crate::names::{fold, fold_char};
+use crate::names::fold;
 
 /// Subtitle files kept, by extension in lower case, with the codec the
 /// transcoder names each by.
@@ -28,6 +28,11 @@ pub struct Listed<'a> {
 /// The folder and the name of `path`.
 pub fn split(path: &str) -> (&str, &str) {
     path.rsplit_once('/').unwrap_or(("", path))
+}
+
+/// The path of `name` in `folder`, as [`split`] takes it apart.
+pub(crate) fn join(folder: &str, name: &str) -> String {
+    if folder.is_empty() { name.to_owned() } else { format!("{folder}/{name}") }
 }
 
 /// A name without its extension.
@@ -62,8 +67,7 @@ pub fn read_name(entry: &Entry, video: &str) -> Option<SubtitleSidecar> {
     let (rest, ext) = name.rsplit_once('.')?;
     let ext = ext.to_ascii_lowercase();
     let codec = EXTENSIONS.iter().find(|(e, _)| *e == ext)?.1;
-    // What's between the video's name and the extension, as written: past
-    // the characters that are the video's name in lower case.
+    // What's between the video's name and the extension, as written.
     let middle = rest.get(past(rest, video)..).unwrap_or_default().trim_start_matches('.');
     let mut sidecar = SubtitleSidecar {
         path: entry.path.as_str().to_owned(),
@@ -121,21 +125,13 @@ pub fn read_name(entry: &Entry, video: &str) -> Option<SubtitleSidecar> {
     Some(sidecar)
 }
 
-/// How far into `name` its first characters are `prefix`, alike but for
-/// case; all of it when they're not.
-fn past(name: &str, prefix: &str) -> usize {
-    let wanted = fold(prefix);
-    let mut read = String::new();
-    for (at, c) in name.char_indices() {
-        if read == wanted {
-            return at;
-        }
-        if !wanted.starts_with(read.as_str()) {
-            break;
-        }
-        read.extend(fold_char(c));
-    }
-    name.len()
+/// Where `video` ends at the start of `name`, compared as [`fold`] does: at
+/// a dot, or the end; the end when `name` doesn't start with it. Folding a
+/// name leaves its dots, so it's the dot after as many as `video` has.
+fn past(name: &str, video: &str) -> usize {
+    let end = name.match_indices('.').nth(video.matches('.').count()).map_or(name.len(), |(at, _)| at);
+    let its = &name[..end];
+    if its == video || fold(its) == fold(video) { end } else { name.len() }
 }
 
 /// Which codes in capitals are taken as written as codes are.
@@ -393,6 +389,8 @@ mod tests {
         assert_eq!((greek.language.as_deref(), greek.forced, greek.title), (Some("en"), true, None));
         let small = read_name(&entry("Heat/Οδυσσεας.en.srt"), "ΟΔΥΣΣΕΑΣ").unwrap();
         assert_eq!((small.language.as_deref(), small.title), (Some("en"), None));
+        let mac = read_name(&entry("Heat/AME\u{301}LIE 2.0.en.Cut.srt"), "Am\u{e9}lie 2.0").unwrap();
+        assert_eq!((mac.language.as_deref(), mac.title.as_deref()), (Some("en"), Some("Cut")));
         let numbered = named("Heat (1995).2.en.srt");
         assert_eq!((numbered.language.as_deref(), numbered.title.as_deref()), (Some("en"), Some("2")));
         let other_case = read_name(&entry("Heat/heat (1995).en.srt"), "Heat (1995)").unwrap();

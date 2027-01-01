@@ -1667,7 +1667,9 @@ pub(crate) async fn none_left(
 
 /// An edition as compared: lower case, without spaces or punctuation, an
 /// accent and its letter as one character (as a Mac writes "é" as two in
-/// its names); '' for none (catalog.md#grouping-files-into-copies).
+/// its names); '' for none (catalog.md#grouping-files-into-copies). Greek's
+/// `ς` stays apart from `σ`: progress is kept by these keys, and a person's
+/// places under two keys that became one would lose one of them.
 pub fn edition_key(edition: Option<&str>) -> String {
     edition.unwrap_or_default().nfc().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
 }
@@ -1697,6 +1699,7 @@ mod tests {
         // As a Mac names it, "e" and its accent apart, and as one.
         assert_eq!(edition_key(Some("Cafe\u{301} Cut")), edition_key(Some("Caf\u{e9} cut")));
         assert_eq!(edition_key(Some("Cafe\u{301} Cut")), "caf\u{e9}cut");
+        assert_ne!(edition_key(Some("Τελικός")), edition_key(Some("ΤΕΛΙΚΌΣ")), "as the keys stored are");
     }
 
     #[test]

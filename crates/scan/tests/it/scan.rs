@@ -1976,7 +1976,7 @@ async fn an_owners_work_keeps_what_its_nfo_gave_when_the_nfo_turns_to_another() 
 }
 
 /// A PNG's first bytes, as far as its size: enough to be taken for one.
-fn png(width: u32, height: u32) -> Vec<u8> {
+pub(crate) fn png(width: u32, height: u32) -> Vec<u8> {
     let mut bytes = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
     bytes.extend_from_slice(&width.to_be_bytes());
     bytes.extend_from_slice(&height.to_be_bytes());
@@ -1986,7 +1986,7 @@ fn png(width: u32, height: u32) -> Vec<u8> {
 
 impl Setup {
     /// Writes `bytes` at `path`, made at `OLD`.
-    fn picture(&self, path: &str, bytes: &[u8]) {
+    pub(crate) fn picture(&self, path: &str, bytes: &[u8]) {
         self.picture_at(path, bytes, OLD);
     }
 

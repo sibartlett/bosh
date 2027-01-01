@@ -20,8 +20,8 @@
 use std::sync::LazyLock;
 
 use regex::Regex;
-use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
+use unicode_normalization::{IsNormalized, UnicodeNormalization, is_nfc_quick};
 
 /// What a movie file's path says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -321,9 +321,9 @@ fn prefix_end(text: &str, name: &str) -> Option<usize> {
     None
 }
 
-/// Lower-case letters and digits, words apart by one space: `"The.Office
-/// (US)!"` → `"the office us"`. Apostrophes go, so "Gray's" is "grays";
-/// a combining mark stays with the letter before it (`"m\u{301}"`).
+/// Lower-case letters ([`fold_char`]) and digits, words apart by one space:
+/// `"The.Office (US)!"` → `"the office us"`. Apostrophes go, so "Gray's" is
+/// "grays"; a combining mark stays with the letter before it (`"m\u{301}"`).
 pub fn normalize_key(value: &str) -> String {
     let mut key = Key { out: String::with_capacity(value.len()), pending_space: false };
     value.chars().for_each(|c| key.push(c));
@@ -344,7 +344,7 @@ impl Key {
                 self.out.push(' ');
             }
             self.pending_space = false;
-            self.out.extend(ch.to_lowercase());
+            self.out.extend(fold_char(ch));
         } else if is_combining_mark(ch) {
             // Part of the letter it follows, which no other letter is: a
             // word's end only where it follows none.
@@ -491,24 +491,75 @@ pub fn extra_of(path: &str) -> Option<ExtraKind> {
         .or_else(|| ExtraKind::from_stem(file_stem(file)))
 }
 
-/// `name` in lower case, as the names of files that go together are
-/// matched. Greek's sigma is `σ` wherever it comes: `to_lowercase` makes a
-/// capital one `ς` at a word's end, which it no longer is with `.nfo` after.
-pub(crate) fn fold(name: &str) -> String {
-    let lower = name.to_lowercase();
-    if lower.contains('ς') { lower.replace('ς', "σ") } else { lower }
+/// `name` as the names of files that go together are matched
+/// (scanning.md#paths): in lower case ([`fold_case`]), an accent and its
+/// letter as one character (NFC), as a Mac may write them as two. Lowered
+/// first: some letters are one character with their accent only in lower
+/// case (`ǰ`).
+pub fn fold(name: &str) -> String {
+    let lower = fold_case(name);
+    if lower.is_ascii() {
+        return lower;
+    }
+    // Most names are written so already, and looking is quicker.
+    if is_nfc_quick(lower.chars()) == IsNormalized::Yes { lower } else { lower.nfc().collect() }
 }
 
-/// A character of a name, as [`fold`] makes it.
-pub(crate) fn fold_char(c: char) -> impl Iterator<Item = char> {
+/// `name` in lower case ([`fold_char`]), its accents as they're written.
+pub(crate) fn fold_case(name: &str) -> String {
+    if name.is_ascii() {
+        return name.to_ascii_lowercase();
+    }
+    let mut lower = String::with_capacity(name.len());
+    lower.extend(name.chars().flat_map(fold_char));
+    lower
+}
+
+/// A character in lower case. Greek's sigma is `σ` wherever it comes: in
+/// small letters it's written `ς` at a word's end, which a name's end no
+/// longer is with `.nfo` after it, and capitals have one for both.
+fn fold_char(c: char) -> impl Iterator<Item = char> {
     c.to_lowercase().map(|c| if c == 'ς' { 'σ' } else { c })
 }
 
+/// `path` with its last name folded ([`fold`]) and its folders as they're
+/// written, as the files beside a video are found by: a folder named alike
+/// in another case is another.
+pub(crate) fn fold_file(path: &str) -> String {
+    match path.rsplit_once('/') {
+        // Written in place: a scan does this for each name it looks for.
+        Some((folder, name)) if name.is_ascii() => {
+            let mut path = path.to_owned();
+            if let Some(name) = path.get_mut(folder.len()..) {
+                name.make_ascii_lowercase();
+            }
+            path
+        }
+        Some((folder, name)) => format!("{folder}/{}", fold(name)),
+        None => fold(path),
+    }
+}
+
+/// How unlike `wanted` a name that folds the same is written, the least
+/// first: as it is, but for how its accents are, or in another case.
+pub(crate) fn unlike(name: &str, wanted: &str) -> u8 {
+    if name == wanted {
+        0
+    } else if name.nfc().eq(wanted.nfc()) {
+        1
+    } else {
+        2
+    }
+}
+
 /// The key two files of one stack share: their folder and name without the
-/// part number (`Heat (1995)/Heat (1995) - cd1.avi` and `… - cd2.avi`).
+/// part number (`Heat (1995)/Heat (1995) - cd1.avi` and `… - cd2.avi`), but
+/// for case. Accents written in two ways make two keys, unlike for sidecars:
+/// with one, a stray disc written the other way would take a disc from a
+/// stack that's whole without it.
 pub fn stack_key(path: &str) -> String {
     let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
-    format!("{folder}/{}", fold(stack_stem(path)))
+    format!("{folder}/{}", fold_case(stack_stem(path)))
 }
 
 /// The name of the file at `path` without its extension and part number, in
@@ -906,13 +957,43 @@ pub(crate) mod tests {
         assert_ne!(stack_key("Heat (1995)/Heat (1995) - cd1.avi"), stack_key("Other/Heat (1995) - cd2.avi"));
         assert_ne!(stack_key("Heat (1995)/Heat (1995).mkv"), stack_key("Heat (1995)/Heat (1995) 4K.mkv"));
         assert_eq!(stack_key("Films/Τελος.Extended - cd1.avi"), stack_key("Films/ΤΕΛΟΣ.EXTENDED - cd2.avi"));
+        assert_ne!(stack_key("Films/Am\u{e9}lie - cd1.avi"), stack_key("Films/Ame\u{301}lie - cd2.avi"));
     }
 
     #[test]
-    fn a_name_folds_as_its_characters_do() {
-        for name in ["Heat (1995).NFO", "ΟΔΥΣΣΕΥΣ", "ΟΔΥΣΣΕΥΣ.nfo", "Οδυσσευς-poster", "ΣΣ Σ.Σ", "İstanbul ÉCOLE ẞ"]
+    fn names_alike_fold_the_same() {
+        for (one, other) in [
+            ("Heat (1995).NFO", "heat (1995).nfo"),
+            ("ΟΔΥΣΣΕΥΣ.nfo", "Οδυσσευς.nfo"),
+            ("Am\u{e9}lie.nfo", "AME\u{301}LIE.nfo"),
+            ("J\u{30c}", "\u{1f0}"),
+        ] {
+            assert_eq!(fold(one), fold(other));
+        }
+        assert_ne!(fold("Amelie"), fold("Am\u{e9}lie"), "an accent counts");
+        assert_eq!(fold_file("Films/ΤΕΛΟΣ/ΤΕΛΟΣ.NFO"), "Films/ΤΕΛΟΣ/τελοσ.nfo");
+        assert_eq!(fold_file("IT.nfo"), "it.nfo");
+    }
+
+    /// Whichever way a letter is written, with its marks or apart from
+    /// them, and folded once or twice.
+    #[test]
+    fn every_letter_folds_the_same_as_its_parts() {
+        for c in (0..=u32::from(char::MAX)).filter_map(char::from_u32) {
+            let folded = fold(&c.to_string());
+            assert_eq!(folded, fold(&std::iter::once(c).nfd().collect::<String>()), "{c:?}");
+            assert_eq!(folded, fold(&folded), "{c:?}");
+        }
+    }
+
+    /// Greek's sigma is written `ς` at a word's end in small letters, and
+    /// `Σ` in capitals wherever it comes.
+    #[test]
+    fn an_edition_is_read_after_a_greek_folder_in_another_case() {
+        for (folder, file) in [("Οδυσσευς", "ΟΔΥΣΣΕΥΣ"), ("ΟΔΥΣΣΕΥΣ", "Οδυσσευς"), ("Οδυσσευς", "Οδυσσευς")]
         {
-            assert_eq!(fold(name), name.chars().flat_map(fold_char).collect::<String>(), "{name}");
+            let name = movie(&format!("{folder}/{file} Uncut.mkv"));
+            assert_eq!((name.title.as_str(), name.edition.as_deref()), (folder, Some("Uncut")), "{file}");
         }
     }
 }

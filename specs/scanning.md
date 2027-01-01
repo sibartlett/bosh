@@ -396,11 +396,21 @@ changes from the cursor ([sources.md](sources.md#finding-changes)).
   for a file's identity in its location; the fingerprint
   ([Reading a file](#reading-a-file)) recognizes a file moved or renamed.
 - **Matched loosely** where names are meant to agree: sidecars to their
-  file, NFOs to their folder, ignore patterns, and Plex's paths when
-  moving in ([moving-in.md](moving-in.md#finding-plexs-folders)) compare
-  after Unicode NFC normalization and case folding, since macOS and some
+  file, ignore patterns, and Plex's paths when moving in
+  ([moving-in.md](moving-in.md#finding-plexs-folders)) compare after
+  Unicode NFC normalization and case folding, since macOS and some
   SMB shares store accented names decomposed, and Windows and macOS
-  ignore case. `Movie.en.srt` belongs to `movie.mkv`.
+  ignore case. `Movie.en.srt` belongs to `movie.mkv`. Greek's `ς` and `σ`
+  are one letter, as they are in capitals. Discs are grouped by their names
+  as written but for case: a film's discs whose accents are written in two
+  ways are two stacks, each of which finds its NFO and pictures.
+- **Folders as they're written**: a sidecar is looked for in the video's
+  own folder (or its season's or show's), never in one named alike in
+  another case, which on a disk that tells case apart is another folder:
+  `Films/IT/IT.mkv` takes nothing from `Films/It/`. Of NFOs or pictures
+  there whose names are alike, one written as the video is comes first, then
+  one that differs only in how its accents are written; those named after no
+  video (`movie.nfo`, `poster.jpg`) are looked for in lower case.
 - **Never trusted**: a path from outside (an NFO's, a `.strm`'s, a
   provider's) never leaves the location it was found in.
 

@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use scan::names::fold;
 use unicode_normalization::UnicodeNormalization;
 
 /// Files of a Plex folder checked at most.
@@ -28,12 +29,6 @@ const LISTED_KEPT_AT_MOST: usize = 200_000;
 const LISTED_AT_MOST: usize = 2_000;
 /// Folders mounted into the server's container looked under at most.
 const MOUNTS_AT_MOST: usize = 64;
-
-/// `name` as names compare: Unicode NFC, then in lower case a character
-/// at a time.
-pub fn fold(name: &str) -> String {
-    name.nfc().flat_map(char::to_lowercase).collect()
-}
 
 /// Whether `path` is `root` or under it, names compared as [`fold`]
 /// does: a root kept in one spelling holds a path found in another.
@@ -728,6 +723,8 @@ mod tests {
         let names = vec!["MEDIA".to_owned(), "AM\u{c9}LIE".to_owned()];
         let resolved = resolve(dir.path(), &names, &mut Listed::default()).await;
         assert_eq!(resolved.as_deref(), Some(movies.as_path()), "a derived folder's names as the disk spells them");
+        let greek = (Path::new("/media/ΤΑΙΝΙΕΣ/Heat.mkv"), Path::new("/media/Ταινιες"));
+        assert!(within(greek.0, greek.1), "a final sigma as any other");
         assert_eq!(derived("/DATA/media/tv", &[("/data/Media/movies".into(), "/srv/media/movies".into())]).len(), 1);
     }
 

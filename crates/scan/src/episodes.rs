@@ -23,7 +23,7 @@ use regex::Regex;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::names::{
-    JUNK, PART_SUFFIX, clean_title, cut_at_junk, extract_ids, file_stem, fold, names, re, spaces, strip_brackets,
+    JUNK, PART_SUFFIX, clean_title, cut_at_junk, extract_ids, file_stem, fold_case, names, re, spaces, strip_brackets,
     title_and_year,
 };
 
@@ -201,7 +201,7 @@ pub fn parse_episode(path: &str, max_year: i32) -> EpisodeName {
 /// name's year: two episodes named alike have two numbers.
 pub fn stack_key(path: &str) -> String {
     let folder = path.rsplit_once('/').map_or("", |(folder, _)| folder);
-    format!("{folder}/{}", fold(stack_stem(path)))
+    format!("{folder}/{}", fold_case(stack_stem(path)))
 }
 
 /// The name of the file at `path` without its extension and part number, in

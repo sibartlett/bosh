@@ -1449,9 +1449,9 @@ impl MovingIn {
             return Ok(Some(found));
         }
         // Plex's spelling, where the disk's differs in case or form.
-        let folded = folders::fold(&path);
+        let folded = scan::names::fold(&path);
         let same = catalog.works_of_size(*location, size).await.map_err(failed)?;
-        Ok(same.into_iter().find(|(here, _)| folders::fold(here) == folded).map(|(_, found)| found))
+        Ok(same.into_iter().find(|(here, _)| scan::names::fold(here) == folded).map(|(_, found)| found))
     }
 
     /// Brings what's read of each person to the titles found so far, but
