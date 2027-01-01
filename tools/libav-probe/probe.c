@@ -54,6 +54,11 @@ static int64_t ms(int64_t ticks, AVRational time_base) {
 
 enum { MAX_STREAMS = 4 };
 
+static const char *name(const char *value) {
+    require(value != NULL, "Missing pixel format or color information");
+    return value;
+}
+
 static void streams(const AVFormatContext *input) {
     printf("{\"streams\":[");
     for (unsigned i = 0; i < input->nb_streams; ++i) {
@@ -65,9 +70,9 @@ static void streams(const AVFormatContext *input) {
         printf("%s[\"%s\",\"%s\",%d,%d", i ? "," : "", avcodec_get_name(p->codec_id), lang,
                !!(stream->disposition & AV_DISPOSITION_DEFAULT), !!(stream->disposition & AV_DISPOSITION_FORCED));
         if (p->codec_type == AVMEDIA_TYPE_VIDEO) {
-            printf(",%d,%d,\"%s\",\"%s\",\"%s\",\"%s\"", p->width, p->height, av_get_pix_fmt_name(p->format),
-                   av_color_primaries_name(p->color_primaries), av_color_transfer_name(p->color_trc),
-                   av_color_space_name(p->color_space));
+            printf(",%d,%d,\"%s\",\"%s\",\"%s\",\"%s\"", p->width, p->height, name(av_get_pix_fmt_name(p->format)),
+                   name(av_color_primaries_name(p->color_primaries)), name(av_color_transfer_name(p->color_trc)),
+                   name(av_color_space_name(p->color_space)));
         } else if (p->codec_type == AVMEDIA_TYPE_AUDIO) {
             printf(",%d,%d", p->ch_layout.nb_channels, p->sample_rate);
         }
@@ -95,7 +100,7 @@ static void probe(const char *file) {
     const AVCodecParameters *v = input->streams[0]->codecpar;
     require(v->codec_id == AV_CODEC_ID_H264 || v->codec_id == AV_CODEC_ID_HEVC, "Expected H.264 or HEVC");
     const AVCodec *codec = avcodec_find_decoder(v->codec_id);
-    require(codec != NULL, "Missing H.264 decoder");
+    require(codec != NULL, "Missing video decoder");
     AVCodecContext *decoder = avcodec_alloc_context3(codec);
     AVPacket *pkt = av_packet_alloc();
     AVFrame *frame = av_frame_alloc();
@@ -156,7 +161,7 @@ static void probe(const char *file) {
     for (unsigned i = 0; i < input->nb_streams; ++i) {
         if (input->streams[i]->codecpar->codec_type == AVMEDIA_TYPE_SUBTITLE)
             continue;
-        require(ends[i], "Missing track end");
+        require(ends[i] > 0, "Missing track end");
         printf("%s%" PRId64, i ? "," : "", ends[i]);
     }
     puts("]}");

@@ -24,13 +24,7 @@ MODES = ["ffprobe", "per_file", "reused"]
 
 
 def run(*args):
-    try:
-        return subprocess.check_output(args, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=120)
-    except subprocess.CalledProcessError as error:
-        if error.returncode == 1 and str(args[-1]).endswith("/broken.mkv") and "-show_streams" in args:
-            return b"null"
-        sys.stderr.buffer.write(error.stderr)
-        raise
+    return subprocess.check_output(args, stdin=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=120)
 
 
 def stream_fields(stream):
@@ -57,10 +51,13 @@ def reference(ffprobe, file):
         return run(ffprobe, "-hide_banner", "-v", "error", *args, "-format_whitelist", FORMATS, file)
 
     packets = ["-show_entries", "packet=stream_index,pts,dts", "-read_intervals", "%+#128"]
-    head = json.loads(read("-print_format", "json", "-show_format", "-show_streams", "-show_chapters",
-                           *(packets if file.endswith(".mp4") else [])))
-    if head is None:
-        return None
+    try:
+        head = json.loads(read("-print_format", "json", "-show_format", "-show_streams", "-show_chapters",
+                               *(packets if file.endswith(".mp4") else [])))
+    except subprocess.CalledProcessError as error:
+        if error.returncode == 1 and file.endswith("/broken.mkv") and b"Invalid data" in error.stderr:
+            return None
+        raise
     streams = head["streams"]
     duration = round(float(head["format"]["duration"]) * 1000)
     frames = json.loads(read("-select_streams", "0", "-read_intervals", "%+#12",
@@ -138,32 +135,35 @@ def format_fixtures(ffmpeg, folder, smoke):
     data = mkv.read_bytes()
     broken.write_bytes(data[:32])
     truncated.write_bytes(data[:len(data) * 2 // 3])
-    for path in (mp4, mkv, hevc, hdr, subtitles, dual, combined, broken, truncated):
-        yield path.name, [path] * (8 if smoke else 16)
+    # A good file follows each damaged one in the mixed batch.
+    order = (mp4, broken, combined, truncated, mkv, subtitles, dual, hdr, hevc)
+    return [(path.name, [path] * (8 if smoke else 16)) for path in order]
+
+
+def run_batch(worker, files):
+    return [json.loads(line) for line in run(worker, *files).splitlines()]
 
 
 def check_formats(worker, ffprobe, paths):
     # One worker must get the next file right after each kind of damage.
     files = ["file:" + str(path) for path in paths]
     expected = [reference(ffprobe, file) for file in files]
-    found = [json.loads(line) for line in run(worker, *files).splitlines()]
+    found = run_batch(worker, files)
     if found != expected:
         raise ValueError("Worker disagrees with FFprobe in the mixed batch")
     observed = {}
     for path, result in zip(paths, expected):
-        observed[path.name] = None if result is None else {
-            "streams": result["streams"], "duration_ms": result["duration"], "ends_ms": result["ends"],
-            "mastering_nits": result["frames"][0][2], "max_cll": result["frames"][0][3],
-        }
         if path.name == "broken.mkv":
             if result is not None:
                 raise ValueError("Expected an unreadable header")
+            observed[path.name] = None
             continue
         video, *tracks = result["streams"]
         hevc = path.stem in ("hevc", "hdr", "combined")
         hdr = path.stem in ("hdr", "combined")
         dual = path.stem in ("dual", "combined")
-        if video[0] != ("hevc" if hevc else "h264") or video[4:7] != [1920, 1080, "yuv420p10le" if hevc else "yuv420p"]:
+        pixels = "yuv420p10le" if hevc else "yuv420p"
+        if video[0] != ("hevc" if hevc else "h264") or video[4:7] != [1920, 1080, pixels]:
             raise ValueError(f"Unexpected video in {path.name}")
         if len(result["frames"]) != 12 or any(f[2:] != ([1000, 800] if hdr else [0, 0]) for f in result["frames"]):
             raise ValueError(f"Unexpected decoded frames in {path.name}")
@@ -180,6 +180,10 @@ def check_formats(worker, ffprobe, paths):
                 raise ValueError("Expected a shortened tail and intact duration")
         elif not all(5900 < end < 6100 for end in result["ends"]):
             raise ValueError(f"Unexpected track end in {path.name}")
+        observed[path.name] = {
+            "streams": result["streams"], "duration_ms": result["duration"], "ends_ms": result["ends"],
+            "mastering_nits": result["frames"][0][2], "max_cll": result["frames"][0][3],
+        }
     return observed
 
 
@@ -204,7 +208,7 @@ def measure(pool, worker, ffprobe, paths, smoke):
             return [reference(ffprobe, file) for file in batch]
         if mode == "per_file":
             return [json.loads(run(worker, file)) for file in batch]
-        return [json.loads(line) for line in run(worker, *batch).splitlines()]
+        return run_batch(worker, batch)
 
     samples = {key: [] for key in MODES}
     for trial in range(1 if smoke else 3):
@@ -242,11 +246,13 @@ def main():
             print(name, file=sys.stderr)
             cases[name] = measure(pool, worker, ffprobe, paths, args.smoke)
         if args.formats:
-            order = ["control.mp4", "broken.mkv", "combined.mkv", "truncated.mkv", "control.mkv",
-                     "subtitles.mkv", "dual.mkv", "hdr.mkv", "hevc.mkv"]
-            report["mixed_batch"] = check_formats(worker, ffprobe, [folder / name for name in order])
+            report["mixed_batch"] = check_formats(worker, ffprobe, [folder / name for name in cases])
     print(json.dumps(report, indent=2))
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except subprocess.CalledProcessError as error:
+        sys.stderr.buffer.write(error.stderr)
+        raise
