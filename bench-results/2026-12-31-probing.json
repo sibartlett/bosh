@@ -1,0 +1,60 @@
+{
+  "revision": "b987d341f3bdb48acb2e91810174726c0f4fbedc",
+  "system": "Darwin",
+  "arch": "arm64",
+  "workload": "scan-probe-v1-10-88739",
+  "cases": {
+    "first-50000": {
+      "first_50_ms": [
+        5652
+      ],
+      "movies_ms": [
+        66606
+      ],
+      "shows_ms": [
+        143864
+      ],
+      "wall_ms": [
+        143864
+      ],
+      "files_per_s": [
+        348
+      ],
+      "cpu_ms": [
+        162500
+      ],
+      "peak_MiB": [
+        222
+      ],
+      "db_MiB": [
+        109.8
+      ]
+    },
+    "probe-50000": {
+      "first_ms": [
+        260
+      ],
+      "half_ms": [
+        1596188
+      ],
+      "wall_ms": [
+        3214330
+      ],
+      "files_per_s": [
+        16
+      ],
+      "server_cpu_ms": [
+        84160
+      ],
+      "server_peak_MiB": [
+        289
+      ],
+      "initial_db_MiB": [
+        109.8
+      ],
+      "db_MiB": [
+        171.1
+      ]
+    }
+  }
+}
