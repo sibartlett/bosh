@@ -1005,6 +1005,8 @@ test.each([
 });
 
 test("an offline folder says what that means, is checked again, and its files can be forgotten", async () => {
+  // A date in another year is written with it.
+  vi.setSystemTime("2026-12-01T12:00:00Z");
   const stream = events();
   let gone = false;
   const sent = signedIn({
