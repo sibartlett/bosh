@@ -719,7 +719,8 @@ A copy's work is decided by the first of these that answers:
     Hindi words (U+200D), and Greek's ς for σ.
 
   Of titles that are otherwise the same, one with the accents and letters the
-  file name has is listed first. A name without any says nothing of them, since
+  file name has is listed first, whatever its case: the I in "IŞIK" may be ı's
+  capital or i's. A name without any says nothing of them, since
   names often leave them out.
 - **Taken automatically** as Plex and Pley take matches: whenever the best
   candidate has the same title and a year at most one off, even when

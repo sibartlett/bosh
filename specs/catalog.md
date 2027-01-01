@@ -315,9 +315,10 @@ people already use for Plex and Jellyfin:
   (`CD1`, `part2`, `disc 1`) or extras (in an extras folder, or named
   `-trailer`, `-featurette`…), as Pley reads them. Case doesn't count, in any
   script: "KADIN" is "Kadın" as well as "Kadin", so a film named in capitals
-  takes both, though those two, in small letters, are two films. "GROSSE" isn't "Große", whose capitals are written with
-  another letter. Where a library has two works whose names differ only by case,
-  from before this, they stay two: a file joins the one written as it is.
+  takes both, though those two, in small letters, are two films. "GROSSE" isn't
+  "Große", whose capitals are written with another letter. Where a library has
+  two works whose names differ only by case, from before this, they stay two: a
+  file joins the one written as it is.
 - **The edition** comes from, in order: the owner's label; an NFO's
   `<edition>`; Plex's `{edition-Director's Cut}`; Jellyfin's
   `Heat (1995) - Director's Cut.mkv` (the words after ` - ` when they

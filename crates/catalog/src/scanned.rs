@@ -1403,11 +1403,14 @@ impl Candidate {
             Some(episode) => crate::shows::names_episode(tx, library, first, row.work, guess, episode).await?,
             // In any script's capitals too, but not where another work
             // is written as the name is: the file was renamed to join that one.
+            // SQLite takes I for i's capital alone, so that says nothing of a
+            // work with an ı, which it may be too.
             None if row.written || !row.same_year => row.same_year,
             None => {
                 let name = (guess.title.as_str(), guess.year);
                 crate::same_but_case(&row.title, &guess.title)
-                    && written_as(tx, library, guess.kind, name, guess.ids.is_empty()).await?.is_none()
+                    && (row.title.contains('ı')
+                        || written_as(tx, library, guess.kind, name, guess.ids.is_empty()).await?.is_none())
             }
         };
         Ok(Self { id: copy, work: row.work, by_owner: row.by_owner, named, ours: 0, kept: false, left: false })

@@ -82,6 +82,24 @@ async fn films_with_another_small_letter_are_two() {
     assert_eq!(s.works().await.len(), 2);
 }
 
+/// A file named in capitals, where I is either's, stays with the film it was of
+/// when another comes that it might be.
+#[tokio::test]
+async fn a_file_in_capitals_stays_with_its_film() {
+    let s = setup().await;
+    let (film, uncut, renamed) = ("Sınır (2001).mkv", "SINIR (2001) - Uncut.mkv", "SINIR (2001) - Uncut 1080p.mkv");
+    for (name, size) in [(film, 300_000), (uncut, 200_000), ("Sinir (2001).mkv", 100_000)] {
+        s.file(name, size);
+        s.scan().await;
+    }
+    s.play(uncut, 120_000).await;
+    assert_eq!(s.works().await.len(), 2);
+    s.rename(uncut, renamed);
+    s.scan().await;
+    assert_eq!(s.copy_of(renamed).await.1, s.copy_of(film).await.1);
+    assert_eq!(s.place(renamed).await, Some(120_000));
+}
+
 /// Renamed between capitals and small letters, a film stays the work it was,
 /// matched or not, and people keep their places in it.
 #[tokio::test]
