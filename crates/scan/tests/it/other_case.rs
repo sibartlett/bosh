@@ -71,6 +71,17 @@ async fn a_film_and_its_edition_in_another_case_are_one() {
     }
 }
 
+/// Turkish's ı and i are two letters: "border" and "nerve" are two films.
+#[tokio::test]
+async fn films_with_another_small_letter_are_two() {
+    let s = setup().await;
+    for (name, size) in [("Sınır (2001).mkv", 300_000), ("Sinir (2001).mkv", 200_000)] {
+        s.file(name, size);
+    }
+    s.scan().await;
+    assert_eq!(s.works().await.len(), 2);
+}
+
 /// Renamed between capitals and small letters, a film stays the work it was,
 /// matched or not, and people keep their places in it.
 #[tokio::test]

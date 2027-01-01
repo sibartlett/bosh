@@ -73,7 +73,7 @@ mod watched;
 
 pub use access::{AGE_EXEMPT, Access, FILE_SQL, RULES_SQL, Rule, WorkAccess};
 pub use activity::ActivityWork;
-pub use alike::{alike, found_by, nearest_key};
+pub use alike::{alike, found_by, nearest_key, same_but_case};
 pub use artwork::{
     ArtworkOwner, BlobMissing, FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FIRST, FETCH_AGAIN_FOR_GOOD, FETCH_ERROR_AT_MOST,
     Later, Picture, SHOWN_FIRST, ToFetch, Toneless, fetch_again_after,

@@ -1104,9 +1104,10 @@ impl Catalog {
 }
 
 /// The work of `kind` in `library` with this title and year, whatever its case:
-/// the one written so ([`written_as`]), else the first named alike
-/// ([`crate::alike`]), as SQLite ignores case only from A to Z. Two a library has
-/// already stay two: what is written as one of them is that one's.
+/// the one written so ([`written_as`]), else the first that differs only in
+/// capitals of any script ([`crate::same_but_case`]), as SQLite ignores case only
+/// from A to Z. Two a library has already stay two: what is written as one of
+/// them is that one's.
 pub(crate) async fn named(
     tx: &mut Transaction<'static, Sqlite>,
     library: &Library,
@@ -1117,7 +1118,8 @@ pub(crate) async fn named(
     if let Some(work) = written_as(tx, library, kind, (title, year), ids_too).await? {
         return Ok(Some(work));
     }
-    // Names alike sort alike, and there's an index for that.
+    // Names alike sort alike, and there's an index for that. One the owner
+    // sorts otherwise isn't found.
     let sort = sort_title(title);
     let rows = sqlx::query!(
         r#"SELECT w.id AS "id!: Uuid", w.title
@@ -1135,8 +1137,7 @@ pub(crate) async fn named(
     .fetch_all(&mut **tx)
     .await?;
     // Without its article, a title sorts as another does.
-    let alike = crate::alike(title);
-    Ok(rows.into_iter().find(|w| crate::alike(&w.title) == alike).map(|w| w.id))
+    Ok(rows.into_iter().find(|w| crate::same_but_case(&w.title, title)).map(|w| w.id))
 }
 
 /// The first work of `kind` in `library` with this title, A to Z in any case, and
@@ -1400,12 +1401,12 @@ impl Candidate {
         // show's.
         let named = match &guess.episode {
             Some(episode) => crate::shows::names_episode(tx, library, first, row.work, guess, episode).await?,
-            // Alike in another script's letters too, but not where another work
+            // In any script's capitals too, but not where another work
             // is written as the name is: the file was renamed to join that one.
             None if row.written || !row.same_year => row.same_year,
             None => {
                 let name = (guess.title.as_str(), guess.year);
-                crate::alike(&row.title) == crate::alike(&guess.title)
+                crate::same_but_case(&row.title, &guess.title)
                     && written_as(tx, library, guess.kind, name, guess.ids.is_empty()).await?.is_none()
             }
         };
