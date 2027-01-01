@@ -774,7 +774,7 @@ async fn a_file_finished_in_place_is_read_again() {
 }
 
 impl Setup {
-    fn rename(&self, from: &str, to: &str) {
+    pub(crate) fn rename(&self, from: &str, to: &str) {
         let to = self.media.path().join(to);
         std::fs::create_dir_all(to.parent().unwrap()).unwrap();
         std::fs::rename(self.media.path().join(from), to).unwrap();

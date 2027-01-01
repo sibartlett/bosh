@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\", w.title\n           FROM works w INDEXED BY works_by_title CROSS JOIN library_works lw ON lw.work_id = w.id\n           WHERE lw.library_id = ?1 AND w.kind = ?2 AND w.sort_title = ?3 AND w.year IS ?4\n             AND w.parent_id IS NULL AND (w.kind = 'show' OR w.origin = 'unidentified')\n             AND (?5 OR NOT EXISTS (SELECT 1 FROM work_ids i WHERE i.work_id = w.id))\n           ORDER BY w.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "title"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "44c930870d380b43c148091bf48982c974fd06b4998894fe70c5a001fbdbff5a"
+}

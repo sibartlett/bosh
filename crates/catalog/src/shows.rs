@@ -177,8 +177,8 @@ pub(crate) async fn find_show(
     }
     if guess.ids.is_empty() {
         let title = show_title(tx, library, guess).await?;
-        // The index and the order are named as in `Catalog::work_for`.
-        return Ok(sqlx::query_scalar!(
+        // The index and the order are named as a movie's are.
+        let written = sqlx::query_scalar!(
             r#"SELECT w.id AS "w!: Uuid"
                FROM works w INDEXED BY works_by_name CROSS JOIN library_works lw ON lw.work_id = w.id
                WHERE lw.library_id = ?1 AND w.kind = 'show' AND w.parent_id IS NULL AND w.title = ?2 COLLATE NOCASE
@@ -190,7 +190,11 @@ pub(crate) async fn find_show(
             guess.year
         )
         .fetch_optional(&mut **tx)
-        .await?);
+        .await?;
+        return match written {
+            Some(show) => Ok(Some(show)),
+            None => crate::scanned::named_alike(tx, library, "show", (&title, guess.year), false).await,
+        };
     }
     Ok(None)
 }

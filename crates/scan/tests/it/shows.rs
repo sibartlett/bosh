@@ -301,6 +301,18 @@ async fn ids_in_a_show_folders_name_are_its_own_in_either_form() {
     assert_eq!(s.episodes().await[0], "Breaking Bad (2008) | Season 1 | E1 Episode 1: 1");
 }
 
+/// SQLite ignores case only from A to Z.
+#[tokio::test]
+async fn a_show_in_another_case_is_one_show() {
+    let s = setup().await;
+    s.file("Пацаны (2019)/Season 01/Пацаны S01E01.mkv");
+    s.scan().await;
+    s.file("ПАЦАНЫ (2019) 1080p/Season 02/ПАЦАНЫ S02E01.mkv");
+    s.file("ПАЦАНЫ (1987)/Season 01/ПАЦАНЫ S01E01.mkv");
+    s.scan().await;
+    assert_eq!(s.shows().await, ["show Пацаны (2019): 2/2", "show ПАЦАНЫ (1987): 1/1"]);
+}
+
 #[tokio::test]
 async fn shows_whose_ids_disagree_stay_apart() {
     let s = setup().await;
