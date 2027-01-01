@@ -92,3 +92,15 @@ export function verify(db, entries) {
   }
   assert.equal(remaining.size, 0, `Missing or unreachable copy: ${remaining.keys().next().value}`);
 }
+
+// A failed probe also gets a version. Check the streams and the duration
+// copied to the playable copy after the timer stops.
+export function verifyProbes(db, count) {
+  const valid = db.prepare(`SELECT count(*) n FROM files f
+    WHERE f.probe_version IS NOT NULL AND f.probe_error IS NULL AND json_valid(f.probe)
+    AND f.video_codec='h264' AND f.width=320 AND f.height=180 AND f.duration BETWEEN 2950 AND 3050
+    AND EXISTS (SELECT 1 FROM file_tracks t WHERE t.file_id=f.id AND t.kind='audio' AND t.codec='aac' AND t.channels=2)
+    AND EXISTS (SELECT 1 FROM copy_parts p JOIN copies c ON c.id=p.copy_id WHERE p.file_id=f.id AND c.duration=f.duration)`);
+  assert.equal(valid.get().n, count, "Incomplete or incorrect probes");
+  assert.equal(db.prepare("SELECT count(*) n FROM file_tracks").get().n, count);
+}

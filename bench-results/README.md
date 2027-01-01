@@ -64,6 +64,27 @@ of 10,000 files, each with a fresh server, account and database. It fills a sepa
 median of five for each repeated case and the single 50,000-file first scan separately. Only a
 complete run prints JSON to stdout. Progress goes to stderr.
 
+To time probing on its own, put FFprobe on the server’s PATH alongside FFmpeg and run
+
+```sh
+node tools/scan-bench.mjs --probe --smoke
+node tools/scan-bench.mjs --probe > /tmp/probe.json
+```
+
+This imports 50,000 files once (500 for smoke). It waits for scans to finish and the
+managed transcoder to connect. It pauses further scans and leaves matching and seek
+previews paused. It times resuming the queued probe jobs until the last result reaches
+the catalog. This includes scheduling, reading the files with FFprobe and saving results.
+It reports the first result, halfway point and total, polling every 250 ms (50 ms for smoke).
+The CPU and memory figures cover only the server, excluding the transcoder and FFprobe.
+It samples resident memory at the start and end and every ten seconds in between.
+
+The runner checks that every file started without a probe and that no scan overlapped.
+After timing, it checks the inventory again and expects a successful probe, H.264 video
+at 320×180, one stereo AAC track and about three seconds on each file and its copy.
+The run fails after two minutes without progress or two hours in total. Compare two
+probe runs with the same comparison command as above. Run memory tests separately.
+
 For the memory follow-up run `node tools/scan-bench.mjs --memory`. It runs the larger first
 scan and 15 unchanged scans. It samples the server’s resident memory after each inventory
 check, then every ten seconds for one minute without further requests. Compare shows the first
@@ -75,7 +96,7 @@ Each MP4 has three seconds of 320×180 H.264 video and silent stereo AAC, a numb
 a unique fingerprint and a modification time in the past. A fifth are movies in individual folders.
 The rest are episodes in show and season folders, two seasons of 20 episodes per show.
 The files can be in the OS cache even on the first run. There are no sidecars.
-The temporary server listens on loopback. Matching and probing stay paused throughout.
+The temporary server listens on loopback. Matching stays paused throughout. Only the probe run resumes probing.
 
 - The timer starts just before requesting movies, then shows as soon as the first request returns.
   On first scans it includes adding the libraries.
