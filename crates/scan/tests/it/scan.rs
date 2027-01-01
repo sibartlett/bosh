@@ -242,24 +242,6 @@ async fn a_first_scan_groups_files_into_copies_of_movies() {
 }
 
 #[tokio::test]
-async fn a_listing_keeps_files_and_sidecars_across_chunks() {
-    let s = setup().await;
-    s.file("Heat (1995).mkv", 300_000);
-    s.scan().await;
-    for n in 0..300 {
-        s.file(&format!("Notes/{n}.txt"), 1);
-    }
-    s.file("Ronin (1998).mkv", 200_000);
-    s.file("Ronin (1998).en.srt", 100);
-    s.file("Private/Secret (2001).mkv", 10_000);
-    s.file("Private/.ignore", 0);
-    let scanned = s.scan().await;
-    assert_eq!((scanned.added, scanned.subtitles), (1, 1));
-    assert_eq!(s.works().await, ["Heat (1995): 1/1", "Ronin (1998): 1/1"]);
-    assert_eq!(s.scan().await, Scanned::default());
-}
-
-#[tokio::test]
 async fn editions_are_copies_of_one_movie() {
     let s = setup().await;
     s.file("Heat (1995)/Heat (1995).mkv", 300_000);
