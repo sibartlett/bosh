@@ -552,6 +552,76 @@ test("what's held since Try again can be rewound before the next report", async 
   await waitFor(() => expect(vi.mocked(playTs).mock.lastCall![1]).toMatch(/s2\/stream\.ts\?behind_ms=\d{4,5}$/));
 });
 
+/** The spinner over the picture. */
+const spinner = () => document.querySelector(".p-spinner");
+
+test("a channel that plays as HLS has its spinner on Try again until the picture comes, as at first", async () => {
+  vi.mocked(playHls).mockClear();
+  signedIn({ "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }) });
+  start("/live/watch/ch101");
+  await waitFor(() => expect(playHls).toHaveBeenCalledTimes(1));
+  expect(spinner()).not.toBeNull();
+  act(() => vi.mocked(playHls).mock.lastCall![2].onWaiting(false));
+  expect(spinner()).toBeNull();
+  await failsAndTriesAgain();
+  await waitFor(() => expect(playHls).toHaveBeenCalledTimes(2));
+  expect(spinner()).not.toBeNull();
+});
+
+const SWITCHED = "Switched to another feed, at the same place.";
+
+test("a channel that failed while switching feeds doesn't say it switched on Try again", async () => {
+  vi.mocked(playHls).mockClear();
+  let switching = true;
+  signedIn({
+    "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }),
+    "POST /api/v1/live/sessions/s1/report": () => ({ status: 200, body: sessionState({ failing_over: switching }) }),
+  });
+  start("/live/watch/ch101");
+  await waitFor(() => expect(playHls).toHaveBeenCalledTimes(1));
+  // A pause reports now.
+  await userEvent.keyboard("k");
+  expect(await screen.findByText("Switching to another feed…")).toBeTruthy();
+  switching = false;
+  await failsAndTriesAgain();
+  await waitFor(() => expect(playHls).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText("Switching to another feed…")).toBeNull();
+  expect(screen.queryByText(SWITCHED)).toBeNull();
+  // The new session says it of its own switch.
+  switching = true;
+  await userEvent.keyboard("k");
+  expect(await screen.findByText("Switching to another feed…")).toBeTruthy();
+  switching = false;
+  await userEvent.keyboard("k");
+  expect(await screen.findByText(SWITCHED)).toBeTruthy();
+  // Still up as that one fails, it isn't said of the next.
+  await failsAndTriesAgain();
+  await waitFor(() => expect(playHls).toHaveBeenCalledTimes(3));
+  expect(screen.queryByText(SWITCHED)).toBeNull();
+});
+
+test("a pause right after Try again, before the first picture, doesn't show the failed session's last one", async () => {
+  // jsdom draws nothing: the still is as wide as the picture drawn on it, and empty at 0.
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  const picture = vi.spyOn(HTMLVideoElement.prototype, "videoWidth", "get").mockReturnValue(1280);
+  rawTwice();
+  start("/live/watch/ch101");
+  await waitFor(() => expect(playTs).toHaveBeenCalledTimes(1));
+  // Paused, its last picture is kept; then it plays on, and fails.
+  await userEvent.keyboard("k");
+  const still = document.querySelector<HTMLCanvasElement>(".lv-still")!;
+  expect(still.hidden).toBe(false);
+  expect(still.width).toBe(1280);
+  await userEvent.keyboard("k");
+  await fallsBack();
+  await failsAndTriesAgain();
+  await waitFor(() => expect(vi.mocked(playTs).mock.lastCall![1]).toBe(SECOND_STREAM));
+  picture.mockReturnValue(0);
+  await userEvent.keyboard("k");
+  expect(still.hidden).toBe(false);
+  expect(still.width).toBe(0);
+});
+
 test("a picture the browser can't decode is asked for smaller once, on the same session, and played again", async () => {
   vi.mocked(playHls).mockClear();
   let asked = 0;
