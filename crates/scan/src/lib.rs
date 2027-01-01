@@ -1423,7 +1423,11 @@ struct Listing {
 async fn list(source: &dyn Source) -> Result<Option<Listing>, ScanError> {
     let root = SourcePath::root();
     let mut walk = source.walk(&root);
-    let mut files = Vec::new();
+    // The walk includes sidecars and ignored files, so the catalog can't
+    // tell us its size. Grow in small chunks until we know how many fit.
+    const CHUNK: usize = 128;
+    let mut chunks = Vec::new();
+    let mut files = Vec::with_capacity(CHUNK);
     let mut ignored = Vec::new();
     let mut unreadable = Vec::new();
     let mut drives = Vec::new();
@@ -1450,6 +1454,9 @@ async fn list(source: &dyn Source) -> Result<Option<Listing>, ScanError> {
                 if entry.path.name() == Some(media::IGNORE_FILE) {
                     ignored.push(entry.path.parent().unwrap_or_else(SourcePath::root));
                 } else {
+                    if files.len() == CHUNK {
+                        chunks.push(std::mem::replace(&mut files, Vec::with_capacity(CHUNK)));
+                    }
                     files.push(entry);
                 }
             }
@@ -1469,46 +1476,31 @@ async fn list(source: &dyn Source) -> Result<Option<Listing>, ScanError> {
             Err(err) => return Err(err.into()),
         }
     }
-    let empty = files.is_empty() && seen_any == 0 && unreadable.is_empty();
-    let on =
-        |drives: &[Mounted], path: &SourcePath| drives::within(drives.iter().map(|m| m.path.as_str()), path.as_str());
-    for entry in &files {
-        if let Some(n) = on(&drives, &entry.path) {
+    let count = chunks.len() * CHUNK + files.len();
+    let empty = count == 0 && seen_any == 0 && unreadable.is_empty();
+    // Only now are all .ignore files and mounts known.
+    let mut movies = Vec::with_capacity(count);
+    let mut nfos: HashMap<String, Vec<Entry>> = HashMap::new();
+    let mut pictures: HashMap<String, Vec<Entry>> = HashMap::new();
+    let mut subtitles: HashMap<String, Vec<(String, Entry)>> = HashMap::new();
+    for entry in chunks.into_iter().flatten().chain(files) {
+        let path = entry.path.as_str();
+        let drive = drives::within(drives.iter().map(|m| m.path.as_str()), path);
+        if let Some(n) = drive {
             drives[n].files = true;
         }
-    }
-    let (nfos, files): (Vec<Entry>, Vec<Entry>) =
-        files.into_iter().partition(|entry| media::nfo_file(&entry.path, &ignored));
-    let mut by_path: HashMap<String, Vec<Entry>> = HashMap::new();
-    for entry in nfos {
-        by_path.entry(names::fold_file(entry.path.as_str())).or_default().push(entry);
-    }
-    let nfos = by_path;
-    let (pictures, files): (Vec<Entry>, Vec<Entry>) =
-        files.into_iter().partition(|entry| media::picture_file(&entry.path, &ignored));
-    let mut by_stem: HashMap<String, Vec<Entry>> = HashMap::new();
-    for entry in pictures {
-        let path = entry.path.as_str();
-        let stem = names::fold_file(subtitles::stem(path));
-        by_stem.entry(stem).or_default().push(entry);
-    }
-    let pictures = by_stem;
-    let (subtitles, files): (Vec<Entry>, Vec<Entry>) =
-        files.into_iter().partition(|entry| media::subtitle_file(&entry.path, &ignored));
-    let mut by_folder: HashMap<String, Vec<(String, Entry)>> = HashMap::new();
-    for entry in subtitles {
-        let (folder, name) = subtitles::split(entry.path.as_str());
-        let (folder, name) = (folder.to_owned(), names::fold(name));
-        by_folder.entry(folder).or_default().push((name, entry));
-    }
-    let subtitles = by_folder;
-    let movies: Vec<Entry> = files
-        .into_iter()
-        .filter(|entry| matches!(media::movie_file(&entry.path, entry.size, &ignored), Some(Found::Movie)))
-        .collect();
-    for entry in &movies {
-        if let Some(n) = on(&drives, &entry.path) {
-            drives[n].media = true;
+        if media::nfo_file(&entry.path, &ignored) {
+            nfos.entry(names::fold_file(path)).or_default().push(entry);
+        } else if media::picture_file(&entry.path, &ignored) {
+            pictures.entry(names::fold_file(subtitles::stem(path))).or_default().push(entry);
+        } else if media::subtitle_file(&entry.path, &ignored) {
+            let (folder, name) = subtitles::split(path);
+            subtitles.entry(folder.to_owned()).or_default().push((names::fold(name), entry));
+        } else if matches!(media::movie_file(&entry.path, entry.size, &ignored), Some(Found::Movie)) {
+            if let Some(n) = drive {
+                drives[n].media = true;
+            }
+            movies.push(entry);
         }
     }
     Ok(Some(Listing { movies, nfos, pictures, subtitles, drives, unreadable, empty }))

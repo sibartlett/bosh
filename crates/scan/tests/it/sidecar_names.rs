@@ -54,6 +54,26 @@ impl Setup {
 }
 
 #[tokio::test]
+async fn a_listing_keeps_files_and_sidecars_across_chunks() {
+    let s = setup().await;
+    let mut expected = Vec::new();
+    for n in 0..130 {
+        let movie = format!("Film {n} (2001)/Film {n} (2001).mkv");
+        let subtitle = format!("Film {n} (2001)/FILM {n} (2001).en.srt");
+        s.file(&movie, 1_000 + n);
+        s.file(&subtitle, 100);
+        expected.push((movie, vec![subtitle]));
+    }
+    s.file("Private/Secret (2001).mkv", 10_000);
+    s.file("Private/.ignore", 0);
+    let scanned = s.scan().await;
+    assert_eq!((scanned.added, scanned.subtitles), (130, 130));
+    expected.sort();
+    assert_eq!(s.sidecars().await, expected);
+    assert_eq!(s.scan().await, scan::Scanned::default());
+}
+
+#[tokio::test]
 async fn an_accented_name_takes_its_sidecars_however_its_written() {
     for (video, beside) in [(ONE, TWO), (TWO, ONE)] {
         let s = setup().await;

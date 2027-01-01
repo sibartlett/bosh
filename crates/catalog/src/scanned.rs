@@ -8,6 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use futures_util::TryStreamExt;
 use sqlx::{Sqlite, Transaction};
 use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
@@ -223,7 +224,12 @@ impl Catalog {
 
     /// Every file the catalog has in a location.
     pub async fn location_files(&self, location: Uuid) -> Result<Vec<KnownFile>, CatalogError> {
-        let rows = sqlx::query!(
+        // A size hint only. The files can change between counting and reading them.
+        let count = sqlx::query_scalar!(r#"SELECT COUNT(*) AS "n!: i64" FROM files WHERE location_id = ?1"#, location)
+            .fetch_one(self.db.read())
+            .await?;
+        let mut files = Vec::with_capacity(usize::try_from(count).unwrap_or(0));
+        let mut rows = sqlx::query!(
             r#"SELECT f.id AS "id!: Uuid", f.path, f.size, f.version, f.fingerprint, f.modified,
                       f.missing_since IS NOT NULL AS "missing!: bool", f.sidecars,
                       f.drive_id AS "drive?: Uuid", p.copy_id AS "copy?: Uuid", p.position AS "position?: i64"
@@ -232,11 +238,9 @@ impl Catalog {
                WHERE f.location_id = ?1"#,
             location
         )
-        .fetch_all(self.db.read())
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| KnownFile {
+        .fetch(self.db.read());
+        while let Some(r) = rows.try_next().await? {
+            files.push(KnownFile {
                 id: r.id,
                 path: r.path,
                 size: r.size,
@@ -250,8 +254,9 @@ impl Catalog {
                 nfo: nfo_of(&r.sidecars),
                 artwork: artwork_of(&r.sidecars),
                 subtitles: subtitles_of(&r.sidecars),
-            })
-            .collect())
+            });
+        }
+        Ok(files)
     }
 
     /// The drives scans have found mounted inside a location, there now or
