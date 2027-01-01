@@ -71,7 +71,10 @@ node tools/scan-bench.mjs --probe --smoke
 node tools/scan-bench.mjs --probe > /tmp/probe.json
 ```
 
-This imports 50,000 files once (500 for smoke). It waits for scans to finish and the
+Use the 500-file smoke run for quick comparisons. The [first probe measurements](2026-12-31-probing.md)
+took about 32 seconds for 500 files and 54 minutes for 50,000.
+
+The runner imports 50,000 files once (500 for smoke). It waits for scans to finish and the
 managed transcoder to connect. It pauses further scans and leaves matching and seek
 previews paused. It times resuming the queued probe jobs until the last result reaches
 the catalog. This includes scheduling, reading the files with FFprobe and saving results.
