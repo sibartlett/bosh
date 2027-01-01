@@ -140,6 +140,10 @@ def compare(before, after, combined):
             if before["workload"] == "first-load-v1":
                 rank = ceil(0.95 * len(old)) - 1
                 rows = [("median", median(old), median(new)), ("p95", sorted(old)[rank], sorted(new)[rank])]
+            elif before["workload"].startswith("scan-memory-v1-") and case == "memory":
+                rows = [("first", old[0], new[0]), ("last", old[-1], new[-1])]
+            elif before["workload"].startswith(("scan-v1-", "scan-memory-v1-")) and len(old) > 1:
+                rows = [("median", median(old), median(new))]
             elif len(old) == 1:
                 rows = [("single", old[0], new[0])]
             else:

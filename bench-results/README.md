@@ -37,6 +37,59 @@ every sample and the conditions it was taken in. Commit both: `run.py
 compare` reads two JSON files, so a later version is compared with an
 earlier one. The script records no addresses, user names or folder paths.
 
+## Local video scans
+
+The [runner](../tools/scan-bench.mjs) times discovery and cataloging on a release server.
+See the [first measurements](2026-12-31-local-scans.md).
+Use the same quiet Mac or Linux machine, local temporary disk with 6 GiB free for media and databases,
+pinned Rust toolchain, Bun, Node 22.23 or later, Python 3.9+ and FFmpeg with libx264, AAC and lavfi.
+Build from a clean checkout with no built-in service keys and the default Cargo target directory.
+From the repository root on each revision, using the same runner and versions throughout, run
+
+```sh
+(cd site && bun install --frozen-lockfile)
+(cd web && bun install --frozen-lockfile && bun run build)
+node site/node_modules/playwright-core/cli.js install chromium
+cargo build --locked --release -p bosh -p transcoder --bins
+node --test tools/scan-fixture.test.mjs
+node tools/scan-bench.mjs --smoke
+node tools/scan-bench.mjs > /tmp/before.json
+# Repeat on the candidate with /tmp/after.json, then compare.
+python3 tools/library-bench.py compare /tmp/before.json /tmp/after.json
+```
+
+The smoke run checks the same steps once with 250 and 500 files. A full run takes five first scans
+of 10,000 files, each with a fresh server, account and database. It fills a separate server with
+50,000 files once and requests five full rescans without changing anything. Compare reports the
+median of five for each repeated case and the single 50,000-file first scan separately. Only a
+complete run prints JSON to stdout. Progress goes to stderr.
+
+For the memory follow-up run `node tools/scan-bench.mjs --memory`. It runs the larger first
+scan and 15 unchanged scans. It samples the server’s resident memory after each inventory
+check, then every ten seconds for one minute without further requests. Compare shows the first
+and last of each of those two series. With `--memory --smoke` it uses 500 files and 100 ms
+between idle samples.
+
+The [fixture](../tools/scan-fixture.mjs) makes one set of files per size in the temporary directory.
+Each MP4 has three seconds of 320×180 H.264 video and silent stereo AAC, a numbered free box for
+a unique fingerprint and a modification time in the past. A fifth are movies in individual folders.
+The rest are episodes in show and season folders, two seasons of 20 episodes per show.
+The files can be in the OS cache even on the first run. There are no sidecars.
+The temporary server listens on loopback. Matching and probing stay paused throughout.
+
+- The timer starts just before requesting movies, then shows as soon as the first request returns.
+  On first scans it includes adding the libraries.
+  The runner polls every 50 ms, recording the first API response with 50 movies and stopping when
+  both locations have recorded a new completed scan. Both library times are from the same start
+  and include time in the queue and the polling delay. The scans can overlap.
+- Files per second uses the entire interval. CPU time and sampled peak resident memory cover only
+  the server process. The runner reads them with `ps` at both ends and about every half second.
+  Short peaks can be missed and Linux can round CPU time to whole seconds. Database size counts
+  SQLite pages, including free space, excluding the separate log and shared memory files.
+- After timing, the runner checks API totals for movies and shows, folder availability, every path,
+  fingerprint uniqueness, root title and year, episode placement, reachable copies and foreign keys
+  in the database. Setup, fixture generation, these checks and cleanup are outside the timer.
+
 ## Library regressions
 
 Use the same quiet Linux or macOS computer, local disk, Rust toolchain pinned by the checkout and Python 3.9+

@@ -1,14 +1,14 @@
 // Browse, play and scan on a fresh loopback server. See bench-results/README.md.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { availableParallelism, machine, tmpdir, type } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "../site/node_modules/playwright-core/index.mjs";
-import { addMovies, movieLibrary, until, watchErrors, withServer } from "./benchmark-server.mjs";
+import { addMovies, clipWriter, movieLibrary, until, usage, watchErrors, withServer } from "./benchmark-server.mjs";
 import { measure } from "./playback/trial.mjs";
 
 const trace = process.argv.includes("--writers");
@@ -55,13 +55,8 @@ function media(folder) {
     "+faststart",
     direct,
   ]);
-  // A numbered MP4 free box gives each file a different fingerprint.
-  const data = Buffer.concat([readFileSync(direct), Buffer.from("0000000c6672656500000000", "hex")]);
-  for (let i = 0; i < files; i++) {
-    const path = join(scan, name(i) + ".mp4");
-    data.writeUInt32BE(i, data.length - 4);
-    writeFileSync(path, data);
-  }
+  const write = clipWriter(direct);
+  for (let i = 0; i < files; i++) write(join(scan, name(i) + ".mp4"));
   if (sustained) sustained.movies(clips);
   // Settle the files before timing the request that starts the scan.
   return { clips, scan: movieLibrary("Scan", scan) };
@@ -111,15 +106,6 @@ async function browse(api, index, now) {
     assert.equal(item.title, from + String(start + i).padStart(5, "0"));
   }
   return { at, from, ms };
-}
-
-function usage(pid) {
-  const [clock, rss] = execFileSync("ps", ["-p", String(pid), "-o", "time=,rss="], { encoding: "utf8" })
-    .trim()
-    .split(/\s+/);
-  const seconds = clock.split(":").reduce((total, part) => total * 60 + Number(part), 0);
-  assert.ok(seconds >= 0 && Number(rss) > 0);
-  return { cpu_ms: Math.round(seconds * 1000), rss_KiB: Number(rss) };
 }
 
 function percentiles(values) {

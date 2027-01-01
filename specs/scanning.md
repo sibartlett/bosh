@@ -1468,6 +1468,11 @@ waiting on providers and writing to the database (these overlap). CI
 checks the fixture's outcomes; a smaller check against the live providers
 tests compatibility and reports its own times, apart from the benchmark.
 
+The [local video benchmark](../bench-results/README.md#local-video-scans)
+times first scans of 10,000 movies and episodes and unchanged rescans of
+50,000 files. It pauses probing and matching to isolate discovery and
+cataloging. The identification target still needs the provider fixture.
+
 The [local scan benchmark](../bench-results/2026-12-26-scanning-artwork.md)
 times repeat walks and background card preparation while a reader browses
 a synthetic movie library. It checks the page and card images separately
