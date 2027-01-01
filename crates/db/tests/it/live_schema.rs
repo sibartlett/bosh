@@ -80,9 +80,13 @@ async fn guides_whose_names_are_compared_otherwise_are_due_again() {
     let mut tx = db.write().await.unwrap();
     // No connections behind them: the guides alone are looked at.
     sqlx::query("PRAGMA defer_foreign_keys = ON").execute(&mut *tx).await.unwrap();
-    for (n, read, keys) in
-        [(1, Some(50_000_000), r#"["bbc1"]"#), (2, Some(50_000_000), r#"["ハリー"]"#), (3, None, "[]")]
-    {
+    for (n, read, name, keys) in [
+        (1, Some(50_000_000), "BBC One", r#"["bbc1"]"#),
+        (2, Some(50_000_000), "Harry", r#"["ハリー"]"#),
+        (3, None, "ハリー", "[]"),
+        // Its other name, "バリー", had the same key.
+        (4, Some(50_000_000), "ハリー", "[]"),
+    ] {
         sqlx::query("INSERT INTO live_guides (connection_id, position, refreshed) VALUES (?1, ?2, ?3)")
             .bind(id(n))
             .bind(n)
@@ -91,9 +95,10 @@ async fn guides_whose_names_are_compared_otherwise_are_due_again() {
             .await
             .unwrap();
         sqlx::query(
-            "INSERT INTO live_guide_channels (guide, channel, name, match_key, other_keys) VALUES (?1, 'a', '', '', ?2)",
+            "INSERT INTO live_guide_channels (guide, channel, name, match_key, other_keys) VALUES (?1, 'a', ?2, '', ?3)",
         )
         .bind(id(n))
+        .bind(name)
         .bind(keys)
         .execute(&mut *tx)
         .await
@@ -105,5 +110,6 @@ async fn guides_whose_names_are_compared_otherwise_are_due_again() {
         .unwrap();
     let read: Vec<Option<i64>> =
         sqlx::query_scalar("SELECT refreshed FROM live_guides ORDER BY position").fetch_all(&mut *tx).await.unwrap();
-    assert_eq!(read, [Some(50_000_000), Some(50_000_000 - 12 * 3_600_000), None]);
+    let due = Some(50_000_000 - 12 * 3_600_000);
+    assert_eq!(read, [Some(50_000_000), due, None, due]);
 }
