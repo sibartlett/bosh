@@ -4,6 +4,7 @@
 mod drives;
 mod failing;
 mod nfo;
+mod other_case;
 mod scan;
 mod shows;
 mod sidecar_names;

@@ -371,6 +371,7 @@ test("each way a close call was settled is said", async () => {
   expect(said({ settled: "runtime", chosen: { ...wish.chosen, runtime: 95 } })).toBe(
     "Its runtime, 95 min, is the one close to this copy's.",
   );
+  expect(said({ settled: "accents" })).toBe("Its title is the one spelled as in the path, accents included.");
   expect(said({ settled: "popularity" })).toBe("It's the most popular on TMDB of the 2 others that scored the same.");
   expect(said({ settled: "order", runners_up: [wish.runners_up[0]] })).toBe(
     "TMDB listed it before the 1 other that scored the same.",
@@ -1004,6 +1005,8 @@ test.each([
 });
 
 test("an offline folder says what that means, is checked again, and its files can be forgotten", async () => {
+  // A date in another year is written with it.
+  vi.setSystemTime("2026-12-01T12:00:00Z");
   const stream = events();
   let gone = false;
   const sent = signedIn({

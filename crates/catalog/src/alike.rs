@@ -16,6 +16,29 @@ pub fn alike(name: &str) -> String {
     if name.contains(['İ', 'ı']) { name.replace(['İ', 'ı'], "i").to_lowercase() } else { name.to_lowercase() }
 }
 
+/// Whether two names differ only in their capitals, in any language's way: I is
+/// i's capital and Turkish's ı's too, and İ is i's. Unlike [`alike`], it tells
+/// "Sınır" from "Sinir", two words in small letters, so it's what says two files'
+/// titles are one.
+pub fn same_but_case(one: &str, other: &str) -> bool {
+    // Those two capitals stay. A Greek word ends in a σ of its own.
+    let small = |c: char| match c {
+        'I' | 'İ' => c,
+        'ς' => 'σ',
+        _ => c.to_lowercase().next().unwrap_or(c),
+    };
+    let (mut ones, mut others) = (one.chars().map(small), other.chars().map(small));
+    loop {
+        match (ones.next(), others.next()) {
+            (None, None) => return true,
+            (Some('I'), Some('i' | 'ı')) | (Some('i' | 'ı'), Some('I')) => {}
+            (Some('İ'), Some('i')) | (Some('i'), Some('İ')) => {}
+            (one, other) if one == other => {}
+            _ => return false,
+        }
+    }
+}
+
 /// Whether `name` has `term` in it, whatever their capitals.
 fn has_in_it(name: &str, term: &str) -> bool {
     alike(name).contains(&alike(term))
@@ -51,8 +74,28 @@ pub fn nearest_key<'a>(kind: &str, names: impl IntoIterator<Item = &'a str>, ter
 
 #[cfg(test)]
 mod tests {
-    use super::{alike, found_by, has_in_it, nearest_key};
+    use super::{alike, found_by, has_in_it, nearest_key, same_but_case};
     use crate::SortKey;
+
+    #[test]
+    fn names_in_capitals_are_those_in_small_letters() {
+        for (capitals, name) in [
+            ("ΟΔΥΣΣΕΥΣ", "Οδυσσευς"),
+            ("KADIN", "Kadın"),
+            ("KADIN", "Kadin"),
+            ("DİĞER", "Diğer"),
+            ("KIRMIZI BISIKLET", "Kırmızı Bisiklet"),
+            ("TITANIC", "Titanic"),
+            ("БРАТ", "Брат"),
+        ] {
+            assert!(same_but_case(capitals, name) && same_but_case(name, capitals), "{name}");
+        }
+        for (one, other) in
+            [("Sınır", "Sinir"), ("Kadın", "Kadin"), ("Amélie", "Amelie"), ("Diğer", "DİĞERİ"), ("İzmir", "Izmir")]
+        {
+            assert!(!same_but_case(one, other), "{one} and {other}");
+        }
+    }
 
     #[test]
     fn a_name_is_found_by_its_words_and_ranked_by_how_near_it_is() {

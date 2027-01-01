@@ -1,7 +1,11 @@
 //! What Live TV reads from names: a group's or a channel's region (by
 //! [`clean_name`] and [`clean_channel`]), a channel's time-shift
 //! marker and its name without its quality, and names compared loosely
-//! with a guide's. Taken from Pley's Live TV.
+//! with a guide's. Taken from Pley's Live TV, which takes marks that make another
+//! letter ("ガ" and "カ") for accents too.
+
+use metadata::score::is_accent;
+use unicode_normalization::char::is_combining_mark;
 
 /// A group name's region and the rest, when it begins with one the way
 /// providers write them (live.md#a-large-lineup): two or three capital
@@ -131,16 +135,24 @@ pub fn base_name(name: &str) -> String {
     words(name)
         .iter()
         .filter(|w| !is_quality(w) && Some(w.as_str()) != marker.as_deref())
-        .flat_map(|w| w.chars().filter(|c| c.is_alphanumeric()))
+        .flat_map(|w| w.chars().filter(|c| is_lettering(*c)))
         .collect()
 }
 
-/// A name as compared with a guide's (Pley's `normalize`): accents and
-/// compatibility letters folded (`ᴴᴰ` is `HD`), lower case, bracketed tags
+/// Whether `c` is a letter, a digit, or a mark that makes another letter of the
+/// one before it or is its vowel, as a title's are told from accents
+/// (scanning.md#identifying).
+fn is_lettering(c: char) -> bool {
+    c.is_alphanumeric() || (is_combining_mark(c) && !is_accent(c))
+}
+
+/// A name as compared with a guide's (Pley's `normalize`): accents (as
+/// titles', [`is_accent`]) and compatibility letters folded (`ᴴᴰ` is `HD`),
+/// lower case, bracketed tags
 /// (`[LIVE]`, `(backup)`, `[Multi Audio]`, but not a feed: `(East)`,
 /// `(+1)`) and [`QUALITY_WORDS`] left out, then [`LAST_QUALITY_WORDS`] at
-/// the end, then letters and digits only, and a trailing quality said or
-/// not (`BBCOneHD`). A `+` against a number is the feed that much later
+/// the end, then letters, their marks and digits only, and a trailing quality
+/// said or not (`BBCOneHD`). A `+` against a number is the feed that much later
 /// (`+1` is `plus1`, never the channel numbered 1), and one ending the name
 /// is the word (`AMC+` isn't `AMC`, and `AMC (Plus)` is `AMC+`; `(HD+)` is a
 /// quality). A region before the name (`ES|`, `UK:`) stays, and one in
@@ -237,7 +249,6 @@ enum Brackets {
 
 fn compared_name(name: &str, brackets: Brackets) -> String {
     use unicode_normalization::UnicodeNormalization;
-    use unicode_normalization::char::is_combining_mark;
     // Greek's sigma is written otherwise at a word's end, in small letters
     // only. A name in ASCII has nothing to fold but its case.
     let folded: String = if name.is_ascii() {
@@ -247,7 +258,7 @@ fn compared_name(name: &str, brackets: Brackets) -> String {
         // catalog::alike: İ is an I here once its dot is gone, and the
         // dotless ı is mapped below.
         name.nfkd()
-            .filter(|c| !is_combining_mark(*c))
+            .filter(|c| !is_accent(*c))
             .flat_map(char::to_lowercase)
             .map(|c| match c {
                 'ς' => 'σ',
@@ -268,7 +279,7 @@ fn compared_name(name: &str, brackets: Brackets) -> String {
         }
     }
     let words = |text: &str| -> Vec<String> {
-        text.split(|c: char| !c.is_alphanumeric() && c != '+').filter(|w| !w.is_empty()).map(str::to_owned).collect()
+        text.split(|c: char| !is_lettering(c) && c != '+').filter(|w| !w.is_empty()).map(str::to_owned).collect()
     };
     let (untagged, region) = without_tags(&spaced, brackets);
     let named = words(&untagged);
@@ -422,7 +433,7 @@ pub fn number_key(number: Option<&str>) -> Option<i64> {
 fn words(name: &str) -> Vec<String> {
     catalog::alike(name)
         .split(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | '[' | ']' | '|' | ':' | '-' | '_'))
-        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric() && c != '+').to_owned())
+        .map(|w| w.trim_matches(|c: char| !is_lettering(c) && c != '+').to_owned())
         .filter(|w| !w.is_empty())
         .collect()
 }
@@ -631,6 +642,26 @@ mod tests {
         }
         // A region in another script stays, as one in Latin letters does.
         assert_ne!(match_key("РФ| Первый"), match_key("УКР| Первый"));
+    }
+
+    /// Marks that make another letter, or are its vowel, tell channels apart, as
+    /// they do titles; those often left out don't.
+    #[test]
+    fn marks_that_are_not_accents_tell_channels_apart() {
+        for (one, other) in
+            [("ガンダム TV", "カンタム TV"), ("काला TV", "कला TV"), ("क्ल", "कल"), ("ป่า", "ปา"), ("ไม่", "ไม")]
+        {
+            for key in [match_key, tagged_key, weighed_key, base_name] {
+                assert_ne!(key(one), key(other), "{one} and {other}");
+                assert_eq!(key(&format!("{one} HD")), key(one), "{one}");
+            }
+        }
+        // Written with marks of their own, or in half-width letters.
+        assert_eq!(match_key("カ\u{3099}ンダム"), match_key("ガンダム"));
+        assert_eq!(match_key("ｶﾞﾝﾀﾞﾑ"), match_key("ガンダム"));
+        assert_eq!(match_key("फ़िल्म TV"), match_key("फिल्म TV"));
+        assert_eq!(match_key("أبو ظبي"), match_key("ابو ظبي"));
+        assert_eq!(match_key("기생충 TV"), match_key("기생충 tv"));
     }
 
     #[test]

@@ -358,6 +358,8 @@ test("a folder the environment sets is shown with what sets it and why it can't 
 });
 
 test("restoring checks the backup, asks for its passphrase, says what's replaced, then waits for the restart and signs in again", async () => {
+  // A date in another year is written with it.
+  vi.setSystemTime("2026-12-01T12:00:00Z");
   let restored = false;
   let reachable = true;
   const sent = signedIn({
@@ -511,6 +513,8 @@ test("an upload the server wants confirmed asks for the password, then sends the
 });
 
 test("a restore's steps follow the stages the server reaches, not the answer alone (#195)", async () => {
+  // A date in another year is written with it.
+  vi.setSystemTime("2026-12-01T12:00:00Z");
   let restoring: string | null = null;
   let answer: () => void = () => {};
   const stream = events();

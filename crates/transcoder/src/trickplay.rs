@@ -216,15 +216,20 @@ const IN_SOFTWARE: &str = "software";
 /// ([`WHOLE`]), which then added none. 0 where there's no such folder, or
 /// nothing whole in it. Blocking.
 fn sheets_kept(part: &Path) -> u32 {
-    let made = count_sheets(part);
-    let marker = part.join(WHOLE);
-    let before = std::fs::read_to_string(&marker).ok().and_then(|whole| whole.parse::<u32>().ok()).unwrap_or(0);
-    let whole = before.min(made).max(made.saturating_sub(1));
+    let (made, whole) = (count_sheets(part), whole_sheets(part));
     if whole == 0 {
         return 0;
     }
     let last_let_go = whole == made || std::fs::remove_file(part.join(format!("{whole}.jpg"))).is_ok();
-    if last_let_go && std::fs::write(&marker, whole.to_string()).is_ok() { whole } else { 0 }
+    if last_let_go && std::fs::write(part.join(WHOLE), whole.to_string()).is_ok() { whole } else { 0 }
+}
+
+/// How many of the sheets in `set`, numbered on from 0, are whole: all but the
+/// last, or that too where [`WHOLE`] says so. Blocking.
+fn whole_sheets(set: &Path) -> u32 {
+    let made = count_sheets(set);
+    let before = std::fs::read_to_string(set.join(WHOLE)).ok().and_then(|whole| whole.parse::<u32>().ok()).unwrap_or(0);
+    before.min(made).max(made.saturating_sub(1))
 }
 
 /// What a set's FFmpeg reads, for thumbnails `interval` ms apart.
@@ -553,11 +558,22 @@ impl Trickplay {
         };
         let (key, size) = (&file.key, file.len);
         self.readable(path, key)?;
-        let media = match self.prober.probe_found(&file, Waits::Background).await {
-            Ok(media) => media,
-            Err(err) if err.is::<Unread>() => return Err(self.unread(key, err)),
-            Err(err) => return Err(probe_error(err)),
+        let probe = async || match self.prober.probe_found(&file, Waits::Background).await {
+            Ok(media) => Ok(media),
+            Err(err) if err.is::<Unread>() => Err(self.unread(key, err)),
+            Err(err) => Err(probe_error(err)),
         };
+        let mut media = probe().await?;
+        // Sheets that reach further than the file does: its probe met a read
+        // error, and took an MPEG-TS file for a shorter one.
+        let reached = {
+            let (dir, key) = (self.dir.clone(), key.clone());
+            tokio::task::spawn_blocking(move || reached_ms(&dir, &key)).await.unwrap_or_default()
+        };
+        if media.duration_ms.is_some_and(|duration| duration <= reached) {
+            self.prober.forget(key);
+            media = probe().await?;
+        }
         let video = media.video().ok_or_else(|| ApiError::BadRequest("the file has no video".into()))?;
         let duration =
             media.duration_ms.filter(|d| *d > 0).ok_or_else(|| ApiError::BadRequest("unknown duration".into()))?;
@@ -605,7 +621,8 @@ impl Trickplay {
                 .await
                 .unwrap_or_default()
         };
-        // The file is taken for a shorter one than it was then.
+        // The file is taken for a shorter one than it was then, though probed
+        // again since.
         if from * per_sheet >= count {
             from = 0;
         }
@@ -1013,6 +1030,16 @@ async fn remove_sheets(part: &Path, from: u32) -> io::Result<()> {
 
 fn count_sheets(dir: &Path) -> u32 {
     (0..).take_while(|n| dir.join(format!("{n}.jpg")).is_file()).count() as u32
+}
+
+/// How far (ms) into the file `key` the whole sheets of its sets in `dir`
+/// reach, however far apart their thumbnails are. 0 with none. Blocking.
+fn reached_ms(dir: &Path, key: &str) -> i64 {
+    let reached = |set: std::fs::DirEntry| {
+        let interval: i64 = set.file_name().to_str()?.strip_prefix(key)?.split('-').nth(1)?.parse().ok()?;
+        Some(i64::from(whole_sheets(&set.path()) * COLUMNS * ROWS).saturating_mul(interval))
+    };
+    std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(reached).max().unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -2426,19 +2453,72 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(10), gone).await.expect("its reader is gone");
     }
 
-    /// A set whose file is taken for a shorter one than when it was begun (a
-    /// probe that met a read error) is made from the start.
+    /// A stand-in for ffprobe in `dir` that finds a video of `seconds` in every
+    /// file.
+    fn finds(dir: &Path, seconds: u32) -> PathBuf {
+        let json = format!(
+            r#"{{"streams":[{{"index":0,"codec_name":"h264","codec_type":"video"}}],"format":{{"format_name":"avi","duration":"{seconds}.0"}}}}"#
+        );
+        let dir = dir.join("ffprobe");
+        std::fs::create_dir_all(&dir).unwrap();
+        crate::testing::program(&dir, &format!("echo '{json}'"), &format!("echo {json}"))
+    }
+
+    /// Takes the film of `req` for one of `seconds`, as a probe does that met a
+    /// read error in an MPEG-TS file, whose length is read off its end.
+    fn taken_for(trickplay: &Trickplay, req: &TrickplayRequest, seconds: i64) {
+        let media = MediaInfo { format_name: None, ..known(Path::new(&req.path), seconds, "h264") };
+        trickplay.prober.remember(Path::new(&req.path), media);
+    }
+
+    /// Where the sheets there are reach further than the film is taken to, a
+    /// probe met a read error: the file is probed again, and the set gone on
+    /// with, rather than a shorter one kept as whole.
+    #[tokio::test]
+    async fn a_film_shorter_than_its_sheets_is_probed_again() {
+        let dir = crate::testing::tempdir();
+        // 720 thumbnails 10 s apart.
+        let ffprobe = finds(dir.path(), 7_200);
+        // The six whole sheets reach 6,000 s. The shorter film's thumbnails are 10 s
+        // apart too, or 2 s: another set's.
+        for (at, shorter) in [5_500, 4_000, 700].into_iter().enumerate() {
+            let dir = dir.path().join(at.to_string());
+            std::fs::create_dir(&dir).unwrap();
+            let (trickplay, _, req) = with_tools(&dir, cut_short(&dir), ffprobe.clone(), Capabilities::default());
+            taken_for(&trickplay, &req, 7_200);
+            makes(&dir, 0..8);
+            assert!(trickplay.generate(&req).await.is_err());
+            assert_eq!(left(&trickplay).len(), 7, "{shorter}");
+            // A run that adds nothing to those.
+            later().await;
+            makes(&dir, 0..0);
+            assert!(trickplay.generate(&req).await.is_err());
+            assert_eq!(left(&trickplay).len(), 6, "{shorter}");
+            std::fs::write(folder(&trickplay).unwrap().join("0.jpg"), b"whole").unwrap();
+
+            taken_for(&trickplay, &req, shorter);
+            later().await;
+            std::fs::write(dir.join("readable"), b"").unwrap();
+            makes(&dir, 6..8);
+            let info = trickplay.generate(&req).await.unwrap();
+            assert_eq!((info.sheets, info.count, info.interval_ms), (8, 720, 10_000), "{shorter}");
+            let first = std::fs::read(trickplay.sheet_path(&info.id, 0).unwrap()).unwrap();
+            assert_eq!(first, b"whole", "gone on with, {shorter}");
+        }
+    }
+
+    /// A set whose file is still taken for a shorter one than when it was begun,
+    /// once probed again, is made from the start.
     #[tokio::test]
     async fn a_set_that_has_more_than_its_film_starts_again() {
         let dir = crate::testing::tempdir();
-        let (trickplay, _, req) = with_ffmpeg(dir.path(), cut_short(dir.path()));
+        let ffprobe = finds(dir.path(), 700);
+        let (trickplay, _, req) = with_tools(dir.path(), cut_short(dir.path()), ffprobe, Capabilities::default());
         makes(dir.path(), 0..6);
-        assert!(given_up(&trickplay, &req).await);
+        assert!(trickplay.generate(&req).await.is_err());
         assert_eq!(left(&trickplay).len(), 5);
         let part = folder(&trickplay).unwrap();
         // 350 of its 500 thumbnails.
-        let shorter = MediaInfo { format_name: None, ..known(Path::new(&req.path), 700, "h264") };
-        trickplay.prober.remember(Path::new(&req.path), shorter);
         later().await;
         std::fs::write(dir.path().join("readable"), b"").unwrap();
         makes(dir.path(), 0..4);

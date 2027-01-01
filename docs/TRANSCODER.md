@@ -466,8 +466,9 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
   the input), numbering sheets on from it; its thumbnails are timed from there
   (`fps`'s `start_time=0`). With no whole sheet, after the GPU failed it or
   its time ran out (a share that hangs rather than failing), or when going on
-  adds nothing, or where the file is taken for shorter than its sheets reach,
-  the set starts again. Sheets software made, after the GPU failed the set say, are gone on
+  adds nothing, the set starts again. Where the file is taken for shorter than
+  the sheets of any of its sets reach, a probe may have met a read error: the file is
+  probed again, and the set starts again only if it's still as short. Sheets software made, after the GPU failed the set say, are gone on
   with in software, after a restart too.
 - Under a CPU limit below the processors FFmpeg counts (a container's
   `--cpus`), each set's FFmpeg takes that many threads, rounded up;

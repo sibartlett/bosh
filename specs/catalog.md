@@ -313,7 +313,12 @@ people already use for Plex and Jellyfin:
 - **Several files in a movie's folder**, or beside each other with the same
   title and year, are copies of that movie, unless they are parts
   (`CD1`, `part2`, `disc 1`) or extras (in an extras folder, or named
-  `-trailer`, `-featurette`…), as Pley reads them.
+  `-trailer`, `-featurette`…), as Pley reads them. Case doesn't count, in any
+  script: "KADIN" is "Kadın" as well as "Kadin", so a film named in capitals
+  takes both, though those two, in small letters, are two films. "GROSSE" isn't
+  "Große", whose capitals are written with another letter. Where a library has
+  two works whose names differ only by case, from before this, they stay two: a
+  file joins the one written as it is.
 - **The edition** comes from, in order: the owner's label; an NFO's
   `<edition>`; Plex's `{edition-Director's Cut}`; Jellyfin's
   `Heat (1995) - Director's Cut.mkv` (the words after ` - ` when they
@@ -481,7 +486,8 @@ and dotless ı both as an i: "DİĞER" is "Diğer", and "istanbul" finds
 a typed i doesn't match. Every name the server compares whatever its
 case is folded so, and so are the keys it keeps for them (sort titles,
 Live TV's search names: [live.md](live.md#channels-and-feeds)); the web
-client's searches of names fold the same way. Queries that lower in the
+client's searches of names fold the same way. Files' titles are told apart more
+strictly ([Grouping files into copies](#grouping-files-into-copies)). Queries that lower in the
 database still lower ASCII only.
 
 ## Metadata

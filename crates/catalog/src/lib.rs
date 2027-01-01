@@ -73,7 +73,7 @@ mod watched;
 
 pub use access::{AGE_EXEMPT, Access, FILE_SQL, RULES_SQL, Rule, WorkAccess};
 pub use activity::ActivityWork;
-pub use alike::{alike, found_by, nearest_key};
+pub use alike::{alike, found_by, nearest_key, same_but_case};
 pub use artwork::{
     ArtworkOwner, BlobMissing, FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FIRST, FETCH_AGAIN_FOR_GOOD, FETCH_ERROR_AT_MOST,
     Later, Picture, SHOWN_FIRST, ToFetch, Toneless, fetch_again_after,
@@ -172,7 +172,7 @@ pub use scanned::{
     DriveFile, FileFacts, Group, GroupFile, GroupPart, Guess, KnownDrive, KnownFile, MISSING_FOR, NewPart, Regrouped,
     ScanTarget, WatchTarget, WorkSummary, WorksPage, edition_key, sort_title,
 };
-pub use search::{BUILD_EVERY, Found, QUERY_AT_MOST, RESULTS, RESULTS_AT_MOST, Search, fold};
+pub use search::{BUILD_EVERY, Found, QUERY_AT_MOST, RESULTS, RESULTS_AT_MOST, Search, fold, plain};
 pub use show_pages::{AlsoInRow, EpisodeListed, EpisodePlace, SeasonListed, ShowOwnFacts};
 pub use shows::{
     EPISODES_PER_WRITE, EpisodeFound, EpisodeGuess, SeasonFound, ShowFacts, ShowToFill, season_folder, season_title,
