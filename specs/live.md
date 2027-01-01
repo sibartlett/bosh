@@ -155,7 +155,9 @@ and feeds of the same channel become one channel.
   `tvg-id` or Xtream EPG id, else one matched by name in the guide. A feed
   whose guide channel is uncertain stays a channel of its own.
 - **Names compared with a guide's**, as Pley compares them: accents and
-  letters written otherwise folded (`ᴴᴰ` is `HD`), case and punctuation
+  letters written otherwise folded (`ᴴᴰ` is `HD`; marks that make another
+  letter stay, as in [titles](scanning.md#identifying), so `ガ` isn't `カ`),
+  case and punctuation
   aside, quality words left out (`HD`, `1080p`, `HEVC`, and `(HD+)`, a
   quality's own plus), and bracketed tags (`[LIVE]`, `[Backup]`, `[Multi
   Audio]`). Brackets that say which channel it is stay: a feed (`(East)`),
