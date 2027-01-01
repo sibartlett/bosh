@@ -215,6 +215,38 @@ async fn shows_seasons_and_episodes_come_from_folders_and_names() {
 }
 
 #[tokio::test]
+async fn a_batch_counts_each_episode_once_and_adds_its_show_with_the_first() {
+    let s = setup().await;
+    // With no show folder, each file has to find the show by name.
+    s.file("Andor.S01E01.mkv");
+    s.file("Andor.S01E01.mp4");
+    s.file("Andor.S01E02.mkv");
+    s.file("Andor.S02E01.mkv");
+    s.file("Andor.S02E02.mkv");
+    assert_eq!(s.scan().await.added, 5);
+
+    let rows: Vec<(String, i64, i64)> = sqlx::query_as(
+        "SELECT kind, copies, reachable FROM library_works WHERE added_seq IS NOT NULL ORDER BY added_seq",
+    )
+    .fetch_all(s.db.read())
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        [
+            ("episode".into(), 2, 2),
+            ("season".into(), 2, 2),
+            ("show".into(), 4, 4),
+            ("episode".into(), 1, 1),
+            ("episode".into(), 1, 1),
+            ("season".into(), 2, 2),
+            ("episode".into(), 1, 1),
+        ]
+    );
+    assert_eq!(s.scan().await, Scanned::default());
+}
+
+#[tokio::test]
 async fn double_episodes_absolute_numbers_and_dates_are_read() {
     let s = setup().await;
     s.file("Lost (2004)/Season 1/Lost - S01E01-E02 - Pilot.mkv");

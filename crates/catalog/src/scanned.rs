@@ -606,6 +606,13 @@ impl Catalog {
                 before.insert(*id, titles_of(&mut tx, *id, library.id).await?);
             }
         }
+        // When every group adds a new copy, no later group can take
+        // its parts away. A double episode also changes other works.
+        let additions = before.is_empty()
+            && groups
+                .iter()
+                .all(|g| g.also.is_empty() && g.guess.episode.as_ref().is_none_or(|e| e.numbers.len() <= 1));
+        let mut parents = BTreeSet::new();
         let mut dates: Vec<(Uuid, i64)> = Vec::new();
         for group in groups {
             // The group's files, written: (id, place, renamed or new).
@@ -876,7 +883,9 @@ impl Catalog {
                 .await?;
             }
             // A double episode's other episodes have copies of their own.
-            works.extend(self.follow_episodes(&mut tx, &library, copy, &group.guess, seq, now).await?);
+            if !additions {
+                works.extend(self.follow_episodes(&mut tx, &library, copy, &group.guess, seq, now).await?);
+            }
             moves.files.extend(&ids);
             // Only a known file can carry labels or a date from a former title.
             if ids.iter().any(|id| before.contains_key(id)) {
@@ -899,7 +908,9 @@ impl Catalog {
             // A work found or made for the name is in its library now, so
             // a later group of the same name finds it.
             if kept.is_none() {
-                availability(&mut tx, work, now).await?;
+                // Count the first episode immediately so the show is
+                // found by name and gets its change number in order.
+                availability_of(&mut tx, work, |id| !additions || parents.insert(id), now).await?;
             }
         }
         works.sort_unstable();
@@ -908,12 +919,20 @@ impl Catalog {
         for &work in &works {
             remove_empty_copies(&mut tx, work).await?;
         }
+        // New copies already counted above need only their seasons'
+        // and shows' final totals. A move can leave a work empty.
+        for parent in parents {
+            crate::shows::tree_availability(&mut tx, parent, now).await?;
+        }
+        let mut pictured = HashSet::new();
         for work in works {
-            // A work its name was found or made for that it didn't go to
-            // is marked so, for removing later.
-            availability(&mut tx, work, now).await?;
-            // Pictures beside files that came or went count for it.
-            local_artwork(&mut tx, &self.context, work).await?;
+            if !additions {
+                availability(&mut tx, work, now).await?;
+            }
+            // All parts are in place. Each season and show takes its
+            // pictures from all its episodes together.
+            crate::local::local_artwork_for(&mut tx, &self.context, work, |id| !additions || pictured.insert(id))
+                .await?;
         }
         self.bring_dates_added(&mut tx, library.id, &dates).await?;
         crate::local::nfo_ratings(&mut tx, location, rated, seq).await?;
@@ -1574,7 +1593,7 @@ pub(crate) async fn availability(
     work: Uuid,
     now: i64,
 ) -> Result<(), CatalogError> {
-    availability_of(tx, work, true, now).await
+    availability_of(tx, work, |_| true, now).await
 }
 
 /// [`availability`] for an episode alone, leaving its season's and show's
@@ -1584,13 +1603,13 @@ pub(crate) async fn episode_availability(
     work: Uuid,
     now: i64,
 ) -> Result<(), CatalogError> {
-    availability_of(tx, work, false, now).await
+    availability_of(tx, work, |_| false, now).await
 }
 
 async fn availability_of(
     tx: &mut Transaction<'static, Sqlite>,
     work: Uuid,
-    tree_too: bool,
+    mut count_parent: impl FnMut(Uuid) -> bool,
     now: i64,
 ) -> Result<(), CatalogError> {
     let Some(tree) = sqlx::query!(
@@ -1699,13 +1718,16 @@ async fn availability_of(
     )
     .execute(&mut **tx)
     .await?;
-    if tree.kind == "episode" && tree_too {
+    if tree.kind == "episode" {
         if let Some(parent) = tree.parent
             && parent != tree.root
+            && count_parent(parent)
         {
             crate::shows::tree_availability(tx, parent, now).await?;
         }
-        crate::shows::tree_availability(tx, tree.root, now).await?;
+        if count_parent(tree.root) {
+            crate::shows::tree_availability(tx, tree.root, now).await?;
+        }
     }
     Ok(())
 }
