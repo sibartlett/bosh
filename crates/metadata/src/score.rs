@@ -496,14 +496,16 @@ struct Wanted {
 
 impl Wanted {
     fn new(title: &str) -> Self {
-        let (folded, accented) = (fold(title), folded(title, false));
-        Self { accented: (accented != folded).then_some(accented), title: folded }
+        let (title, accented) = (fold(title), folded(title, false));
+        Self { accented: (accented.replace('I', "i") != title).then_some(accented), title }
     }
 
     /// Whether `candidate` has this very title, accents too: a namesake
     /// without them comes after it.
     fn has_accents(&self, candidate: &MovieCandidate) -> bool {
-        self.accented.as_ref().is_some_and(|accented| titles(candidate).any(|title| folded(title, false) == *accented))
+        self.accented
+            .as_ref()
+            .is_some_and(|ours| titles(candidate).any(|theirs| catalog::same_but_case(ours, &folded(theirs, false))))
     }
 }
 
@@ -607,14 +609,20 @@ fn is_drawing(c: char) -> bool {
 }
 
 /// [`fold`], leaving accents and the letters it spells plainly where they
-/// aren't `dropped`.
+/// aren't `dropped`: to compare with [`catalog::same_but_case`], so I stays a
+/// capital (ı's too, in Turkish).
 fn folded(title: &str, dropped: bool) -> String {
     let mut plain = String::with_capacity(title.len());
     // Letters and the marks left are put together again: a Korean syllable is
     // one letter, and so is "バ".
     let kept = title.nfkd().filter(|c| !is_drawing(*c) && !(dropped && is_accent(*c)));
     // Capitals have one sigma, small letters another at a word's end.
-    for c in kept.flat_map(char::to_lowercase).map(|c| if c == 'ς' { 'σ' } else { c }).nfc() {
+    let small = |c: char| match c {
+        'I' if !dropped => c,
+        'ς' => 'σ',
+        _ => c.to_lowercase().next().unwrap_or(c),
+    };
+    for c in kept.map(small).nfc() {
         match c {
             // An alef and its sign, which is often left out as a mark is.
             'ٱ' if dropped => plain.push('ا'),
@@ -822,6 +830,10 @@ mod tests {
             ("Straße", "Strasse", "Straße"),
             ("ٱلرســالة", "الرسالة", "ٱلرسالة"),
             ("ΟΔΥΣΣΕΎΣ", "Οδυσσευς", "Οδυσσεύς"),
+            ("IŞIK", "Isik", "Işık"),
+            ("IŞIK BISIKLET", "Isik Bisiklet", "Işık Bisiklet"),
+            ("İzmir", "Izmir", "İZMİR"),
+            ("DİĞER", "Diger", "Diğer"),
         ] {
             let films = [rated("1", plain, Some(2001), 5000, 9.0), rated("2", same, Some(2001), 10, 1.0)];
             let decision = decide(wanted, Some(2001), &films);
